@@ -1,0 +1,30 @@
+# Throwaway spike: a clone of the contest repository and the model key.
+spike/
+
+# Local Claude Code settings.
+.claude/settings.local.json
+
+# Secrets and local environment files.
+.env
+.env.*
+.dev.vars
+*.key
+
+# Dependencies and build output.
+node_modules/
+dist/
+.wrangler/
+
+# Test output.
+test-results/
+playwright-report/
+
+.DS_Store
+
+# Private working notes. They stay on disk only and never enter git history.
+NOTES.md
+RESEARCH.md
+docs/research/
+docs/source/
+docs/superpowers/
+docs/next-session-prompt.md
