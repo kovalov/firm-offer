@@ -1,0 +1,49 @@
+{
+  "brand": "Corner Gadget Assistant",
+  "networks": [
+    {
+      "name": "corner_gadget",
+      "front_man": "corner_assistant",
+      "hocon": "./corner_gadget.network.json",
+      "description": "Shelf prices of headphones and portable audio at Corner Gadget. Corner Gadget gives no signed offers.",
+      "tags": [
+        "agentified-website",
+        "firm-offer"
+      ],
+      "sample_queries": [
+        "Price of the Sonar SX-200 at Corner Gadget",
+        "Do you have Halo H3 headphones?",
+        "Do you sell vinyl record players?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "{{origin:api}}/v1",
+    "publisher_funded": true,
+    "mock": false
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls no partner sites. Other agent sites can call this network and its shared read."
+  },
+  "theme": {
+    "primary": "#b45309"
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "find_items"
+    ]
+  }
+}

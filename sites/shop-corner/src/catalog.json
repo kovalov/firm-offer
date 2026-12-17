@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "id": "sx-200", "title": "Sonar SX-200", "price_eur": 179, "stock": 7 },
+    { "id": "halo-h3", "title": "Halo H3", "price_eur": 139, "stock": 4 },
+    { "id": "kite-open-ear", "title": "Kite Open-Ear", "price_eur": 119, "stock": 2 },
+    { "id": "pulse-mini", "title": "Pulse Mini Speaker", "price_eur": 52, "stock": 9 }
+  ]
+}
