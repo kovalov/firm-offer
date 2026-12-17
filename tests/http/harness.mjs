@@ -42,10 +42,14 @@ async function answers(origin) {
  *
  * :param site: The site name in sites.config.json, such as "volta".
  * :param inspectorPort: A free port for the wrangler inspector.
+ * :param port: Optional. A port other than the port in sites.config.json. Use it when two
+ *   test files start the same shop. SHOP_ORIGIN follows the port.
  */
-export async function startShop(site, { inspectorPort }) {
+export async function startShop(site, { inspectorPort, port } = {}) {
   const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
-  const origin = config.environments.local[site];
+  const configured = new URL(config.environments.local[site]);
+  if (port !== undefined) configured.port = String(port);
+  const origin = configured.origin;
   const siteDir = path.join(ROOT, config.sites[site].dir);
   const url = new URL(origin);
   if (await answers(origin)) {

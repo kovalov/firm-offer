@@ -27,3 +27,8 @@ DAILY_CALLS_PER_VISITOR = "400"
 SPEND_CAP_USD = "20"
 # The four production sites and the local origins of sites.config.json, separated by commas.
 ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"
+# The origins that may record promises in the ledger from a browser: the comparison site only.
+COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
+# "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
+# "npm run dev". In production the ledger gets shop keys only over https.
+ALLOW_LOCAL_HTTP_SHOPS = "false"
