@@ -9,7 +9,7 @@ export function registerActions(actions) {
     description:
       "Check the firm offers of the shops. Give every offer code from the shop replies. " +
       "The page reads each signed offer from its shop and checks the signature. " +
-      "Returns one row for each shop with shop_name, state and reason. " +
+      "Returns one row for each shop with shop_name, link, state and reason. " +
       "State is \"confirmed\", \"unconfirmed\" or \"out_of_stock\". " +
       "Returns no prices and no dates. Changes nothing.",
     effect: "read",

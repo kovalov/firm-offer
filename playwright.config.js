@@ -1,7 +1,12 @@
 // Playwright configuration for the end-to-end tests in tests/e2e.
 // Run "npm run build -- --env test" and "npm run dev" before "npm run e2e".
 
-import { defineConfig } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { chromium, defineConfig } from "@playwright/test";
+
+// Use the browser build of @playwright/test when it is installed. Otherwise use the
+// installed Google Chrome. Set PLAYWRIGHT_CHANNEL to choose another channel.
+const channel = process.env.PLAYWRIGHT_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : "chrome");
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -12,8 +17,6 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:8788",
     trace: "off",
-    // The browser build that @playwright/test 1.66 expects is not installed on this
-    // machine. The installed Google Chrome runs the tests instead.
-    channel: "chrome",
+    channel,
   },
 });

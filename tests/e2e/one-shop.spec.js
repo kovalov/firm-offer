@@ -20,23 +20,32 @@ function watchConsole(page) {
   return errors;
 }
 
-// Fill the form, allow the shop on its consent card and wait for the answer.
-// Return the result row of Volta Audio.
-async function askOneShop(page, script = {}) {
+// Fill the form and send it. The deadline and the maximum price are the sentinel values.
+async function submitForm(page) {
+  await page.getByLabel("Product").fill("Sonar SX-200");
+  await page.getByLabel("Delivery city").selectOption("Kyiv");
+  await page.getByLabel("Needed by", { exact: true }).fill(DEADLINE);
+  await page.getByLabel("Maximum price, EUR").fill(MAX_PRICE);
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+}
+
+// The turn is over when the runtime shows its Send button again.
+async function waitForTurnEnd(page) {
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+}
+
+// Open the page with the stub model, send the form, answer the Volta Audio card with
+// this button and wait for the answer. Return the result row of Volta Audio.
+async function askOneShop(page, script = {}, button = "Allow") {
   await installStubModel(page, script);
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
-  await page.getByLabel("Product").fill("Sonar SX-200");
-  await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByLabel("Needed by").fill(DEADLINE);
-  await page.getByLabel("Maximum price, EUR").fill(MAX_PRICE);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await submitForm(page);
   const card = page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" });
-  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await card.getByRole("button", { name: button, exact: true }).click();
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
   await expect(row).toBeVisible();
-  // The turn is over when the runtime shows its Send button again.
-  await expect(page.locator("#ns-send")).toHaveText("Send");
+  await waitForTurnEnd(page);
   return row;
 }
 
@@ -136,4 +145,54 @@ test("console has no errors", async ({ page }) => {
   const row = await askOneShop(page);
   await expect(row).toHaveAttribute("data-state", "confirmed");
   expect(errors).toEqual([]);
+});
+
+test("a chat message that asks no shop keeps the result table", async ({ page }) => {
+  const row = await askOneShop(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  const ref = await row.getAttribute("data-ref");
+  await page.locator("#ns-input").fill("Thank you");
+  await page.locator("#ns-send").click();
+  await expect(page.locator("#ns-msgs .ns-msg.bot").last()).toHaveText("You are welcome.");
+  await waitForTurnEnd(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  await expect(row).toHaveAttribute("data-ref", ref);
+});
+
+test("a check_offers call in the step that calls the shops still gives the allowed shop a row", async ({ page }) => {
+  const row = await askOneShop(page, { checkWithShops: true });
+  await expect(row).toHaveAttribute("data-state", "unconfirmed");
+  await expect(row).toHaveAttribute("data-reason", "offer_not_found");
+});
+
+test('after "Always allow", a second request gets a new confirmed offer, and the old ref does not confirm', async ({ page }) => {
+  const carried = [];
+  const row = await askOneShop(page, {
+    // Message 1 carries its own refs. Message 2 carries the refs of message 1.
+    carryRefs: (refs) => {
+      carried.push(refs);
+      return carried.length === 1 ? refs : carried[0];
+    },
+  }, "Always allow");
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  const firstRef = await row.getAttribute("data-ref");
+
+  await submitForm(page);
+  await waitForTurnEnd(page);
+  // No new card: "Always allow" covers the second request.
+  await expect(page.locator("#agent-app .ns-consent")).toHaveCount(1);
+  expect(carried).toHaveLength(2);
+  expect(carried[1][0]).not.toContain(firstRef);
+  await expect(row).toHaveAttribute("data-state", "unconfirmed");
+  await expect(row).toHaveAttribute("data-reason", "offer_not_found");
+});
+
+test('after "Always allow", a second request without a card gives a new confirmed offer', async ({ page }) => {
+  const row = await askOneShop(page, {}, "Always allow");
+  const firstRef = await row.getAttribute("data-ref");
+  await submitForm(page);
+  await waitForTurnEnd(page);
+  await expect(page.locator("#agent-app .ns-consent")).toHaveCount(1);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  await expect(row).not.toHaveAttribute("data-ref", firstRef);
 });

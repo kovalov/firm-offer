@@ -203,8 +203,15 @@ test("resolveRefs never calls a shop that is not allowed", async ({ page }) => {
       await window.ask(host, choice);
       window.emit({ phase: "start", kind: "remote_call", id: "r", peerOrigin: host });
       window.emit({ phase: "note", kind: "agent_result", origin: host, text: `Sonar SX-200.\nOFFER: ${offerRef}` });
+      // Count each bridge frame that the resolver adds, also one that it removes again.
+      let frames = 0;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) for (const node of record.addedNodes) if (node.nodeName === "IFRAME") frames += 1;
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
       const rows = await resolveRefs([offerRef], shopList, window.gate);
-      const frames = document.querySelectorAll("iframe").length;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      observer.disconnect();
       return { rows: [...rows.entries()].map(([origin, row]) => ({ origin, state: row.state, reason: row.reason ?? null })), frames };
     }, [shops, VOLTA_HOST, ref, decision]);
 
@@ -220,5 +227,5 @@ test("resolveRefs never calls a shop that is not allowed", async ({ page }) => {
   const allowed = await resolve("allow");
   expect(shopRequests.some((url) => url.startsWith(`${VOLTA}/bridge/`))).toBe(true);
   expect(allowed.rows).toEqual([{ origin: VOLTA, state: "confirmed", reason: null }]);
-  expect(allowed.frames).toBe(0);
+  expect(allowed.frames).toBe(1);
 });

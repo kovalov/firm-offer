@@ -4,7 +4,7 @@
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
-  offer_not_found: "The shop has no offer with this code.",
+  offer_not_found: "The page found no offer for the code of this shop.",
   bad_signature: "The signed offer of the shop did not pass the check.",
   expired: "The offer expired.",
   wrong_shop: "The offer is signed for another shop.",
@@ -100,12 +100,14 @@ export function renderResults(section, rows, request) {
 }
 
 /**
- * The rows that the model gets back from check_offers: no prices and no dates.
+ * The rows that the model gets back from check_offers: no prices and no dates. The link
+ * is the shop's origin from shops.js, never an address from the model's text.
  */
 export function rowsForModel(rows) {
   return {
     rows: [...rows.values()].map((row) => ({
       shop_name: row.shop.name,
+      link: row.shop.origin,
       state: row.state,
       reason: row.state === "unconfirmed" ? row.reason : null,
     })),
