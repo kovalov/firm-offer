@@ -42,11 +42,13 @@ function run(args) {
  * Start the Worker.
  *
  * :param vars: The Worker variables for this test. They replace the [vars] of wrangler.toml.
+ * :param options.migrate: Apply the D1 migrations before the start. The default is true.
+ *   Use false to get a database without tables, as after a deploy without migrations.
  * :returns: { origin, persistDir, query(sql), stop() }.
  */
-export async function startWorker(vars) {
+export async function startWorker(vars, { migrate = true } = {}) {
   const persistDir = await mkdtemp(path.join(os.tmpdir(), "firm-offer-api-test-"));
-  await run(["d1", "migrations", "apply", "DB", "--local", "--persist-to", persistDir]);
+  if (migrate) await run(["d1", "migrations", "apply", "DB", "--local", "--persist-to", persistDir]);
 
   const port = await freePort();
   const inspectorPort = await freePort();

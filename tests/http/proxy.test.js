@@ -26,8 +26,8 @@ function varsFor(overrides = {}) {
   };
 }
 
-async function start(overrides) {
-  const worker = await startWorker(varsFor(overrides));
+async function start(overrides, options) {
+  const worker = await startWorker(varsFor(overrides), options);
   workers.push(worker);
   return worker;
 }
@@ -95,6 +95,30 @@ describe("model proxy", () => {
     assert.deepEqual(request.body.stream_options, { include_usage: true });
   });
 
+  test("only the request fields that the runtime sends reach the upstream", async () => {
+    const seen = upstream.requests.length;
+    const tools = [{ type: "function", function: { name: "website_find_items", parameters: { type: "object" } } }];
+    const body = JSON.stringify({
+      model: MODEL,
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+      tools,
+      tool_choice: "auto",
+      n: 64,
+      max_tokens: 1_000_000,
+      models: ["openai/gpt-5"],
+      temperature: 2,
+    });
+    const response = await chat(worker, { body });
+    assert.equal(response.status, 200);
+    await response.text();
+
+    const [request] = upstream.requests.slice(seen);
+    assert.deepEqual(Object.keys(request.body).sort(), ["messages", "model", "stream", "stream_options", "tool_choice", "tools"]);
+    assert.deepEqual(request.body.tools, tools);
+    assert.equal(request.body.tool_choice, "auto");
+  });
+
   test("other model returns 400", async () => {
     const seen = upstream.requests.length;
     const response = await chat(worker, { model: "openai/gpt-5" });
@@ -154,6 +178,15 @@ describe("model proxy", () => {
     assertBuyerText(response, 502);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
     assert.equal((await response.text()).includes("fake upstream error"), false);
+  });
+
+  test("upstream 429 or 402 returns 429 text/plain with the allowance message", async () => {
+    for (const status of [429, 402]) {
+      const response = await chat(worker, { content: `status:${status}` });
+      assertBuyerText(response, 429);
+      assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+      assert.match(await response.text(), /own key/);
+    }
   });
 
   test("origin not in ALLOWED_ORIGINS gets no CORS header", async () => {
@@ -229,6 +262,52 @@ describe("model proxy spend cap", () => {
       assert.equal(refused.headers.get("Access-Control-Allow-Origin"), origin);
       assert.match(await refused.text(), /own key/);
     }
+    assert.equal(upstream.requests.length, seen);
+  });
+});
+
+describe("model proxy visitor key", () => {
+  let worker;
+  before(async () => {
+    worker = await start({ DAILY_CALLS_PER_VISITOR: "2" });
+  });
+
+  test("two IPv6 addresses in one /64 share one daily limit", async () => {
+    for (const visitor of ["2001:db8:1:2::1", "2001:db8:1:2::2"]) {
+      const response = await chat(worker, { visitor });
+      assert.equal(response.status, 200);
+      await response.text();
+    }
+    const refused = await chat(worker, { visitor: "2001:db8:1:2:abcd::9" });
+    assertBuyerText(refused, 429);
+    await refused.text();
+
+    const otherNetwork = await chat(worker, { visitor: "2001:db8:1:3::1" });
+    assert.equal(otherNetwork.status, 200);
+    await otherNetwork.text();
+  });
+
+  test("IPv4 addresses are separate visitors", async () => {
+    for (const visitor of ["198.51.100.1", "198.51.100.1", "198.51.100.2"]) {
+      const response = await chat(worker, { visitor });
+      assert.equal(response.status, 200);
+      await response.text();
+    }
+  });
+});
+
+describe("model proxy without database tables", () => {
+  let worker;
+  before(async () => {
+    worker = await start({}, { migrate: false });
+  });
+
+  test("a database error returns 503 text/plain with CORS", async () => {
+    const seen = upstream.requests.length;
+    const response = await chat(worker);
+    assertBuyerText(response, 503);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.ok((await response.text()).length > 0);
     assert.equal(upstream.requests.length, seen);
   });
 });

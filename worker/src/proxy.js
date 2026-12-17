@@ -5,7 +5,8 @@
 // forwards the call. It keeps three limits, because anyone can call the public URL:
 //   1. Only the models in ALLOWED_MODELS.
 //   2. DAILY_CALLS_PER_VISITOR calls for each visitor in each UTC day. A visitor is the
-//      SHA-256 of the day and the CF-Connecting-IP address.
+//      SHA-256 of the day and the CF-Connecting-IP address. For IPv6 the proxy uses the
+//      /64 prefix, because one client can change addresses inside its /64.
 //   3. SPEND_CAP_USD for all visitors together. The cost of each call is usage.cost_usd
 //      from the last chunk of the stream that the router sends.
 // A refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows that text
@@ -24,7 +25,15 @@ const MESSAGES = {
   dailyLimit: "Today's free model allowance on this site is used up. To continue, add your own key in ⚙ AI model settings.",
   spendCap: "The free model allowance of this site is used up. To continue, add your own key in ⚙ AI model settings.",
   upstreamDown: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
+  serviceError: "The model service of this site has a problem. Try again later, or add your own key in ⚙ AI model settings.",
 };
+
+// The request fields that the runtime sends (runtime/llm.js). The proxy forwards only
+// these, so a script cannot add fields such as n that make one call cost more.
+const FORWARDED_FIELDS = ["model", "messages", "stream", "tools", "tool_choice"];
+
+// Upstream statuses that mean the site's own key has no allowance left.
+const UPSTREAM_ALLOWANCE_STATUSES = new Set([402, 429]);
 
 function list(value) {
   return String(value ?? "")
@@ -53,8 +62,26 @@ function log(event, fields = {}) {
   console.log(JSON.stringify({ event, ...fields }));
 }
 
+/**
+ * Return the part of the address that identifies a visitor: the full IPv4 address, or
+ * the first four groups (the /64 prefix) of an IPv6 address.
+ */
+export function visitorKey(ip) {
+  if (!ip.includes(":")) return ip;
+  // An IPv4-mapped IPv6 address, such as ::ffff:203.0.113.9, is one IPv4 visitor.
+  if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1);
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right] : left;
+  return groups
+    .slice(0, 4)
+    .map((group) => group.replace(/^0+(?=.)/, ""))
+    .join(":") + "::/64";
+}
+
 async function visitorHash(day, ip) {
-  const bytes = new TextEncoder().encode(`${day}|${ip}`);
+  const bytes = new TextEncoder().encode(`${day}|${visitorKey(ip)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -120,7 +147,17 @@ function meterStream(body, env) {
  */
 export async function handleProxy(request, env) {
   const cors = corsHeaders(request, env);
+  try {
+    return await proxy(request, env, cors);
+  } catch (error) {
+    // A D1 error, for example a database without the migrations. Answer with text and
+    // CORS, so that the buyer sees a message and not only "could not connect".
+    log("proxy_error", { error: String(error) });
+    return textReply(503, MESSAGES.serviceError, cors);
+  }
+}
 
+async function proxy(request, env, cors) {
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -165,7 +202,10 @@ export async function handleProxy(request, env) {
     return textReply(429, MESSAGES.dailyLimit, cors);
   }
 
-  const forwarded = { ...body, stream_options: { ...body.stream_options, include_usage: true } };
+  const forwarded = { stream_options: { include_usage: true } };
+  for (const field of FORWARDED_FIELDS) {
+    if (field in body) forwarded[field] = body[field];
+  }
   let upstream;
   try {
     upstream = await fetch(`${env.UPSTREAM_BASE_URL}/chat/completions`, {
@@ -180,6 +220,7 @@ export async function handleProxy(request, env) {
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => "");
     log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
+    if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return textReply(429, MESSAGES.spendCap, cors);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
 
