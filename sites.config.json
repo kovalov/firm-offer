@@ -10,17 +10,20 @@
     "volta": {
       "dir": "sites/shop-volta",
       "protocol": "volta-audio",
-      "port": 8791
+      "port": 8791,
+      "shopSite": ["common", "signing"]
     },
     "northbeam": {
       "dir": "sites/shop-northbeam",
       "protocol": "northbeam-electronics",
-      "port": 8792
+      "port": 8792,
+      "shopSite": ["common", "signing"]
     },
     "corner": {
       "dir": "sites/shop-corner",
       "protocol": "corner-gadget",
-      "port": 8793
+      "port": 8793,
+      "shopSite": ["common"]
     }
   },
   "worker": {

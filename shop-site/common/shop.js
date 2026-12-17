@@ -1,4 +1,7 @@
-// Show the Volta Audio catalog with live stock from the shop server.
+// Show the shop's catalog. CATALOG_URL in shop-config.js gives its address: the live
+// stock from the shop server, or a static file for a shop without a server.
+
+import { CATALOG_URL } from "./shop-config.js";
 
 const PRICE = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR" });
 
@@ -11,7 +14,7 @@ function cell(text) {
 async function showCatalog() {
   const status = document.querySelector("#catalog-status");
   try {
-    const response = await fetch("/api/items");
+    const response = await fetch(CATALOG_URL);
     if (!response.ok) throw new Error(`The shop server answered ${response.status}.`);
     const { items } = await response.json();
     const rows = document.querySelector("#catalog-rows");

@@ -1,4 +1,4 @@
-// The reservation write that Volta Audio shares with the Firm Offer page.
+// The reservation write that a signing shop shares with the Firm Offer page.
 //
 // The Firm Offer page opens the bridge of this shop in a window of its own (a popup on
 // this origin). The bridge runs reserve_offer only in such a window
@@ -6,14 +6,16 @@
 // shop's own server in that window. The buyer confirms or cancels there. The request asks
 // for no personal data. The calling page gets back only the reservation id or a reason.
 
+import { SHOP_NAME } from "../shop-config.js";
+
 const HOLD_MINUTES = 15;
 
 const REASONS = {
-  not_found: "Volta Audio has no offer with this code.",
+  not_found: `${SHOP_NAME} has no offer with this code.`,
   expired: "This offer expired. Ask for a new offer on the comparison page.",
   out_of_stock: "This item is out of stock now. Nothing was reserved.",
   duplicate: "This offer is already reserved. One offer gives one reservation.",
-  unavailable: "Volta Audio could not make the reservation now. Nothing was reserved. Try again later.",
+  unavailable: `${SHOP_NAME} could not make the reservation now. Nothing was reserved. Try again later.`,
 };
 
 function api(path) {
@@ -54,13 +56,13 @@ function hostOf(origin) {
  * Return the main section.
  */
 function prepareWindow() {
-  document.title = "Volta Audio: confirm your reservation";
+  document.title = `${SHOP_NAME}: confirm your reservation`;
   const sheet = document.createElement("link");
   sheet.rel = "stylesheet";
   sheet.href = new URL("../shop.css", import.meta.url).href;
   document.head.append(sheet);
   const header = element("header", "", "shop-header");
-  header.append(element("h1", "Volta Audio"), element("p", "This is a demo shop. It sells nothing and takes no payments.", "demo-note"));
+  header.append(element("h1", SHOP_NAME), element("p", "This is a demo shop. It sells nothing and takes no payments.", "demo-note"));
   const main = element("main", "", "reserve-window");
   document.body.replaceChildren(header, main);
   return main;
@@ -116,7 +118,7 @@ function showOffer(main, statement, caller) {
     const intro = element("section", "", "reserve-intro");
     intro.append(
       element("h2", "Confirm your reservation"),
-      element("p", `The page on ${caller} asked Volta Audio to reserve this offer for you. Volta Audio holds one unit for ${HOLD_MINUTES} minutes. We do not ask for your name, address or payment here.`),
+      element("p", `The page on ${caller} asked ${SHOP_NAME} to reserve this offer for you. ${SHOP_NAME} holds one unit for ${HOLD_MINUTES} minutes. We do not ask for your name, address or payment here.`),
     );
     const summary = element("dl", "", "reserve-summary");
     summary.setAttribute("aria-label", "The offer you reserve");
@@ -196,7 +198,7 @@ export function reserveAction() {
   return {
     name: "reserve_offer",
     description:
-      "Reserve one signed offer of Volta Audio by its offer code. A window opens on the Volta Audio site. " +
+      `Reserve one signed offer of ${SHOP_NAME} by its offer code. A window opens on the ${SHOP_NAME} site. ` +
       "The buyer checks the offer there and confirms or cancels. Asks for no personal data. " +
       "Returns reserved true and reservation_id, or ok false and a reason.",
     effect: "write",

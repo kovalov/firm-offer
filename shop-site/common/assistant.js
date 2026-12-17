@@ -1,8 +1,8 @@
 // Boot the browser runtime in the assistant section. The page works without it.
-// The shop has no irreversible actions and calls no partner sites, so the runtime's own
+// The shop's agent has no irreversible actions and calls no partner sites, so the runtime's own
 // dialogs and consent cards stay unchanged.
 
-const GREETING = "I can get you a firm offer from Volta Audio. Name a model and a delivery city.";
+import { GREETING } from "./shop-config.js";
 
 async function start() {
   const status = document.querySelector("#assistant-status");

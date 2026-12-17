@@ -1,7 +1,9 @@
-// The offer actions of Volta Audio. The page (site-actions.js) and the action bridge
+// The offer actions of a signing shop. The page (site-actions.js) and the action bridge
 // (bridge/bridge-actions.js) register the same definitions, so one network fits both.
 // Each action calls the shop's own server on the same origin. The server signs the offer.
 // The actions read only: a request for an offer changes no stock.
+
+import { SHOP_NAME } from "./shop-config.js";
 
 const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
 
@@ -33,9 +35,9 @@ async function requestOffer({ item_id, city }) {
   if (response.status === 400) {
     const body = await readJson(response);
     const reason = body?.error === "unknown_item"
-      ? "This item id is not in the Volta Audio catalog. Use an id from website_find_items."
+      ? `This item id is not in the ${SHOP_NAME} catalog. Use an id from website_find_items.`
       : body?.error === "unknown_city"
-        ? `Volta Audio delivers only to ${CITIES.join(", ")}.`
+        ? `${SHOP_NAME} delivers only to ${CITIES.join(", ")}.`
         : "The shop refused the request.";
     return { ok: false, reason, field: body?.error === "unknown_city" ? "city" : "item_id" };
   }
@@ -60,7 +62,7 @@ export function offerActions(extra = {}) {
     {
       name: "find_items",
       description:
-        "Search the Volta Audio catalog of headphones and portable audio. " +
+        `Search the ${SHOP_NAME} catalog of headphones and portable audio. ` +
         "Returns items with id, title and price_eur (the catalog price in euros). " +
         "Changes nothing. Call it first to get the item id for website_request_offer.",
       effect: "read",

@@ -1,0 +1,52 @@
+{
+  "brand": "Northbeam Electronics Assistant",
+  "networks": [
+    {
+      "name": "northbeam_electronics",
+      "front_man": "northbeam_assistant",
+      "hocon": "./northbeam_electronics.network.json",
+      "description": "Get a firm offer from Northbeam Electronics: a signed promise of stock, price and delivery date.",
+      "tags": [
+        "agentified-website",
+        "firm-offer"
+      ],
+      "sample_queries": [
+        "Firm offer for the Sonar SX-200 delivered to Kyiv",
+        "Can you deliver Halo H3 headphones to Warsaw?",
+        "Firm offer for Nova Pro delivered to Warsaw",
+        "Do you sell vinyl record players?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "{{origin:api}}/v1",
+    "publisher_funded": true,
+    "mock": false
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls no partner sites. Other agent sites can call this network and its shared reads."
+  },
+  "theme": {
+    "primary": "#0f766e"
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "find_items",
+      "request_offer",
+      "get_offer"
+    ]
+  }
+}

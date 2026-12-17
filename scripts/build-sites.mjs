@@ -4,7 +4,9 @@
 //
 // For each site in sites.config.json the script:
 // 1. Copies sites/<site>/src/ into dist/ and replaces each {{origin:<name>}} token in text
-//    files with the origin of <name> for the environment.
+//    files with the origin of <name> for the environment. A site with "shopSite": [<layer>, …]
+//    in sites.config.json first gets the shared shop code of shop-site/<layer>/ in the same
+//    way. Its own src/ comes last, so a file in src/ replaces a shared file of the same name.
 // 2. Copies the vendored runtime into dist/runtime/ without changes. A site with
 //    "shared": true in sites.config.json also gets the modules of shared/ in dist/shared/.
 // 3. Adds the manifest fields that build_network.mjs at the pinned commit requires
@@ -182,6 +184,11 @@ async function buildSite(name, site, origins, testShops = []) {
   await rm(distDir, { recursive: true, force: true });
   await mkdir(distDir, { recursive: true });
 
+  for (const layer of site.shopSite ?? []) {
+    const layerDir = path.join("shop-site", layer);
+    if (!(await exists(layerDir))) throw new Error(`${name}: the shared shop layer ${layerDir} does not exist.`);
+    await copySource(layerDir, distDir, origins);
+  }
   const hasSource = await exists(srcDir);
   if (hasSource) {
     await copySource(srcDir, distDir, origins);

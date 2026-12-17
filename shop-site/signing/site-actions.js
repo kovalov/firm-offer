@@ -1,4 +1,4 @@
-// The actions of the Volta Audio page. They become website_* tools of volta_assistant.
+// The actions of a signing shop's page. They become website_* tools of the shop's agent.
 import { offerActions } from "./offer-actions.js";
 
 export function registerActions(actions) {
