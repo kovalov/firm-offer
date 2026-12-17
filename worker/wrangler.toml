@@ -11,12 +11,13 @@ enabled = true
 enabled = true
 
 # One D1 database for the Worker. The ledger (Task 14) and the proxy (Task 16) share it.
-# There is no database_id: "wrangler deploy" provisions the database on the first deploy.
-# Deploy does not apply the migrations. After the first deploy, run
+# Task 9 created the production database (personal account) and wrote its id here.
+# Deploy does not apply the migrations. After a new migration, run
 # "wrangler d1 migrations apply DB --remote". Until then the proxy answers 503.
 [[d1_databases]]
 binding = "DB"
 database_name = "firm-offer-api"
+database_id = "3a407b9a-0b7d-4df4-9435-89a0bd7ab473"
 migrations_dir = "migrations"
 
 # The secret OTARI_API_KEY is not in this file. Set it with "wrangler secret put OTARI_API_KEY".
