@@ -12,6 +12,8 @@ enabled = true
 
 # One D1 database for the Worker. The ledger (Task 14) and the proxy (Task 16) share it.
 # There is no database_id: "wrangler deploy" provisions the database on the first deploy.
+# Deploy does not apply the migrations. After the first deploy, run
+# "wrangler d1 migrations apply DB --remote". Until then the proxy answers 503.
 [[d1_databases]]
 binding = "DB"
 database_name = "firm-offer-api"
