@@ -1,0 +1,5 @@
+# The firm-offer-api Worker: the ledger of promises and the model proxy.
+# Tasks 14 and 16 add the routes, the D1 binding and the secrets.
+name = "firm-offer-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"

@@ -1,0 +1,32 @@
+{
+  "sites": {
+    "compare": { "dir": "sites/compare", "protocol": "firm-offer", "port": 8788 },
+    "volta": { "dir": "sites/shop-volta", "protocol": "volta-audio", "port": 8791 },
+    "northbeam": { "dir": "sites/shop-northbeam", "protocol": "northbeam-electronics", "port": 8792 },
+    "corner": { "dir": "sites/shop-corner", "protocol": "corner-gadget", "port": 8793 }
+  },
+  "worker": { "dir": "worker", "port": 8787 },
+  "environments": {
+    "local": {
+      "compare": "http://localhost:8788",
+      "volta": "http://127.0.0.1:8791",
+      "northbeam": "http://127.0.0.1:8792",
+      "corner": "http://127.0.0.1:8793",
+      "api": "http://127.0.0.1:8787"
+    },
+    "test": {
+      "compare": "http://localhost:8788",
+      "volta": "http://127.0.0.1:8791",
+      "northbeam": "http://127.0.0.1:8792",
+      "corner": "http://127.0.0.1:8793",
+      "api": "http://127.0.0.1:8787"
+    },
+    "prod": {
+      "compare": "https://firm-offer.pages.dev",
+      "volta": "https://voltaudio-shop.pages.dev",
+      "northbeam": "https://northbeam-electronics.pages.dev",
+      "corner": "https://cornergadget-shop.pages.dev",
+      "api": null
+    }
+  }
+}

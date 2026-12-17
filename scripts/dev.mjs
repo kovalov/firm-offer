@@ -1,0 +1,114 @@
+// Start every built site and the API Worker on the local origins of sites.config.json.
+//
+// Usage: node scripts/dev.mjs   (run "npm run build -- --env local" first)
+//
+// Each site runs with "wrangler pages dev" from its own folder, so Pages Functions in
+// sites/<site>/functions/ and the bindings in sites/<site>/wrangler.toml apply.
+// The Worker runs with "wrangler dev" from worker/. All commands are local and use no
+// Cloudflare account. The script waits until each origin answers, then keeps running
+// until you stop it with Ctrl+C.
+
+import { spawn } from "node:child_process";
+import { access, readFile } from "node:fs/promises";
+import path from "node:path";
+
+const WRANGLER = path.resolve("node_modules/.bin/wrangler");
+const START_TIMEOUT_MS = 60_000;
+// Each wrangler process needs its own inspector port. The default 9229 is often in use.
+const FIRST_INSPECTOR_PORT = 9330;
+const children = [];
+
+async function exists(file) {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function start(label, cwd, args) {
+  const child = spawn(WRANGLER, args, {
+    cwd,
+    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const prefix = (chunk) => chunk.toString().replace(/^(?=.)/gm, `[${label}] `);
+  child.stdout.on("data", (chunk) => process.stdout.write(prefix(chunk)));
+  child.stderr.on("data", (chunk) => process.stderr.write(prefix(chunk)));
+  child.on("exit", (code) => {
+    console.log(`[${label}] stopped with exit code ${code}`);
+  });
+  children.push(child);
+  return child;
+}
+
+async function waitFor(label, origin, child) {
+  const end = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < end) {
+    if (child.exitCode !== null) {
+      throw new Error(`${label}: wrangler stopped with exit code ${child.exitCode} before ${origin} answered.`);
+    }
+    try {
+      const response = await fetch(origin, { redirect: "manual" });
+      console.log(`[${label}] ${origin} answered ${response.status}`);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  throw new Error(`${label}: ${origin} did not answer in ${START_TIMEOUT_MS / 1000} seconds.`);
+}
+
+function stopAll() {
+  for (const child of children) {
+    if (child.exitCode === null) child.kill("SIGTERM");
+  }
+}
+
+async function main() {
+  const config = JSON.parse(await readFile("sites.config.json", "utf8"));
+  const origins = config.environments.local;
+  const waits = [];
+  let inspectorPort = FIRST_INSPECTOR_PORT;
+
+  for (const [name, site] of Object.entries(config.sites)) {
+    if (!(await exists(path.join(site.dir, "dist")))) {
+      throw new Error(`${site.dir}/dist does not exist. Run: npm run build -- --env local`);
+    }
+    const url = new URL(origins[name]);
+    const child = start(name, site.dir, [
+      "pages", "dev", "dist", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
+    ]);
+    waits.push(waitFor(name, origins[name], child));
+  }
+
+  if (await exists(path.join(config.worker.dir, "wrangler.toml"))) {
+    const url = new URL(origins.api);
+    const child = start("api", config.worker.dir, [
+      "dev", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
+      "--show-interactive-dev-session=false",
+    ]);
+    waits.push(waitFor("api", origins.api, child));
+  }
+
+  await Promise.all(waits);
+  console.log("All local origins answer. Press Ctrl+C to stop.");
+}
+
+process.on("SIGINT", () => {
+  stopAll();
+  process.exit(130);
+});
+process.on("SIGTERM", () => {
+  stopAll();
+  process.exit(143);
+});
+
+try {
+  await main();
+} catch (error) {
+  console.error(`dev failed: ${error.message}`);
+  stopAll();
+  process.exit(1);
+}
