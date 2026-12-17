@@ -29,6 +29,7 @@ const MONTH_FIRST = new RegExp(String.raw`(?<!\p{L})${MONTH}\s+(\d{1,2})${ORDINA
 const NUMBER = /\d+(?:[.,:/-]\d+)*/g;
 const OTHER_NUMBER = /(?![0-9])\p{N}/u;
 const INVISIBLE = /\p{Cf}/gu;
+const MARK_AFTER_DIGIT = /\d\p{M}/u;
 const LETTER = /\p{L}/u;
 const SPACE_IN_THOUSANDS = /(\d) (?=\d{3}(?!\d))/g;
 const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu;
@@ -158,6 +159,8 @@ function hasOnlyVerifiedNumbers(text, rows) {
   }
   // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
   if (OTHER_NUMBER.test(rest)) return false;
+  // A mark after a digit, for example U+034F or U+FE0F, can join digits that look like one number.
+  if (MARK_AFTER_DIGIT.test(rest)) return false;
 
   const verified = rows.filter(isVerified);
   const prices = new Set(verified.flatMap((row) => [...priceForms(row.statement.price.amount_minor)]));

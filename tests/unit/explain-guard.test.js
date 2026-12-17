@@ -195,6 +195,9 @@ for (const [name, text] of [
   ["zero-width spaces", "Volta Audio costs 1\u200b2\u200b3."],
   ["word joiners", "Volta Audio costs 1\u20602\u20603."],
   ["soft hyphens", "Volta Audio costs 1\u00ad2\u00ad3."],
+  ["combining grapheme joiners", "Volta Audio costs 1\u034f2\u034f3."],
+  ["variation selectors", "Volta Audio costs 1\ufe0f2\ufe0f3."],
+  ["combining accents", "Volta Audio costs 1\u03002\u03003."],
 ]) {
   test(`digits split by ${name} are replaced`, () => {
     assertReplaced(text);
