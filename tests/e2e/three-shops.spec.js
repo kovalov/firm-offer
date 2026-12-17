@@ -253,16 +253,25 @@ test("network failure to one shop gives shop_unreachable, never confirmed", asyn
   await expect(row(page, NORTHBEAM).locator('[data-cell="note"]')).toHaveText("The shop did not answer.");
 });
 
-test("the explanation under the table never shows a number that the page did not check", async ({ page }) => {
+// The chat bubble of the main agent's answer: the last answer bubble of the runtime chat.
+function answerBubble(page) {
+  return page.locator("#ns-msgs .ns-msg.bot:not(.ns-consent):not(.ns-turn-status):not(.ns-private-note):not(.ns-linker)").last();
+}
+
+test("the explanation under the table and in the chat never shows a number that the page did not check", async ({ page }) => {
   // The model invents a price and a date.
   await ask(page, { product: "Halo H3", script: { answer: "Volta Audio sells it for €99 and delivers on 3 January. Northbeam is cheaper." } });
   const explanation = page.locator("#results-explanation");
   await expect(explanation).toHaveAttribute("data-replaced", "true");
   await expect(explanation).not.toContainText("99");
   await expect(explanation).toContainText("Volta Audio");
+  // The chat shows the same checked text, not the model's numbers.
+  await expect(answerBubble(page)).toHaveText(await explanation.textContent());
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
 
   // A text without numbers stays as the model wrote it.
   await ask(page, { product: "Halo H3", script: { answer: "Two shops made firm offers. The table shows the prices and the delivery dates." } });
   await expect(explanation).toHaveAttribute("data-replaced", "false");
   await expect(explanation).toHaveText("Two shops made firm offers. The table shows the prices and the delivery dates.");
+  await expect(answerBubble(page)).toHaveText("Two shops made firm offers. The table shows the prices and the delivery dates.");
 });

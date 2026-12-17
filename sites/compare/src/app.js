@@ -5,7 +5,8 @@
 // page. They go only into engine.slyData (private data that no agent prompt and no shop
 // request gets), never into the message text. The page code uses them to order the rows
 // (rankRows). The explanation under the table is the main agent's answer, after
-// guardExplanation removed any number that the page did not check.
+// guardExplanation removed any number that the page did not check. When the guard
+// replaced the answer, the chat bubble of the answer gets the same checked text.
 
 import { installConsentGate } from "./consent-gate.js";
 import { setOfferCheck } from "./offer-check.js";
@@ -16,6 +17,43 @@ import { guardExplanation } from "./shared/explain-guard.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
+// The runtime chat bubbles that are not an answer of the agent.
+const ANSWER_BUBBLE = ".ns-msg.bot:not(.ns-consent):not(.ns-turn-status):not(.ns-private-note):not(.ns-linker)";
+
+/**
+ * Put the checked text into the chat bubble of the main agent's answer.
+ *
+ * The runtime draws the answer bubble itself, after the message ends. So wait until the
+ * runtime gives its Send button back (the turn is over), then replace the text of the last
+ * answer bubble after the last message of the buyer. Return a function that stops the wait,
+ * for a new message that starts before the turn is over.
+ */
+function replaceAnswerBubble(text) {
+  const msgs = document.querySelector("#ns-msgs");
+  const send = document.querySelector("#ns-send");
+  if (!msgs || !send) return () => {};
+  const apply = () => {
+    const users = msgs.querySelectorAll(".ns-msg.user");
+    const lastUser = users[users.length - 1];
+    const bubbles = [...msgs.querySelectorAll(ANSWER_BUBBLE)];
+    const bubble = bubbles[bubbles.length - 1];
+    if (!bubble) return;
+    if (lastUser && !(lastUser.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+    bubble.textContent = text;
+    bubble.dataset.guarded = "replaced";
+  };
+  if (send.textContent === "Send") {
+    apply();
+    return () => {};
+  }
+  const observer = new MutationObserver(() => {
+    if (send.textContent !== "Send") return;
+    observer.disconnect();
+    apply();
+  });
+  observer.observe(send, { childList: true, characterData: true, subtree: true });
+  return () => observer.disconnect();
+}
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const GREETING = "Fill in the form, or name a product and a delivery city here. I ask each shop for a firm offer after you agree.";
@@ -70,6 +108,8 @@ async function start() {
   let shownRanked = [];
   // The text of the main agent's answer in this message.
   let answer = null;
+  // Stops a wait for the answer bubble of the last message (replaceAnswerBubble).
+  let stopBubbleWait = () => {};
   // The reservations of this page, by offer ref. A new table keeps them, so a row that the
   // buyer reserved still shows the reservation. One reservation is open at a time.
   const reservations = new Map();
@@ -129,6 +169,7 @@ async function start() {
       message += 1;
       shownKey = null;
       answer = null;
+      stopBubbleWait();
       showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
@@ -147,7 +188,10 @@ async function start() {
         .then((rows) => {
           // Explain only a message that asked shops, under the table of that message.
           if (ended !== message || rows.size === 0 || !answer) return;
-          showExplanation(results, guardExplanation(answer, shownRanked));
+          const guarded = guardExplanation(answer, shownRanked);
+          showExplanation(results, guarded);
+          // The chat must not show numbers that the table does not show.
+          if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }
