@@ -9,7 +9,9 @@
 //
 // GET ?shop=<origin> returns the shop's counts and its latest promises. Any site can read
 // the ledger, so GET has CORS *. The answer has demo: true, because in the contest the
-// outcomes "kept" and "broken" are demo data.
+// outcomes "kept" and "broken" are demo data. GET does not show the ref or the signature:
+// with the ref, anyone can get the full envelope, city included, from the shop. With the
+// signature and the five delivery cities, anyone can find the city by trial verification.
 //
 // The key request goes to an address that the caller chooses, so the Worker limits it:
 // the shop must be a bare origin on https. A shop on http://127.0.0.1 is allowed only when
@@ -25,6 +27,11 @@ const KEY_TIMEOUT_MS = 5_000;
 const MAX_KEY_BYTES = 16 * 1024;
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_PROMISES = 50;
+// An Ed25519 signature has 64 bytes: 86 characters of base64url without padding.
+const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{86}$/;
+// The statement fields of the offer contract that the ledger keeps. It does not keep city
+// and any other field that a shop adds.
+const STORED_FIELDS = ["v", "kind", "ref", "shop", "item", "price", "delivery_date", "issued_at", "expires_at", "alternative"];
 
 function list(value) {
   return String(value ?? "")
@@ -148,9 +155,12 @@ async function recordPromise(request, env) {
   const { envelope } = body;
 
   // The key comes from the shop that the statement names. The signature check below
-  // proves that this shop signed the statement.
+  // proves that this shop signed the statement. Before the key request, the Worker does the
+  // checks that need no key, so that an envelope without a signature sends no request.
   const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
-  if (typeof shop !== "string") return json(422, { error: "bad_signature" }, cors);
+  if (typeof shop !== "string" || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
+    return json(422, { error: "bad_signature" }, cors);
+  }
   const url = keyUrl(shop, env);
   const keys = url ? await fetchKeys(url) : null;
   if (!keys) return json(422, { error: "key_unavailable" }, cors);
@@ -159,7 +169,7 @@ async function recordPromise(request, env) {
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
 
-  const { city, ...statement } = result.statement;
+  const statement = Object.fromEntries(STORED_FIELDS.map((field) => [field, result.statement[field]]));
   const inserted = await env.DB.prepare(
     `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT (shop, ref) DO NOTHING RETURNING id`,
@@ -167,7 +177,7 @@ async function recordPromise(request, env) {
     .bind(statement.shop, statement.ref, JSON.stringify(statement), envelope.signature, new Date().toISOString())
     .first();
   if (inserted) {
-    log("ledger_promise_recorded", { shop: statement.shop, ref: statement.ref, id: inserted.id });
+    log("ledger_promise_recorded", { shop: statement.shop, id: inserted.id });
     return json(201, { id: inserted.id }, cors);
   }
   const existing = await env.DB.prepare("SELECT id FROM promises WHERE shop = ?1 AND ref = ?2")
@@ -196,7 +206,6 @@ async function readPromises(request, env) {
     const statement = JSON.parse(row.statement);
     return {
       id: row.id,
-      ref: statement.ref,
       item: statement.item,
       price: statement.price,
       delivery_date: statement.delivery_date,
@@ -217,7 +226,10 @@ async function readPromises(request, env) {
  * :returns: The JSON reply.
  */
 export async function handleLedger(request, env) {
-  const isRead = request.method === "GET";
+  // A GET, and a preflight for a GET, are open to every origin. POST is for the comparison site only.
+  const isRead =
+    request.method === "GET" ||
+    (request.method === "OPTIONS" && request.headers.get("Access-Control-Request-Method") === "GET");
   const cors = isRead ? READ_CORS : writeCors(request, env);
   try {
     if (request.method === "OPTIONS") {

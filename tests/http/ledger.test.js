@@ -32,17 +32,20 @@ async function freePort() {
 
 /**
  * Start a key server for a test shop. It answers GET /.well-known/firm-offer-key.json
- * with the public key and counts every request.
+ * and counts every request.
+ *
+ * :param answer: "key" (the default) sends the public key. "missing" sends 404.
+ *   "big" sends the public key with padding, so that the file is larger than 16 KB.
  */
-async function startKeyServer() {
+async function startKeyServer({ answer = "key" } = {}) {
   const jwk = await newSigningJwk();
   const publicKeys = { keys: [{ kid: "k1", kty: jwk.kty, crv: jwk.crv, x: jwk.x }] };
   let requests = 0;
   const server = http.createServer((request, response) => {
     requests += 1;
-    if (request.url === "/.well-known/firm-offer-key.json") {
+    if (request.url === "/.well-known/firm-offer-key.json" && answer !== "missing") {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(publicKeys));
+      response.end(JSON.stringify(answer === "big" ? { ...publicKeys, pad: "x".repeat(20_000) } : publicKeys));
     } else {
       response.writeHead(404);
       response.end();
@@ -100,7 +103,7 @@ describe("promise ledger", () => {
 
   before(async () => {
     const shopPort = await freePort();
-    [shop, keyServer] = await Promise.all([startShop("volta", { inspectorPort: 9342, port: shopPort }), startKeyServer()]);
+    [shop, keyServer] = await Promise.all([startShop("volta", { inspectorPort: await freePort(), port: shopPort }), startKeyServer()]);
     worker = await startWorker({ COMPARE_ORIGINS: COMPARE, ALLOW_LOCAL_HTTP_SHOPS: "true" });
   });
 
@@ -202,6 +205,56 @@ describe("promise ledger", () => {
     assert.equal(keyServer.requests(), before);
   });
 
+  test("a key address that answers 404 gives 422 key_unavailable", async () => {
+    const missing = await startKeyServer({ answer: "missing" });
+    try {
+      const envelope = await signStatement(statementFor(missing.origin), missing.jwk, "k1");
+      const response = await postPromise(worker, { envelope });
+      assert.equal(response.status, 422);
+      assert.deepEqual(await response.json(), { error: "key_unavailable" });
+      assert.equal(missing.requests(), 1);
+    } finally {
+      await missing.stop();
+    }
+  });
+
+  test("a key file over 16 KB gives 422 key_unavailable", async () => {
+    const big = await startKeyServer({ answer: "big" });
+    try {
+      const envelope = await signStatement(statementFor(big.origin), big.jwk, "k1");
+      const response = await postPromise(worker, { envelope });
+      assert.equal(response.status, 422);
+      assert.deepEqual(await response.json(), { error: "key_unavailable" });
+    } finally {
+      await big.stop();
+    }
+  });
+
+  test("an envelope without a valid signature or kid gets 422 bad_signature and no key request", async () => {
+    const signed = await signStatement(statementFor(keyServer.origin), keyServer.jwk, "k1");
+    const before = keyServer.requests();
+    for (const envelope of [
+      { statement: signed.statement, kid: "k1" },
+      { statement: signed.statement, kid: "k1", signature: "AAAA" },
+      { statement: signed.statement, signature: signed.signature },
+    ]) {
+      const response = await postPromise(worker, { envelope });
+      assert.equal(response.status, 422, JSON.stringify(envelope));
+      assert.deepEqual(await response.json(), { error: "bad_signature" });
+    }
+    assert.equal(keyServer.requests(), before);
+  });
+
+  test("signed fields outside the contract are not stored", async () => {
+    const statement = { ...statementFor(keyServer.origin), buyer_note: "Ivan Petrenko, +380 44 000 0000" };
+    const envelope = await signStatement(statement, keyServer.jwk, "k1");
+    assert.equal((await postPromise(worker, { envelope })).status, 201);
+    const [row] = (await rowsFor(worker, keyServer.origin)).filter((entry) => entry.ref === statement.ref);
+    assert.deepEqual(Object.keys(JSON.parse(row.statement)).sort(), [
+      "alternative", "delivery_date", "expires_at", "issued_at", "item", "kind", "price", "ref", "shop", "v",
+    ]);
+  });
+
   test("a signed offer from a second shop is recorded with that shop's key", async () => {
     const envelope = await signStatement(statementFor(keyServer.origin), keyServer.jwk, "k1");
     const response = await postPromise(worker, { envelope });
@@ -254,11 +307,13 @@ describe("promise ledger", () => {
     for (const promise of body.promises) {
       assert.equal(Object.hasOwn(promise, "city"), false);
       assert.equal(Object.hasOwn(promise, "signature"), false);
-      assert.match(promise.ref, /^[A-Z2-9]{8}$/);
+      // With the ref, anyone can get the full envelope, city included, from the shop.
+      assert.equal(Object.hasOwn(promise, "ref"), false);
       assert.equal(promise.outcome, null);
       assert.ok(promise.item && promise.price && promise.delivery_date && promise.expires_at && promise.recorded_at);
     }
     assert.ok(!JSON.stringify(body).includes("Odesa"));
+    for (const row of rows) assert.ok(!JSON.stringify(body).includes(row.ref), `GET does not show the ref ${row.ref}`);
   });
 
   test("GET for a shop with no records returns count 0", async () => {
@@ -312,6 +367,16 @@ describe("promise ledger", () => {
     assert.equal(other.headers.get("access-control-allow-origin"), null);
   });
 
+  test("a GET preflight from any origin gets CORS *", async () => {
+    const response = await fetch(`${worker.origin}/ledger/promises`, {
+      method: "OPTIONS",
+      headers: { Origin: OTHER_ORIGIN, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "x-trace" },
+    });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("access-control-allow-origin"), "*");
+    assert.match(response.headers.get("access-control-allow-methods"), /GET/);
+  });
+
   test("GET has CORS *", async () => {
     const response = await getPromises(worker, shop.origin, { origin: OTHER_ORIGIN });
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
@@ -333,6 +398,23 @@ describe("promise ledger", () => {
 
   test("POST with a body over 8192 bytes returns 413", async () => {
     const response = await postPromise(worker, JSON.stringify({ envelope: { pad: "x".repeat(9000) } }));
+    assert.equal(response.status, 413);
+  });
+
+  test("POST with a streamed body over 8192 bytes and no Content-Length returns 413", async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ envelope: { pad: "x".repeat(9000) } }));
+    const body = new ReadableStream({
+      start(controller) {
+        for (let offset = 0; offset < bytes.length; offset += 1000) controller.enqueue(bytes.slice(offset, offset + 1000));
+        controller.close();
+      },
+    });
+    const response = await fetch(`${worker.origin}/ledger/promises`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: COMPARE },
+      body,
+      duplex: "half",
+    });
     assert.equal(response.status, 413);
   });
 
