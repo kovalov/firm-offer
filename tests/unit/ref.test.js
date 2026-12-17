@@ -109,15 +109,15 @@ test("normalizeRef rejects empty text, other text and values that are not string
   assert.equal(normalizeRef(12345678), null);
 });
 
-test("property: normalizeRef returns null or a string that matches REF_PATTERN", () => {
-  fc.assert(
+test("property: normalizeRef returns null or a string that matches REF_PATTERN", async () => {
+  await fc.assert(
     fc.property(fc.string({ unit: "grapheme-ascii" }), (text) => {
       const ref = normalizeRef(text);
       return ref === null || REF_PATTERN.test(ref);
     }),
     { numRuns: 2_000 },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string(), (text) => {
       const ref = normalizeRef(text);
       return ref === null || REF_PATTERN.test(ref);
@@ -126,8 +126,8 @@ test("property: normalizeRef returns null or a string that matches REF_PATTERN",
   );
 });
 
-test("property: normalizeRef recovers a reference from common formats", () => {
-  fc.assert(
+test("property: normalizeRef recovers a reference from common formats", async () => {
+  await fc.assert(
     fc.property(
       refArbitrary,
       fc.constantFrom(

@@ -48,8 +48,8 @@ test("canonicalJson rejects values that JSON cannot hold", () => {
   }
 });
 
-test("property: canonicalJson is stable after a parse", () => {
-  fc.assert(
+test("property: canonicalJson is stable after a parse", async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (value) => {
       const text = canonicalJson(value);
       return canonicalJson(JSON.parse(text)) === text;
@@ -58,15 +58,15 @@ test("property: canonicalJson is stable after a parse", () => {
   );
 });
 
-test("property: canonicalJson does not depend on the order of keys", () => {
-  fc.assert(
+test("property: canonicalJson does not depend on the order of keys", async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (value) => canonicalJson(reverseKeys(value)) === canonicalJson(value)),
     { numRuns: 1_000 },
   );
 });
 
-test("property: canonicalJson holds the same data as JSON.stringify", () => {
-  fc.assert(
+test("property: canonicalJson holds the same data as JSON.stringify", async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (value) => {
       assert.deepEqual(JSON.parse(canonicalJson(value)), JSON.parse(JSON.stringify(value)));
     }),

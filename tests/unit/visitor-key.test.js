@@ -38,8 +38,8 @@ function format(groups, compress, pad) {
   return `${parts.slice(0, best[0]).join(":")}::${parts.slice(best[0] + best[1]).join(":")}`;
 }
 
-test("visitorKey is the same for every address in one /64 and in every notation", () => {
-  fc.assert(
+test("visitorKey is the same for every address in one /64 and in every notation", async () => {
+  await fc.assert(
     fc.property(address, address, fc.boolean(), fc.boolean(), fc.boolean(), (a, b, compressA, compressB, pad) => {
       const second = [...a.slice(0, 4), ...b.slice(4)];
       assert.equal(visitorKey(format(a, compressA, pad)), visitorKey(format(second, compressB, !pad)));
@@ -47,8 +47,8 @@ test("visitorKey is the same for every address in one /64 and in every notation"
   );
 });
 
-test("visitorKey differs when the first 64 bits differ", () => {
-  fc.assert(
+test("visitorKey differs when the first 64 bits differ", async () => {
+  await fc.assert(
     fc.property(address, address, fc.boolean(), (a, b, compress) => {
       fc.pre(a.slice(0, 4).join() !== b.slice(0, 4).join());
       assert.notEqual(visitorKey(format(a, compress, false)), visitorKey(format(b, compress, false)));

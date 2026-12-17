@@ -90,7 +90,7 @@ test("scanner ignores a data line that is not JSON", () => {
   assert.equal(scan([text]).costMicros, 487);
 });
 
-test("scanner gives the same result for every split of the byte stream", () => {
+test("scanner gives the same result for every split of the byte stream", async () => {
   const usage = fc.record({
     cost_usd: fc.integer({ min: 0, max: 99_999_999 }).map((micros) => (micros / 1e6).toFixed(6)),
   });
@@ -101,7 +101,7 @@ test("scanner gives the same result for every split of the byte stream", () => {
     after: fc.array(content, { maxLength: 2 }),
     eol: fc.constantFrom("\n", "\r\n"),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(stream, fc.array(fc.nat(), { maxLength: 12 }), ({ before, usage, after, eol }, cuts) => {
       const bytes = encoder.encode(sse([...before, usageChunk(usage), ...after], { eol }));
       const whole = scan([bytes]);
