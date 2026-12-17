@@ -1,0 +1,73 @@
+// Calls to the public promise ledger of the API Worker (Task 14).
+// The page (ledger-panel.js) and the action bridge (bridge/bridge-actions.js) use this
+// module. It has no page code, so the bridge frame can load it.
+//
+// GET /ledger/promises?shop=<origin> is open to every origin. It gives
+// { shop, count, kept, broken, demo: true, promises }. A promise has no ref, no signature
+// and no city.
+// POST /ledger/promises { envelope } is open to the comparison site only. The Worker gets
+// the shop's key from the shop's origin and checks the signature itself. The signed
+// statement holds the buyer's delivery city, because the shop signed the offer for that
+// city. The Worker does not keep the city and does not publish it.
+
+export const LEDGER_URL = new URL("/ledger/promises", "{{origin:api}}").href;
+
+/**
+ * Return the origin in this text, or null when the text is not a bare origin such as
+ * "https://voltaudio-shop.pages.dev".
+ */
+export function bareOrigin(text) {
+  if (typeof text !== "string") return null;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  return url.origin === text.replace(/\/$/, "") ? url.origin : null;
+}
+
+/**
+ * Read the ledger summary of one shop.
+ * Return { shop, count, kept, broken, demo, promises }. Throw an Error when the ledger
+ * does not answer or answers with an error.
+ */
+export async function readShopPromises(shopOrigin) {
+  const shop = bareOrigin(shopOrigin);
+  if (!shop) throw new Error("shop_origin must be the origin of a shop, such as https://voltaudio-shop.pages.dev.");
+  const url = `${LEDGER_URL}?shop=${encodeURIComponent(shop)}`;
+  const response = await fetch(url, { cache: "no-store", credentials: "omit" });
+  if (!response.ok) throw new Error(`The ledger answered ${response.status}.`);
+  return response.json();
+}
+
+/**
+ * Send one signed envelope to the ledger.
+ * Return { recorded: true, id, duplicate } for 201 and 200, or { recorded: false, reason }.
+ * The reason is the error of the ledger, such as "expired", or "ledger_unreachable".
+ */
+export async function recordEnvelope(envelope) {
+  let response;
+  try {
+    response = await fetch(LEDGER_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ envelope }),
+      cache: "no-store",
+      credentials: "omit",
+    });
+  } catch {
+    return { recorded: false, reason: "ledger_unreachable" };
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (response.status === 201 || response.status === 200) {
+    return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true };
+  }
+  return { recorded: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
+}

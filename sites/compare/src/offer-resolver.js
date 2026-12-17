@@ -111,7 +111,8 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
       last = unconfirmed("offer_not_found");
       continue;
     }
-    return { shop, state: result.state, statement: result.statement, ref };
+    // The page keeps the envelope as the shop signed it: the ledger server checks it again.
+    return { shop, state: result.state, statement: result.statement, ref, envelope };
   }
   return last;
 }
@@ -128,7 +129,8 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
  * shops: [{ id, name, origin }] from shops.js.
  * gate: the consent gate of this page.
  * Return a Map shopOrigin -> RowResult. A RowResult is { shop, state, reason } for
- * "unconfirmed", or { shop, state, statement, ref } for "confirmed" and "out_of_stock".
+ * "unconfirmed", or { shop, state, statement, ref, envelope } for "confirmed" and
+ * "out_of_stock". envelope is the signed envelope of the shop, without a change.
  * Shops that this message did not ask get no row.
  */
 export async function resolveRefs(refs, shops, gate, { now = () => new Date() } = {}) {

@@ -47,11 +47,26 @@
           <p id="results-status" role="status"></p>
           <table id="results-table" hidden>
             <thead>
-              <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th><th scope="col">Reserve</th></tr>
+              <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th><th scope="col">In ledger</th><th scope="col">Reserve</th></tr>
             </thead>
             <tbody id="results-rows"></tbody>
           </table>
           <p id="results-explanation" hidden></p>
+          <div id="ledger-panel">
+            <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
+            <p id="ledger-status" role="status"></p>
+            <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. The records in the public ledger and their kept and broken outcomes are demo data, not the history of real shops.</p>
+          </div>
+          <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
+            <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
+            <p>The ledger keeps these records. Anyone can read them.</p>
+            <ul id="ledger-dialog-list"></ul>
+            <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it.</p>
+            <div class="ledger-dialog-actions">
+              <button type="button" id="ledger-confirm">Record</button>
+              <button type="button" id="ledger-cancel">Cancel</button>
+            </div>
+          </dialog>
         </section>
       </section>
 

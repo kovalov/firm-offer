@@ -9,6 +9,7 @@
 // replaced the answer, the chat bubble of the answer gets the same checked text.
 
 import { installConsentGate } from "./consent-gate.js";
+import { installLedgerPanel } from "./ledger-panel.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -116,6 +117,8 @@ async function start() {
   let reserving = false;
   const resultRows = results.querySelector("#results-rows");
   const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
+  // The "In ledger" column and the button that records the confirmed promises.
+  const ledger = installLedgerPanel(results, { currentRows: () => shownRows });
 
   function stateKey(refs) {
     const events = gate.runtimeEvents();
@@ -147,6 +150,7 @@ async function start() {
       redrawReserve();
       shownKey = key;
       shownRows = rows;
+      ledger.tableChanged();
     }
     return rows;
   }
@@ -168,6 +172,7 @@ async function start() {
       runRefs = [];
       message += 1;
       shownKey = null;
+      ledger.newMessage();
       answer = null;
       stopBubbleWait();
       showExplanation(results, null);
