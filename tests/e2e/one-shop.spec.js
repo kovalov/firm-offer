@@ -1,0 +1,139 @@
+// End-to-end tests on one shop (Volta Audio) with the scripted model (stub-model.js).
+// "npm run dev" must run. The model router requests never leave the browser: the stub
+// answers them.
+
+import { test, expect } from "@playwright/test";
+import { installStubModel } from "./stub-model.js";
+
+const VOLTA = "http://127.0.0.1:8791";
+const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+// Values that cannot occur in a prompt by chance.
+const DEADLINE = "2027-03-17";
+const MAX_PRICE = "437";
+
+function watchConsole(page) {
+  const errors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push({ text: message.text(), url: message.location()?.url ?? "" });
+  });
+  page.on("pageerror", (error) => errors.push({ text: String(error), url: "" }));
+  return errors;
+}
+
+// Fill the form, allow the shop on its consent card and wait for the answer.
+// Return the result row of Volta Audio.
+async function askOneShop(page, script = {}) {
+  await installStubModel(page, script);
+  await page.goto("/");
+  await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+  await page.getByLabel("Product").fill("Sonar SX-200");
+  await page.getByLabel("Delivery city").selectOption("Kyiv");
+  await page.getByLabel("Needed by").fill(DEADLINE);
+  await page.getByLabel("Maximum price, EUR").fill(MAX_PRICE);
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+  const card = page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" });
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
+  await expect(row).toBeVisible();
+  // The turn is over when the runtime shows its Send button again.
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+  return row;
+}
+
+// Read the signed offer with this ref from the Volta Audio bridge, as a second reader.
+async function readOffer(page, ref) {
+  return page.evaluate(async ([volta, offerRef]) => {
+    const { ActionBridgeClient } = await import("/runtime/action-transport.js");
+    const client = new ActionBridgeClient(`${volta}/bridge/action-bridge.html`, "Volta Audio");
+    await client.connect();
+    try {
+      return await client.request("execute", { name: "get_offer", args: { ref: offerRef }, requestId: crypto.randomUUID() });
+    } finally {
+      client.dispose();
+    }
+  }, [VOLTA, ref]);
+}
+
+test("one shop: consent, confirmed row with price and date from the signed offer", async ({ page }) => {
+  const row = await askOneShop(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  const ref = await row.getAttribute("data-ref");
+  const { statement } = await readOffer(page, ref);
+  expect(statement.shop).toBe(VOLTA);
+  expect(statement.item.id).toBe("sx-200");
+  await expect(row.locator('[data-cell="delivery"]')).toHaveAttribute("data-date", statement.delivery_date);
+  await expect(row.locator('[data-cell="state"]')).toHaveText("Confirmed");
+});
+
+test("price in the table equals statement.price.amount_minor / 100", async ({ page }) => {
+  const row = await askOneShop(page);
+  const ref = await row.getAttribute("data-ref");
+  const { statement } = await readOffer(page, ref);
+  const price = row.locator('[data-cell="price"]');
+  await expect(price).toHaveAttribute("data-amount-minor", String(statement.price.amount_minor));
+  const expected = new Intl.NumberFormat("en-IE", { style: "currency", currency: statement.price.currency })
+    .format(statement.price.amount_minor / 100);
+  await expect(price).toHaveText(expected);
+});
+
+test("corrupted ref gives unconfirmed with reason offer_not_found", async ({ page }) => {
+  const errors = watchConsole(page);
+  let corrupted = null;
+  const row = await askOneShop(page, {
+    corruptRef: (ref) => {
+      const last = ref.at(-1);
+      const other = ALPHABET[(ALPHABET.indexOf(last) + 1) % ALPHABET.length];
+      corrupted = ref.slice(0, -1) + other;
+      return corrupted;
+    },
+  });
+  await expect(row).toHaveAttribute("data-state", "unconfirmed");
+  await expect(row).toHaveAttribute("data-reason", "offer_not_found");
+  await expect(row.locator('[data-cell="price"]')).toHaveText("—");
+  // The shop answers 404 for an unknown ref, and the browser logs it. Only that line is expected.
+  const unexpected = errors.filter((error) => !(error.text.includes("404") && error.url === `${VOLTA}/api/offers/${corrupted}`));
+  expect(unexpected).toEqual([]);
+});
+
+test("a ref that the main agent does not carry to check_offers gives unconfirmed, with no read from the shop", async ({ page }) => {
+  const offerReads = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(`${VOLTA}/api/offers/`) && request.method() === "GET") offerReads.push(request.url());
+  });
+  const row = await askOneShop(page, { carryRefs: () => [] });
+  await expect(row).toHaveAttribute("data-state", "unconfirmed");
+  await expect(row).toHaveAttribute("data-reason", "offer_not_found");
+  expect(offerReads).toEqual([]);
+});
+
+test('ref written as "Offer code: 7kq2-mxra" is accepted', async ({ page }) => {
+  const row = await askOneShop(page, {
+    offerLine: (ref) => `Offer code: ${ref.slice(0, 4).toLowerCase()}-${ref.slice(4).toLowerCase()}`,
+  });
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+});
+
+test("no captured model prompt contains the buyer's deadline or max price", async ({ page }) => {
+  const shopRequests = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(VOLTA)) shopRequests.push(`${request.url()} ${request.postData() ?? ""}`);
+  });
+  await askOneShop(page);
+  const prompts = JSON.stringify(page.stubPrompts);
+  // The stub saw all three agents: the main agent, the shop agent and offer_explainer.
+  expect(prompts).toContain("website_check_offers");
+  expect(prompts).toContain("website_request_offer");
+  expect(prompts).toContain("offer_explainer");
+  for (const secret of [DEADLINE, MAX_PRICE]) {
+    expect(prompts).not.toContain(secret);
+    for (const request of shopRequests) expect(request).not.toContain(secret);
+  }
+  expect(shopRequests.length).toBeGreaterThan(0);
+});
+
+test("console has no errors", async ({ page }) => {
+  const errors = watchConsole(page);
+  const row = await askOneShop(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  expect(errors).toEqual([]);
+});

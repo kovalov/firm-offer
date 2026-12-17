@@ -1,0 +1,132 @@
+// A scripted model for the end-to-end tests. It takes the place of the model router.
+//
+// installStubModel(page, script) answers each request to "**/v1/chat/completions" with an
+// OpenAI-style SSE stream, in the form that the runtime's llm.js (_readSse) reads:
+// data: {choices:[{delta:{content | tool_calls}}]} lines, then data: [DONE].
+//
+// The stub finds the agent from the tools in the request:
+// - A shop agent has website_request_offer. It calls website_find_items, then
+//   website_request_offer, then writes "OFFER: <ref>". The ref comes from the
+//   website_request_offer result.
+// - The main agent has website_check_offers. It calls every shop tool in one step, then
+//   website_check_offers with the offer lines of the shop replies, then offer_explainer,
+//   then it answers.
+// - Any other agent (offer_explainer) answers with a short text.
+//
+// The stub keeps every request body in page.stubPrompts, so tests can look for data that
+// must not reach a model.
+//
+// script fields, all optional:
+// - product, city: what the shop agent asks its shop for. Default "Sonar SX-200", "Kyiv".
+// - corruptRef(ref): change the ref before the shop agent writes it.
+// - offerLine(ref): the line that the shop agent writes. Default "OFFER: <ref>".
+// - carryRefs(refs): change the list that the main agent gives to website_check_offers.
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "content-type, authorization",
+  "access-control-allow-methods": "POST, GET, OPTIONS",
+};
+
+let callSequence = 0;
+
+function call(name, args, index = 0) {
+  callSequence += 1;
+  return { index, id: `stub_${callSequence}`, type: "function", function: { name, arguments: JSON.stringify(args) } };
+}
+
+function sse(delta) {
+  const chunk = (body) => `data: ${JSON.stringify({ model: "stub", ...body })}\n\n`;
+  return (
+    chunk({ choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }] }) +
+    chunk({ choices: [{ index: 0, delta: {}, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }) +
+    "data: [DONE]\n\n"
+  );
+}
+
+function contentText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((part) => part?.text ?? "").join("");
+  return String(content ?? "");
+}
+
+// The text of a tool result. A partner reply can come as JSON with a text field.
+function resultText(message) {
+  const raw = contentText(message.content);
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value === "string") return value;
+    if (typeof value?.text === "string") return value.text;
+  } catch {
+    // Not JSON: the text itself.
+  }
+  return raw;
+}
+
+function toolResult(messages, name) {
+  return [...messages].reverse().find((message) => message.role === "tool" && message.name === name);
+}
+
+function shopAgent(messages, script) {
+  const found = toolResult(messages, "website_find_items");
+  if (!found) return { tool_calls: [call("website_find_items", { query: script.product ?? "Sonar SX-200" })] };
+  const offer = toolResult(messages, "website_request_offer");
+  if (!offer) {
+    const item = /\\?"id\\?"\s*:\s*\\?"([^"\\]+)/.exec(contentText(found.content));
+    return { tool_calls: [call("website_request_offer", { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv" })] };
+  }
+  const match = /\\?"ref\\?"\s*:\s*\\?"([A-Z0-9]{8})/.exec(contentText(offer.content));
+  if (!match) return { content: "The shop did not give an offer." };
+  const ref = script.corruptRef ? script.corruptRef(match[1]) : match[1];
+  const line = script.offerLine ? script.offerLine(ref) : `OFFER: ${ref}`;
+  return { content: `The shop made a firm offer for the item.\n${line}` };
+}
+
+function mainAgent(messages, tools, script) {
+  const shopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
+  const shopReplies = messages.filter((message) => message.role === "tool" && shopTools.includes(message.name));
+  if (!shopReplies.length) {
+    const request = `Firm offer for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
+    return { tool_calls: shopTools.map((name, index) => call(name, { request }, index)) };
+  }
+  const checked = toolResult(messages, "website_check_offers");
+  if (!checked) {
+    // Copy each offer line as the shop wrote it, as a model does.
+    const refs = [];
+    for (const reply of shopReplies) {
+      const lines = resultText(reply).split(/\r?\n/);
+      const line = lines.find((text) => /offer/i.test(text) && text.includes(":"));
+      if (line) refs.push(line.trim());
+    }
+    return { tool_calls: [call("website_check_offers", { refs: script.carryRefs ? script.carryRefs(refs) : refs })] };
+  }
+  if (!toolResult(messages, "offer_explainer")) {
+    return { tool_calls: [call("offer_explainer", { request: contentText(checked.content) })] };
+  }
+  return { content: "Volta Audio made a firm offer. The table on the page shows the price and the delivery date." };
+}
+
+function reply(body, script) {
+  const tools = (body.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
+  const messages = body.messages ?? [];
+  if (tools.includes("website_request_offer")) return shopAgent(messages, script);
+  if (tools.includes("website_check_offers")) return mainAgent(messages, tools, script);
+  return { content: "One shop made a firm offer. The table on the page shows the price and the delivery date." };
+}
+
+export async function installStubModel(page, script = {}) {
+  page.stubPrompts = [];
+  await page.route("**/v1/chat/completions", async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: CORS });
+      return;
+    }
+    const body = request.postDataJSON();
+    page.stubPrompts.push(body);
+    await route.fulfill({ status: 200, headers: { ...CORS, "content-type": "text/event-stream" }, body: sse(reply(body, script)) });
+  });
+  await page.route("**/v1/models", (route) =>
+    route.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }] }) }),
+  );
+}
