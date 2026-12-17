@@ -62,6 +62,32 @@ test("normalizeRef rejects two references in one text", () => {
   assert.equal(normalizeRef("7KQ2MXRA 4F2TCAPN"), null);
 });
 
+test("normalizeRef rejects two references that each have a label", () => {
+  assert.equal(normalizeRef("OFFER: 7KQ2MXRA, OFFER: 4F2TCAPN"), null);
+  assert.equal(normalizeRef("Volta 7KQ2MXRA: 4F2TCAPN"), null);
+});
+
+test("normalizeRef accepts a label of words before the colon", () => {
+  assert.equal(normalizeRef("Volta Audio offer: 7KQ2MXRA"), "7KQ2MXRA");
+  assert.equal(normalizeRef("OFFER:7KQ2MXRA;"), "7KQ2MXRA");
+});
+
+test("normalizeRef accepts a label without a colon", () => {
+  assert.equal(normalizeRef("Offer code 7kq2-mxra"), "7KQ2MXRA");
+  assert.equal(normalizeRef("ref 7KQ2MXRA"), "7KQ2MXRA");
+  assert.equal(normalizeRef("OFFER7KQ2MXRA"), "7KQ2MXRA");
+});
+
+test("normalizeRef keeps a bare reference that starts with REF", () => {
+  assert.equal(normalizeRef("REF7KQ2M"), "REF7KQ2M");
+});
+
+test("normalizeRef removes brackets, smart quotes, dashes and zero-width spaces", () => {
+  for (const text of ["[7KQ2MXRA]", "(7KQ2MXRA)", "<7KQ2MXRA>", "#7KQ2MXRA", "\u201c7KQ2MXRA\u201d", "7KQ2\u2013MXRA", "7KQ2\u200bMXRA"]) {
+    assert.equal(normalizeRef(text), "7KQ2MXRA", text);
+  }
+});
+
 test("normalizeRef rejects empty text, other text and values that are not strings", () => {
   assert.equal(normalizeRef(""), null);
   assert.equal(normalizeRef("OFFER: none"), null);

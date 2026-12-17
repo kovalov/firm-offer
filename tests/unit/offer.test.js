@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import * as fc from "fast-check";
+import { canonicalJson } from "../../shared/canonical-json.js";
 import { signStatement, verifyEnvelope } from "../../shared/offer.js";
 
 const SHOP = "https://voltaudio-shop.pages.dev";
@@ -57,6 +58,19 @@ function check(envelope, options = {}) {
 
 async function signed(statement) {
   return signStatement(statement, k1.privateJwk, "k1");
+}
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Sign any value, also one that breaks the contract. signStatement refuses such values.
+ */
+async function signedRaw(statement, privateJwk = k1.privateJwk, kid = "k1") {
+  const key = await crypto.subtle.importKey("jwk", privateJwk, { name: "Ed25519" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "Ed25519" }, key, new TextEncoder().encode(canonicalJson(statement)));
+  return { statement, signature: base64url(new Uint8Array(signature)), kid };
 }
 
 test("signStatement returns the statement, a base64url signature and the kid", async () => {
@@ -223,14 +237,14 @@ test("malformed envelope gives bad_signature", async () => {
 
 test("v !== 1 gives bad_signature", async () => {
   for (const v of [2, 0, "1", null]) {
-    const envelope = await signed(offerStatement({ v }));
+    const envelope = await signedRaw(offerStatement({ v }));
     assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" }, `v ${v}`);
   }
 });
 
 test("a signed statement with an unknown kind gives unconfirmed", async () => {
   for (const kind of ["reservation", "OFFER", "", null]) {
-    const envelope = await signed(offerStatement({ kind }));
+    const envelope = await signedRaw(offerStatement({ kind }));
     assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" }, `kind ${kind}`);
   }
 });
@@ -257,14 +271,14 @@ test("a signed offer that breaks the contract gives unconfirmed", async () => {
     { alternative: "sx-100" },
   ];
   for (const changes of broken) {
-    const envelope = await signed(offerStatement(changes));
+    const envelope = await signedRaw(offerStatement(changes));
     assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" }, JSON.stringify(changes));
   }
 });
 
 test("a signed out_of_stock statement with a price or a date gives unconfirmed", async () => {
   for (const changes of [{ price: { amount_minor: 18900, currency: "EUR" } }, { delivery_date: "2026-12-04" }, { alternative: { id: "sx-100" } }]) {
-    const envelope = await signed(outOfStockStatement(changes));
+    const envelope = await signedRaw(outOfStockStatement(changes));
     assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" }, JSON.stringify(changes));
   }
 });
@@ -285,4 +299,147 @@ test("property: any input that is not a signed envelope gives unconfirmed and ne
     }),
     { numRuns: 500 },
   );
+});
+
+const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const textArbitrary = fc.string({ minLength: 1, maxLength: 20 }).filter((text) => text.trim() !== "");
+const refArbitrary = fc.array(fc.constantFrom(...ALPHABET), { minLength: 8, maxLength: 8 }).map((chars) => chars.join(""));
+const dateArbitrary = fc.date({ min: new Date("2026-12-02T00:00:00Z"), max: new Date("2027-12-31T00:00:00Z"), noInvalidDate: true });
+const itemArbitrary = fc.record({ id: textArbitrary, title: textArbitrary });
+
+/**
+ * For each field, a generator of other values that still follow the contract.
+ * A change to such a value must fail at the signature, not at the shape check.
+ */
+const VALID_CHANGES = {
+  offer: {
+    ref: refArbitrary,
+    shop: fc.constant(OTHER_SHOP),
+    "item.id": textArbitrary,
+    "item.title": textArbitrary,
+    "price.amount_minor": fc.integer({ min: 1, max: 10_000_000 }),
+    "price.currency": fc.constantFrom("USD", "UAH", "PLN", "GBP"),
+    city: textArbitrary,
+    delivery_date: dateArbitrary.map((date) => date.toISOString().slice(0, 10)),
+    issued_at: fc.date({ min: new Date("2026-11-01T00:00:00Z"), max: new Date("2026-12-01T10:04:00Z"), noInvalidDate: true }).map((date) => date.toISOString()),
+    expires_at: dateArbitrary.map((date) => date.toISOString()),
+    alternative: itemArbitrary,
+  },
+  out_of_stock: {
+    ref: refArbitrary,
+    shop: fc.constant(OTHER_SHOP),
+    "item.id": textArbitrary,
+    city: textArbitrary,
+    expires_at: dateArbitrary.map((date) => date.toISOString()),
+    "alternative.title": textArbitrary,
+  },
+};
+
+test("property: a valid change to any signed field gives bad_signature", async () => {
+  const sources = { offer: offerStatement(), out_of_stock: outOfStockStatement() };
+  const envelopes = { offer: await signed(sources.offer), out_of_stock: await signed(sources.out_of_stock) };
+  const cases = Object.entries(VALID_CHANGES).flatMap(([kind, fields]) =>
+    Object.entries(fields).map(([path, arbitrary]) => fc.tuple(fc.constant(kind), fc.constant(path.split(".")), arbitrary)),
+  );
+
+  await fc.assert(
+    fc.asyncProperty(fc.oneof(...cases), async ([kind, path, replacement]) => {
+      const envelope = envelopes[kind];
+      fc.pre(JSON.stringify(replacement) !== JSON.stringify(getPath(envelope.statement, path)));
+      const statement = setPath(envelope.statement, path, replacement);
+      const options = { expectedShop: statement.shop };
+      // The changed statement follows the contract: signed again, it passes.
+      assert.equal((await check(await signed(statement), options)).state, kind === "offer" ? "confirmed" : "out_of_stock");
+      // With the old signature, it fails at the signature.
+      const result = await check({ ...envelope, statement }, options);
+      assert.deepEqual(result, { state: "unconfirmed", reason: "bad_signature" }, `${kind} ${path.join(".")}`);
+    }),
+    { numRuns: 1_000 },
+  );
+});
+
+test("an expired offer with a later expires_at gives bad_signature", async () => {
+  const envelope = await signed(offerStatement({ issued_at: "2026-12-01T09:00:00.000Z", expires_at: "2026-12-01T09:30:00.000Z" }));
+  envelope.statement = { ...envelope.statement, expires_at: "2026-12-01T11:00:00.000Z" };
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("a changed delivery_date or currency gives bad_signature", async () => {
+  const date = await signed(offerStatement());
+  date.statement = { ...date.statement, delivery_date: "2026-12-03" };
+  assert.deepEqual(await check(date), { state: "unconfirmed", reason: "bad_signature" });
+
+  const currency = await signed(offerStatement());
+  currency.statement = { ...currency.statement, price: { amount_minor: 18900, currency: "USD" } };
+  assert.deepEqual(await check(currency), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("an offer of another shop changed to this shop gives bad_signature", async () => {
+  const envelope = await signed(offerStatement({ shop: OTHER_SHOP }));
+  envelope.statement = { ...envelope.statement, shop: SHOP };
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("an out_of_stock statement changed to an offer gives bad_signature", async () => {
+  const envelope = await signed(outOfStockStatement());
+  envelope.statement = offerStatement();
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("a signature with extra bits in its last character gives bad_signature", async () => {
+  const envelope = await signed(offerStatement());
+  // 64 bytes give 86 characters. The last character holds 2 bits of data and 4 bits that must be zero.
+  const last = envelope.signature.at(-1);
+  const index = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(last);
+  const changed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[index + 1];
+  assert.deepEqual(await check({ ...envelope, signature: envelope.signature.slice(0, -1) + changed }), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("a timestamp that is not a real time gives unconfirmed", async () => {
+  for (const changes of [{ expires_at: "2026-12-30T24:00:00.000Z" }, { expires_at: "2027-02-30T10:00:00.000Z" }, { issued_at: "2026-11-31T10:00:00Z" }]) {
+    const envelope = await signedRaw(offerStatement(changes));
+    assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" }, JSON.stringify(changes));
+  }
+});
+
+test("a timestamp without milliseconds is accepted", async () => {
+  const envelope = await signed(offerStatement({ issued_at: "2026-12-01T10:00:00Z", expires_at: "2026-12-01T10:30:00Z" }));
+  assert.equal((await check(envelope)).state, "confirmed");
+});
+
+test("fields from Object.prototype do not count as statement fields", async () => {
+  const statement = outOfStockStatement();
+  delete statement.price;
+  const envelope = await signedRaw(statement);
+  Object.prototype.price = null;
+  try {
+    assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+  } finally {
+    delete Object.prototype.price;
+  }
+});
+
+test("verifyEnvelope returns a copy of the checked statement", async () => {
+  const envelope = await signed(offerStatement());
+  const result = await check(envelope);
+  envelope.statement.price.amount_minor = 1;
+  assert.equal(result.statement.price.amount_minor, 18900);
+});
+
+test("signStatement refuses a statement that breaks the contract", async () => {
+  for (const changes of [{ price: { amount_minor: 1998.9999999999998, currency: "EUR" } }, { kind: "reservation" }, { delivery_date: "04.12.2026" }, { v: 2 }]) {
+    await assert.rejects(signed(offerStatement(changes)), TypeError, JSON.stringify(changes));
+  }
+});
+
+test("check order: a changed price in an expired offer gives bad_signature, not expired", async () => {
+  const envelope = await signed(offerStatement({ issued_at: "2026-12-01T09:00:00.000Z", expires_at: "2026-12-01T09:30:00.000Z" }));
+  envelope.statement = { ...envelope.statement, price: { amount_minor: 100, currency: "EUR" } };
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("check order: a changed price in an offer of another shop gives bad_signature, not wrong_shop", async () => {
+  const envelope = await signed(offerStatement({ shop: OTHER_SHOP }));
+  envelope.statement = { ...envelope.statement, price: { amount_minor: 100, currency: "EUR" } };
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
 });

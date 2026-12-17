@@ -73,3 +73,21 @@ test("property: canonicalJson holds the same data as JSON.stringify", () => {
     { numRuns: 1_000 },
   );
 });
+
+test("canonicalJson rejects a sparse array", () => {
+  assert.throws(() => canonicalJson([, 1]), TypeError);
+});
+
+test("canonicalJson rejects a cyclic value with TypeError", () => {
+  const cyclic = { a: 1 };
+  cyclic.self = cyclic;
+  assert.throws(() => canonicalJson(cyclic), TypeError);
+  const list = [];
+  list.push(list);
+  assert.throws(() => canonicalJson(list), TypeError);
+});
+
+test("canonicalJson accepts the same object twice when it is not a cycle", () => {
+  const shared = { a: 1 };
+  assert.equal(canonicalJson({ x: shared, y: shared }), '{"x":{"a":1},"y":{"a":1}}');
+});

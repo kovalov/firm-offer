@@ -54,14 +54,24 @@ function isText(value) {
   return typeof value === "string" && value.trim() !== "";
 }
 
+/**
+ * Read an own field only. A field that comes from Object.prototype does not count.
+ */
+function own(value, key) {
+  return isPlainObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
 function isItem(value) {
-  return isPlainObject(value) && isText(value.id) && isText(value.title);
+  return isText(own(value, "id")) && isText(own(value, "title"));
 }
 
 function parseTimestamp(value) {
   if (typeof value !== "string" || !TIMESTAMP.test(value)) return null;
   const time = Date.parse(value);
-  return Number.isNaN(time) ? null : time;
+  if (Number.isNaN(time)) return null;
+  // Some engines accept "24:00" or "02-30" and move the time. A real time writes back the same.
+  const written = new Date(time).toISOString();
+  return written === value || written === value.replace("Z", ".000Z") ? time : null;
 }
 
 function isCalendarDate(value) {
@@ -74,7 +84,15 @@ function isCalendarDate(value) {
  * Sign a statement. Return the envelope { statement, signature, kid }.
  */
 export async function signStatement(statement, privateJwk, kid) {
-  const key = await crypto.subtle.importKey("jwk", privateJwk, ED25519, false, ["sign"]);
+  // Refuse to sign a statement that the comparison site would not accept.
+  try {
+    checkStatementShape(statement);
+  } catch {
+    throw new TypeError("signStatement: the statement does not follow the offer contract");
+  }
+  // Import only the key fields. Some runtimes refuse other JWK fields, such as key_ops.
+  const { kty, crv, x, d } = privateJwk;
+  const key = await crypto.subtle.importKey("jwk", { kty, crv, x, d }, ED25519, false, ["sign"]);
   const data = new TextEncoder().encode(canonicalJson(statement));
   const signature = new Uint8Array(await crypto.subtle.sign(ED25519, key, data));
   return { statement, signature: encodeBase64url(signature), kid };
@@ -104,26 +122,29 @@ function checkStatementShape(statement) {
   const fail = () => {
     throw new Unconfirmed("bad_signature");
   };
-  if (statement.v !== 1) fail();
-  if (typeof statement.ref !== "string" || !REF_PATTERN.test(statement.ref)) fail();
-  if (typeof statement.shop !== "string") fail();
-  if (!isItem(statement.item)) fail();
-  if (!isText(statement.city)) fail();
-  const issued = parseTimestamp(statement.issued_at);
-  const expires = parseTimestamp(statement.expires_at);
+  const field = (key) => own(statement, key);
+  if (field("v") !== 1) fail();
+  if (typeof field("ref") !== "string" || !REF_PATTERN.test(field("ref"))) fail();
+  if (typeof field("shop") !== "string") fail();
+  if (!isItem(field("item"))) fail();
+  if (!isText(field("city"))) fail();
+  const issued = parseTimestamp(field("issued_at"));
+  const expires = parseTimestamp(field("expires_at"));
   if (issued === null || expires === null || expires <= issued) fail();
+  const alternative = field("alternative");
+  if (alternative !== null && !isItem(alternative)) fail();
 
-  if (statement.kind === "offer") {
-    const price = statement.price;
-    if (!isPlainObject(price) || !Number.isSafeInteger(price.amount_minor) || price.amount_minor <= 0) fail();
-    if (typeof price.currency !== "string" || !CURRENCY.test(price.currency)) fail();
-    if (!isCalendarDate(statement.delivery_date)) fail();
-    if (statement.alternative !== null && !isItem(statement.alternative)) fail();
+  if (field("kind") === "offer") {
+    const price = field("price");
+    const amount = own(price, "amount_minor");
+    const currency = own(price, "currency");
+    if (!Number.isSafeInteger(amount) || amount <= 0) fail();
+    if (typeof currency !== "string" || !CURRENCY.test(currency)) fail();
+    if (!isCalendarDate(field("delivery_date"))) fail();
     return "confirmed";
   }
-  if (statement.kind === "out_of_stock") {
-    if (statement.price !== null || statement.delivery_date !== null) fail();
-    if (statement.alternative !== null && !isItem(statement.alternative)) fail();
+  if (field("kind") === "out_of_stock") {
+    if (field("price") !== null || field("delivery_date") !== null) fail();
     return "out_of_stock";
   }
   return fail();
@@ -133,6 +154,8 @@ async function check(envelope, { expectedShop, keys, now }) {
   if (envelope === null || envelope === undefined || (isPlainObject(envelope) && envelope.found === false)) {
     throw new Unconfirmed("offer_not_found");
   }
+  // Wrong options are a fault of the caller. The function must not throw, so it reports
+  // bad_signature, and the row stays unconfirmed.
   if (!(now instanceof Date) || Number.isNaN(now.getTime()) || typeof expectedShop !== "string") {
     throw new Unconfirmed("bad_signature");
   }
@@ -144,10 +167,13 @@ async function check(envelope, { expectedShop, keys, now }) {
 
   // The signature check comes first. A changed shop or expiry time must fail here.
   const key = await importPublicKey(keys, envelope.kid);
-  const data = new TextEncoder().encode(canonicalJson(envelope.statement));
-  if (!(await crypto.subtle.verify(ED25519, key, signature, data))) throw new Unconfirmed("bad_signature");
+  const text = canonicalJson(envelope.statement);
+  if (!(await crypto.subtle.verify(ED25519, key, signature, new TextEncoder().encode(text)))) {
+    throw new Unconfirmed("bad_signature");
+  }
 
-  const statement = envelope.statement;
+  // Check and return a copy made from the signed text: the caller gets the data that was verified.
+  const statement = JSON.parse(text);
   const state = checkStatementShape(statement);
   if (statement.shop !== expectedShop) throw new Unconfirmed("wrong_shop");
   if (Date.parse(statement.expires_at) <= now.getTime()) throw new Unconfirmed("expired");
