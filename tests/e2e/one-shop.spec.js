@@ -7,9 +7,9 @@ import { installStubModel } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-// Values that cannot occur in a prompt by chance.
+// Values that are too long to occur in a prompt by chance (prompts hold UUIDs and times).
 const DEADLINE = "2027-03-17";
-const MAX_PRICE = "437";
+const MAX_PRICE = "7308154";
 
 function watchConsole(page) {
   const errors = [];
