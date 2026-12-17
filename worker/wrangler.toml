@@ -1,5 +1,27 @@
 # The firm-offer-api Worker: the ledger of promises and the model proxy.
-# Tasks 14 and 16 add the routes, the D1 binding and the secrets.
+# Task 14 adds the ledger routes. Task 16 adds the model proxy.
 name = "firm-offer-api"
 main = "src/index.js"
-compatibility_date = "2026-12-01"
+compatibility_date = "2026-12-17"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# One D1 database for the Worker. The ledger (Task 14) and the proxy (Task 16) share it.
+# There is no database_id: "wrangler deploy" provisions the database on the first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "firm-offer-api"
+migrations_dir = "migrations"
+
+# The secret OTARI_API_KEY is not in this file. Set it with "wrangler secret put OTARI_API_KEY".
+[vars]
+UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
+ALLOWED_MODELS = "alibaba/qwen3.8-flash"
+DAILY_CALLS_PER_VISITOR = "400"
+SPEND_CAP_USD = "20"
+# The four production sites and the local origins of sites.config.json, separated by commas.
+ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"

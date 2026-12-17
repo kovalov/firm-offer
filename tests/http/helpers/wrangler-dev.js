@@ -1,0 +1,100 @@
+// Start the firm-offer-api Worker with "wrangler dev" for an HTTP test.
+//
+// Each call gets its own free port, inspector port and local D1 folder, so tests can run
+// next to "npm run dev" and next to each other. The D1 migrations are applied to that
+// folder before the Worker starts. Nothing here uses a Cloudflare account.
+
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const WORKER_DIR = path.join(ROOT, "worker");
+const WRANGLER = path.join(ROOT, "node_modules/.bin/wrangler");
+const START_TIMEOUT_MS = 60_000;
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+function run(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(WRANGLER, args, {
+      cwd: WORKER_DIR,
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "true" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("exit", (code) => (code === 0 ? resolve(output) : reject(new Error(`wrangler ${args[0]} failed:\n${output}`))));
+  });
+}
+
+/**
+ * Start the Worker.
+ *
+ * :param vars: The Worker variables for this test. They replace the [vars] of wrangler.toml.
+ * :returns: { origin, persistDir, query(sql), stop() }.
+ */
+export async function startWorker(vars) {
+  const persistDir = await mkdtemp(path.join(os.tmpdir(), "firm-offer-api-test-"));
+  await run(["d1", "migrations", "apply", "DB", "--local", "--persist-to", persistDir]);
+
+  const port = await freePort();
+  const inspectorPort = await freePort();
+  const varArgs = Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
+  const child = spawn(
+    WRANGLER,
+    [
+      "dev", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspectorPort),
+      "--persist-to", persistDir, "--show-interactive-dev-session=false", ...varArgs,
+    ],
+    { cwd: WORKER_DIR, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let log = "";
+  child.stdout.on("data", (chunk) => (log += chunk));
+  child.stderr.on("data", (chunk) => (log += chunk));
+
+  const origin = `http://127.0.0.1:${port}`;
+  const end = Date.now() + START_TIMEOUT_MS;
+  for (;;) {
+    if (child.exitCode !== null) throw new Error(`wrangler dev stopped with exit code ${child.exitCode}:\n${log}`);
+    try {
+      await fetch(origin);
+      break;
+    } catch {
+      if (Date.now() > end) {
+        child.kill("SIGTERM");
+        throw new Error(`wrangler dev did not answer in ${START_TIMEOUT_MS / 1000} seconds:\n${log}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  return {
+    origin,
+    persistDir,
+    log: () => log,
+    /** Run one SQL statement on the local D1 database and return its rows. */
+    async query(sql) {
+      const output = await run(["d1", "execute", "DB", "--local", "--persist-to", persistDir, "--json", "--command", sql]);
+      return JSON.parse(output.slice(output.indexOf("[")))[0].results;
+    },
+    async stop() {
+      if (child.exitCode === null) {
+        const exited = new Promise((resolve) => child.on("exit", resolve));
+        child.kill("SIGTERM");
+        await exited;
+      }
+      await rm(persistDir, { recursive: true, force: true });
+    },
+  };
+}

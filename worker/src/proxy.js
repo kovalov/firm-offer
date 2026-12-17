@@ -1,0 +1,194 @@
+// The model proxy: POST /v1/chat/completions (Task 16).
+//
+// The comparison site and the shops call the model through this proxy with no key
+// ("publisher_funded" in agent-manifest.json). The proxy adds the site's Otari key and
+// forwards the call. It keeps three limits, because anyone can call the public URL:
+//   1. Only the models in ALLOWED_MODELS.
+//   2. DAILY_CALLS_PER_VISITOR calls for each visitor in each UTC day. A visitor is the
+//      SHA-256 of the day and the CF-Connecting-IP address.
+//   3. SPEND_CAP_USD for all visitors together. The cost of each call is usage.cost_usd
+//      from the last chunk of the stream that the router sends.
+// A refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows that text
+// to the buyer as it is. Every reply has the CORS header for an origin in ALLOWED_ORIGINS.
+// The proxy does not refuse other origins: scripts can call it anyway, and the contest
+// check sends its model request from a script.
+
+import { createUsageScanner, parseCostMicros } from "./sse-usage.js";
+
+export const PROXY_PATH = "/v1/chat/completions";
+
+const MESSAGES = {
+  badJson: "The request to the model is not valid JSON.",
+  notStreamed: "This model service accepts only streamed requests (stream: true).",
+  badModel: (models) => `This site pays only for the model ${models.join(", ")}. To use a different model, add your own key in ⚙ AI model settings.`,
+  dailyLimit: "Today's free model allowance on this site is used up. To continue, add your own key in ⚙ AI model settings.",
+  spendCap: "The free model allowance of this site is used up. To continue, add your own key in ⚙ AI model settings.",
+  upstreamDown: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
+};
+
+function list(value) {
+  return String(value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get("Origin");
+  const headers = { Vary: "Origin" };
+  if (origin && list(env.ALLOWED_ORIGINS).includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function textReply(status, message, cors) {
+  return new Response(message, {
+    status,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...cors },
+  });
+}
+
+function log(event, fields = {}) {
+  console.log(JSON.stringify({ event, ...fields }));
+}
+
+async function visitorHash(day, ip) {
+  const bytes = new TextEncoder().encode(`${day}|${ip}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function spendMicros(env) {
+  const row = await env.DB.prepare("SELECT total_micro_usd FROM spend WHERE id = 1").first();
+  return row?.total_micro_usd ?? 0;
+}
+
+async function countCall(env, request) {
+  const day = new Date().toISOString().slice(0, 10);
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const hash = await visitorHash(day, ip);
+  const row = await env.DB.prepare(
+    `INSERT INTO usage (day, visitor_hash, calls) VALUES (?1, ?2, 1)
+     ON CONFLICT (day, visitor_hash) DO UPDATE SET calls = calls + 1
+     RETURNING calls`,
+  )
+    .bind(day, hash)
+    .first();
+  return row.calls;
+}
+
+async function addSpend(env, micros) {
+  await env.DB.prepare("UPDATE spend SET total_micro_usd = total_micro_usd + ?1 WHERE id = 1").bind(micros).run();
+}
+
+/**
+ * Copy the router's stream to the client without buffering, and read the cost on the way.
+ * The spend is written before the client stream closes, so a client that has read the
+ * whole reply sees the new spend.
+ */
+function meterStream(body, env) {
+  const scanner = createUsageScanner();
+  return body.pipeThrough(
+    new TransformStream({
+      transform(chunk, controller) {
+        scanner.push(chunk);
+        controller.enqueue(chunk);
+      },
+      async flush() {
+        const { costMicros, sawUsage } = scanner.finish();
+        if (costMicros === null) {
+          log(sawUsage ? "usage_without_cost" : "stream_without_usage");
+          return;
+        }
+        try {
+          await addSpend(env, costMicros);
+        } catch (error) {
+          log("spend_write_failed", { costMicros, error: String(error) });
+        }
+      },
+    }),
+  );
+}
+
+/**
+ * Handle OPTIONS and POST on PROXY_PATH.
+ *
+ * :param request: The incoming request.
+ * :param env: The Worker environment: DB, OTARI_API_KEY and the [vars] of wrangler.toml.
+ * :returns: The reply for the browser.
+ */
+export async function handleProxy(request, env) {
+  const cors = corsHeaders(request, env);
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...cors,
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+  if (request.method !== "POST") {
+    return textReply(405, "Use POST.", { ...cors, Allow: "POST, OPTIONS" });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return textReply(400, MESSAGES.badJson, cors);
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return textReply(400, MESSAGES.badJson, cors);
+  }
+
+  const models = list(env.ALLOWED_MODELS);
+  if (!models.includes(body.model)) {
+    return textReply(400, MESSAGES.badModel(models), cors);
+  }
+  if (body.stream !== true) {
+    return textReply(400, MESSAGES.notStreamed, cors);
+  }
+
+  const capMicros = parseCostMicros(String(env.SPEND_CAP_USD));
+  if (capMicros === null || (await spendMicros(env)) >= capMicros) {
+    log("refused_spend_cap");
+    return textReply(429, MESSAGES.spendCap, cors);
+  }
+  const calls = await countCall(env, request);
+  if (calls > Number(env.DAILY_CALLS_PER_VISITOR)) {
+    log("refused_daily_limit", { calls });
+    return textReply(429, MESSAGES.dailyLimit, cors);
+  }
+
+  const forwarded = { ...body, stream_options: { ...body.stream_options, include_usage: true } };
+  let upstream;
+  try {
+    upstream = await fetch(`${env.UPSTREAM_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.OTARI_API_KEY}` },
+      body: JSON.stringify(forwarded),
+    });
+  } catch (error) {
+    log("upstream_unreachable", { error: String(error) });
+    return textReply(502, MESSAGES.upstreamDown, cors);
+  }
+  if (!upstream.ok || !upstream.body) {
+    const detail = await upstream.text().catch(() => "");
+    log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
+    return textReply(502, MESSAGES.upstreamDown, cors);
+  }
+
+  return new Response(meterStream(upstream.body, env), {
+    status: 200,
+    headers: {
+      "Content-Type": upstream.headers.get("Content-Type") ?? "text/event-stream",
+      "Cache-Control": "no-cache",
+      ...cors,
+    },
+  });
+}

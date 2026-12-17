@@ -1,0 +1,234 @@
+// HTTP tests for the model proxy of the firm-offer-api Worker (Task 16).
+// The Worker runs in "wrangler dev". A fake model router in this process stands in for Otari.
+
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { startFakeUpstream } from "./helpers/fake-upstream.js";
+import { startWorker } from "./helpers/wrangler-dev.js";
+
+const COMPARE = "http://localhost:8788";
+const SHOP = "http://127.0.0.1:8791";
+const MODEL = "alibaba/qwen3.8-flash";
+const SERVER_KEY = "test-server-key";
+
+let upstream;
+const workers = [];
+
+function varsFor(overrides = {}) {
+  return {
+    UPSTREAM_BASE_URL: upstream.baseUrl,
+    OTARI_API_KEY: SERVER_KEY,
+    ALLOWED_MODELS: MODEL,
+    DAILY_CALLS_PER_VISITOR: "400",
+    SPEND_CAP_USD: "20",
+    ALLOWED_ORIGINS: `${COMPARE},${SHOP}`,
+    ...overrides,
+  };
+}
+
+async function start(overrides) {
+  const worker = await startWorker(varsFor(overrides));
+  workers.push(worker);
+  return worker;
+}
+
+let visitorCount = 0;
+function newVisitor() {
+  visitorCount += 1;
+  return `203.0.113.${visitorCount}`;
+}
+
+function chat(worker, { content = "hello", model = MODEL, visitor, origin = COMPARE, headers = {}, body } = {}) {
+  return fetch(`${worker.origin}/v1/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": visitor ?? newVisitor(),
+      ...(origin ? { Origin: origin } : {}),
+      ...headers,
+    },
+    body: body ?? JSON.stringify({ model, messages: [{ role: "user", content }], stream: true }),
+  });
+}
+
+async function spendMicros(worker) {
+  const rows = await worker.query("SELECT total_micro_usd FROM spend WHERE id = 1");
+  return rows[0].total_micro_usd;
+}
+
+function assertBuyerText(response, status) {
+  assert.equal(response.status, status);
+  assert.match(response.headers.get("Content-Type") ?? "", /^text\/plain/);
+}
+
+before(async () => {
+  upstream = await startFakeUpstream();
+});
+
+after(async () => {
+  for (const worker of workers) await worker.stop();
+  await upstream?.stop();
+});
+
+describe("model proxy", () => {
+  let worker;
+  before(async () => {
+    worker = await start();
+  });
+
+  test("allowed model is forwarded with the server key, client Authorization is dropped", async () => {
+    const seen = upstream.requests.length;
+    const response = await chat(worker, { headers: { Authorization: "Bearer visitor-key" } });
+    assert.equal(response.status, 200);
+    await response.text();
+
+    const forwarded = upstream.requests.slice(seen);
+    assert.equal(forwarded.length, 1);
+    const [request] = forwarded;
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, "/api/v1/chat/completions");
+    assert.equal(request.headers.authorization, `Bearer ${SERVER_KEY}`);
+    assert.equal(JSON.stringify(request.headers).includes("visitor-key"), false);
+    assert.equal(request.body.model, MODEL);
+    assert.deepEqual(request.body.messages, [{ role: "user", content: "hello" }]);
+    assert.equal(request.body.stream, true);
+    assert.deepEqual(request.body.stream_options, { include_usage: true });
+  });
+
+  test("other model returns 400", async () => {
+    const seen = upstream.requests.length;
+    const response = await chat(worker, { model: "openai/gpt-5" });
+    assertBuyerText(response, 400);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.ok((await response.text()).length > 0);
+    assert.equal(upstream.requests.length, seen);
+  });
+
+  test("a body that is not JSON returns 400", async () => {
+    const response = await chat(worker, { body: "{not json" });
+    assertBuyerText(response, 400);
+  });
+
+  test("a request without stream: true returns 400", async () => {
+    const seen = upstream.requests.length;
+    const body = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "x" }] });
+    const response = await chat(worker, { body });
+    assertBuyerText(response, 400);
+    assert.equal(upstream.requests.length, seen);
+  });
+
+  test("call 401 from one visitor in one day returns 429 text/plain with a buyer message and CORS for the comparison origin", async () => {
+    const visitor = newVisitor();
+    for (let batch = 0; batch < 400; batch += 25) {
+      const replies = await Promise.all(
+        Array.from({ length: 25 }, () => chat(worker, { visitor }).then(async (r) => [r.status, await r.text()])),
+      );
+      for (const [status] of replies) assert.equal(status, 200);
+    }
+    const seen = upstream.requests.length;
+
+    const refused = await chat(worker, { visitor });
+    assertBuyerText(refused, 429);
+    assert.equal(refused.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.match(await refused.text(), /own key/);
+    assert.equal(upstream.requests.length, seen);
+
+    const other = await chat(worker);
+    assert.equal(other.status, 200);
+    await other.text();
+  });
+
+  test("upstream network error returns 502 text/plain, the worker keeps serving", async () => {
+    const failed = await chat(worker, { content: "net-error" });
+    assertBuyerText(failed, 502);
+    assert.equal(failed.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.ok((await failed.text()).length > 0);
+
+    const next = await chat(worker);
+    assert.equal(next.status, 200);
+    assert.match(await next.text(), /second/);
+  });
+
+  test("upstream error status returns 502 text/plain", async () => {
+    const response = await chat(worker, { content: "status:500" });
+    assertBuyerText(response, 502);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.equal((await response.text()).includes("fake upstream error"), false);
+  });
+
+  test("origin not in ALLOWED_ORIGINS gets no CORS header", async () => {
+    const response = await chat(worker, { origin: "https://other.example" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+    await response.text();
+
+    const noOrigin = await chat(worker, { origin: null });
+    assert.equal(noOrigin.status, 200);
+    await noOrigin.text();
+  });
+
+  test("preflight from an allowed origin allows POST and Content-Type", async () => {
+    const response = await fetch(`${worker.origin}/v1/chat/completions`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: SHOP,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), SHOP);
+    assert.match(response.headers.get("Access-Control-Allow-Methods") ?? "", /POST/);
+    assert.match(response.headers.get("Access-Control-Allow-Headers") ?? "", /content-type/i);
+  });
+
+  test("streamed response reaches the client and spend grows by cost_usd", { timeout: 15_000 }, async () => {
+    const before = await spendMicros(worker);
+    const response = await chat(worker, { content: "hold" });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Content-Type") ?? "", /^text\/event-stream/);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+
+    // The fake upstream holds the rest of the reply until the client has the first chunk.
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const first = await reader.read();
+    assert.match(decoder.decode(first.value), /first/);
+    upstream.release();
+
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest += decoder.decode(value, { stream: true });
+    }
+    assert.match(rest, /second/);
+    assert.match(rest, /"cost_usd":"0.000487"/);
+    assert.match(rest, /\[DONE\]/);
+
+    assert.equal(await spendMicros(worker), before + 487);
+  });
+});
+
+describe("model proxy spend cap", () => {
+  let worker;
+  before(async () => {
+    worker = await start();
+  });
+
+  test("when total spend reaches 20 USD every call returns 429", async () => {
+    const big = await chat(worker, { content: "cost:20.000000" });
+    assert.equal(big.status, 200);
+    await big.text();
+    assert.equal(await spendMicros(worker), 20_000_000);
+
+    const seen = upstream.requests.length;
+    for (const origin of [COMPARE, SHOP]) {
+      const refused = await chat(worker, { origin });
+      assertBuyerText(refused, 429);
+      assert.equal(refused.headers.get("Access-Control-Allow-Origin"), origin);
+      assert.match(await refused.text(), /own key/);
+    }
+    assert.equal(upstream.requests.length, seen);
+  });
+});
