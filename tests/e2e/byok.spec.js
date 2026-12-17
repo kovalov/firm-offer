@@ -71,17 +71,24 @@ async function readManifest(page) {
   return page.evaluate(async () => (await fetch("/agent-manifest.json", { cache: "no-store" })).json());
 }
 
-// Fill the form and send it, answer the Volta Audio card with Allow and wait until the
-// Volta Audio row is confirmed and the turn is over.
+// Fill the form and send it, answer each shop's card with Allow (the cards come one at a
+// time) and wait until the turn is over and the Volta Audio row is confirmed. So the
+// request reaches every shop in allowed_peers, and the key checks cover all of them.
 async function askVolta(page) {
   await page.getByLabel("Product").fill("Sonar SX-200");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   await page.getByRole("button", { name: "Find firm offers" }).click();
-  const card = page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" });
-  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  const send = page.locator("#ns-send");
+  const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
+  await expect(send).not.toHaveText("Send");
+  for (;;) {
+    await expect.poll(async () => (await open.count()) > 0 || (await send.textContent()) === "Send", { timeout: 60_000 }).toBe(true);
+    if ((await open.count()) === 0) break;
+    await open.first().getByRole("button", { name: "Allow", exact: true }).click();
+  }
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
   await expect(row).toHaveAttribute("data-state", "confirmed");
-  await expect(page.locator("#ns-send")).toHaveText("Send");
+  await expect(page.locator("#results-rows tr")).toHaveCount(3);
 }
 
 // Open the page, enter the user key in the runtime settings, apply it (the page reloads),

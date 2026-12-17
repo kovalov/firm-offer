@@ -22,7 +22,9 @@
     "mock": false
   },
   "allowed_peers": [
-    "{{origin:volta}}"
+    "{{origin:volta}}",
+    "{{origin:northbeam}}",
+    "{{origin:corner}}"
   ],
   "peer_policy": {
     "mode": "closed",

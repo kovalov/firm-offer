@@ -8,6 +8,9 @@
 // - A shop agent has website_request_offer. It calls website_find_items, then
 //   website_request_offer, then writes "OFFER: <ref>". The ref comes from the
 //   website_request_offer result.
+// - A shop agent without website_request_offer (Corner Gadget, a shop without a signing
+//   server) calls website_find_items, then writes the shelf price in text, with no offer
+//   line.
 // - The main agent has website_check_offers. It calls every shop tool in one step, then
 //   website_check_offers with the offer lines of the shop replies, then offer_explainer,
 //   then it answers.
@@ -26,6 +29,7 @@
 // - shops: the shop tools that the main agent calls, in this order, such as
 //   ["volta_audio", "fixture_loop"]. Default: every shop tool except the test shops of the
 //   "test" environment (names that start with "fixture_").
+// - answer: the final answer of the main agent. Default: a text without numbers.
 // Any other agent, such as a test shop, answers that it made a firm offer. The text is
 // false on purpose: the page must not take a row state from a model's text.
 //
@@ -93,6 +97,17 @@ function shopAgent(messages, script) {
   return { content: `The shop made a firm offer for the item.\n${line}` };
 }
 
+// A shop without a signing server: it reads its catalog and writes the shelf price.
+function shelfAgent(messages, script) {
+  const found = toolResult(messages, "website_find_items");
+  if (!found) return { tool_calls: [call("website_find_items", { query: script.product ?? "Sonar SX-200" })] };
+  const text = contentText(found.content);
+  const title = /\\?"title\\?"\s*:\s*\\?"([^"\\]+)/.exec(text)?.[1];
+  const price = /\\?"price_eur\\?"\s*:\s*([0-9.]+)/.exec(text)?.[1];
+  if (!title || !price) return { content: "This shop does not sell this product." };
+  return { content: `${title} costs ${price} euros on the shelf. This shop does not give signed offers, so it cannot promise stock, price or a delivery date.` };
+}
+
 function mainAgent(messages, tools, script) {
   const allShopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
   const shopTools = script.shops
@@ -126,7 +141,7 @@ function mainAgent(messages, tools, script) {
   if (!toolResult(messages, "offer_explainer")) {
     return { tool_calls: [call("offer_explainer", { request: contentText(checked.content) })] };
   }
-  return { content: "Volta Audio made a firm offer. The table on the page shows the price and the delivery date." };
+  return { content: script.answer ?? "Volta Audio made a firm offer. The table on the page shows the price and the delivery date." };
 }
 
 function reply(body, script) {
@@ -134,6 +149,7 @@ function reply(body, script) {
   const messages = body.messages ?? [];
   if (tools.includes("website_request_offer")) return shopAgent(messages, script);
   if (tools.includes("website_check_offers")) return mainAgent(messages, tools, script);
+  if (tools.includes("website_find_items")) return shelfAgent(messages, script);
   return { content: "One shop made a firm offer. The table on the page shows the price and the delivery date." };
 }
 

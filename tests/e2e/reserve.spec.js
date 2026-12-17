@@ -34,7 +34,8 @@ async function availableStock(request, id = ITEM) {
 
 // Ask Volta Audio for an offer and allow its card. Return the confirmed row.
 async function confirmedRow(page) {
-  await installStubModel(page);
+  // The main agent calls only Volta Audio (three-shops.spec.js covers all shops).
+  await installStubModel(page, { shops: ["volta_audio"] });
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Sonar SX-200");

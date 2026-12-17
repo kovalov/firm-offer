@@ -37,7 +37,8 @@ async function waitForTurnEnd(page) {
 // Open the page with the stub model, send the form, answer the Volta Audio card with
 // this button and wait for the answer. Return the result row of Volta Audio.
 async function askOneShop(page, script = {}, button = "Allow") {
-  await installStubModel(page, script);
+  // One shop: the main agent calls only Volta Audio (three-shops.spec.js covers all shops).
+  await installStubModel(page, { shops: ["volta_audio"], ...script });
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await submitForm(page);

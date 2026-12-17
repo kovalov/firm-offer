@@ -4,4 +4,6 @@
 
 export const SHOPS = [
   { id: "volta", name: "Volta Audio", origin: "{{origin:volta}}", network: "volta_audio" },
+  { id: "northbeam", name: "Northbeam Electronics", origin: "{{origin:northbeam}}", network: "northbeam_electronics" },
+  { id: "corner", name: "Corner Gadget", origin: "{{origin:corner}}", network: "corner_gadget" },
 ];

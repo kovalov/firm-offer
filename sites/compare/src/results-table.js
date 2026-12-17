@@ -1,6 +1,9 @@
 // Draw the result table from the checked rows (offer-resolver.js).
 // Prices and dates come only from the statement that the code checked. Text from a shop
-// goes into the page as text, never as HTML.
+// goes into the page as text, never as HTML. The order of the rows comes from the
+// comparison rule (shared/compare.js, rankRows) with the buyer's private limits.
+
+import { rankRows } from "./shared/compare.js";
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
@@ -26,6 +29,12 @@ const RESERVE_NOTES = {
   popup_blocked: "Your browser blocked the shop's window. Allow pop-ups for this page, then try again.",
   window_closed: "The shop's window closed. Check with the shop before you try again.",
   failed: "The reservation did not work. Check with the shop before you try again.",
+};
+
+// Why a confirmed offer is outside the buyer's limits (rankRows, group 2).
+const FILTERS = {
+  after_deadline: "The delivery is after the date you need.",
+  over_max_price: "The price is over your maximum price.",
 };
 
 const STATES = {
@@ -64,11 +73,13 @@ function cell(text, attributes = {}) {
 
 function rowElement(row) {
   const tr = document.createElement("tr");
-  tr.dataset.shop = row.shop.origin;
+  tr.dataset.shop = row.shop;
   tr.dataset.state = row.state;
+  tr.dataset.group = String(row.group);
+  if (row.filterReason) tr.dataset.filter = row.filterReason;
   const name = document.createElement("th");
   name.scope = "row";
-  name.textContent = row.shop.name;
+  name.textContent = row.shopName;
   tr.append(name, cell(STATES[row.state] ?? STATES.unconfirmed, { "data-cell": "state" }));
 
   if (row.state === "confirmed") {
@@ -77,7 +88,7 @@ function rowElement(row) {
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
-      cell(`Valid until ${formatTime(statement.expires_at)}`, { "data-cell": "note" }),
+      cell([FILTERS[row.filterReason], `Valid until ${formatTime(statement.expires_at)}.`].filter(Boolean).join(" "), { "data-cell": "note" }),
     );
   } else if (row.state === "out_of_stock") {
     tr.dataset.ref = row.ref;
@@ -134,11 +145,25 @@ export function updateReserveCells(body, reservations, busy) {
 }
 
 /**
+ * Order the rows with the comparison rule.
+ *
+ * rows: Map shopOrigin -> RowResult from offer-resolver.js, where row.shop is the shop
+ *   entry of shops.js.
+ * limits: { deadline: "YYYY-MM-DD" | null, maxPriceMinor: integer | null }.
+ * Return the RankedRow list of rankRows: row.shop is the shop origin, row.shopName its
+ * name, and each row has group (1 to 4) and maybe filterReason.
+ */
+export function rankResults(rows, limits) {
+  const input = [...rows.values()].map((row) => ({ ...row, shop: row.shop.origin, shopName: row.shop.name }));
+  return rankRows(input, limits);
+}
+
+/**
  * Show the rows in the results section.
  *
- * section: the results section. It holds #results-heading, #results-status and
- * #results-rows (the tbody of #results-table).
- * rows: Map shopOrigin -> RowResult.
+ * section: the results section. It holds #results-heading, #results-status, #results-rows
+ * (the tbody of #results-table) and #results-explanation.
+ * rows: the ranked rows (rankResults), in the order to show.
  * request: { product, city, deadline } as the buyer typed them.
  */
 export function renderResults(section, rows, request) {
@@ -149,10 +174,21 @@ export function renderResults(section, rows, request) {
   const parts = [request.product, `delivery to ${request.city}`];
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
-  body.replaceChildren(...[...rows.values()].map(rowElement));
-  table.hidden = rows.size === 0;
-  status.textContent = rows.size === 0 ? "No shop was asked in this request." : `${rows.size} shop(s) checked.`;
+  body.replaceChildren(...rows.map(rowElement));
+  table.hidden = rows.length === 0;
+  status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${rows.length} shop(s) checked.`;
   section.hidden = false;
+}
+
+/**
+ * Show the explanation of the result under the table.
+ * guarded: { text, replaced } from guardExplanation, or null to clear it.
+ */
+export function showExplanation(section, guarded) {
+  const target = section.querySelector("#results-explanation");
+  target.textContent = guarded?.text ?? "";
+  target.dataset.replaced = String(guarded?.replaced ?? false);
+  target.hidden = !guarded?.text;
 }
 
 /**

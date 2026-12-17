@@ -3,24 +3,31 @@
 // The form sends its request through the runtime chat, so the buyer sees each consent
 // card and the work of the agents there. The deadline and the maximum price stay on this
 // page. They go only into engine.slyData (private data that no agent prompt and no shop
-// request gets), never into the message text.
+// request gets), never into the message text. The page code uses them to order the rows
+// (rankRows). The explanation under the table is the main agent's answer, after
+// guardExplanation removed any number that the page did not check.
 
 import { installConsentGate } from "./consent-gate.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
-import { renderResults, rowsForModel, updateReserveCells } from "./results-table.js";
+import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
+import { guardExplanation } from "./shared/explain-guard.js";
 import { SHOPS } from "./shops.js";
+
+const FRONT_AGENT = "firm_offer_assistant";
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const GREETING = "Fill in the form, or name a product and a delivery city here. I ask each shop for a firm offer after you agree.";
 
 function readForm(form) {
   const data = new FormData(form);
   const maxPrice = Number(data.get("max_price_eur"));
+  const deadline = String(data.get("deadline") ?? "");
   return {
     product: String(data.get("product") ?? "").trim(),
     city: String(data.get("city") ?? ""),
-    deadline: String(data.get("deadline") ?? "") || null,
+    deadline: DATE.test(deadline) ? deadline : null,
     maxPriceEur: Number.isFinite(maxPrice) && maxPrice > 0 ? maxPrice : null,
   };
 }
@@ -60,6 +67,9 @@ async function start() {
   // The state that the table shows now, so the same result is not read twice.
   let shownKey = null;
   let shownRows = new Map();
+  let shownRanked = [];
+  // The text of the main agent's answer in this message.
+  let answer = null;
   // The reservations of this page, by offer ref. A new table keeps them, so a row that the
   // buyer reserved still shows the reservation. One reservation is open at a time.
   const reservations = new Map();
@@ -85,7 +95,15 @@ async function start() {
     const started = message;
     const rows = await resolveRefs(refs, SHOPS, gate);
     if (rows.size > 0 && started === message) {
-      renderResults(results, rows, request ?? { product: "Your request", city: "the city you named", deadline: null });
+      const shown = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
+      // A page limit that rankRows refuses is a fault of this page: show the rows without it.
+      try {
+        shownRanked = rankResults(rows, { deadline: shown.deadline, maxPriceMinor: shown.maxPriceMinor });
+      } catch (error) {
+        console.warn("The comparison rule refused the limits", error);
+        shownRanked = rankResults(rows, { deadline: null, maxPriceMinor: null });
+      }
+      renderResults(results, shownRanked, shown);
       redrawReserve();
       shownKey = key;
       shownRows = rows;
@@ -101,11 +119,17 @@ async function start() {
 
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
+    if (detail?.kind === "agent_result" && detail.origin === location.host && detail.agent === FRONT_AGENT) {
+      answer = String(detail.text ?? "");
+      return;
+    }
     if (detail?.kind !== "run") return;
     if (detail.phase === "start") {
       runRefs = [];
       message += 1;
       shownKey = null;
+      answer = null;
+      showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
       if (!request) {
@@ -118,7 +142,13 @@ async function start() {
       // answers a consent card, and the model can also skip check_offers. Each shop that
       // the buyer allowed or declined then still gets a row. Without a reference that the
       // model carried, no row is confirmed.
+      const ended = message;
       resolveAndShow(runRefs)
+        .then((rows) => {
+          // Explain only a message that asked shops, under the table of that message.
+          if (ended !== message || rows.size === 0 || !answer) return;
+          showExplanation(results, guardExplanation(answer, shownRanked));
+        })
         .catch((error) => console.warn("The offer check failed", error));
     }
   });
@@ -155,8 +185,13 @@ async function start() {
     }
     const values = readForm(form);
     if (!values.product) return;
-    pendingRequest = { product: values.product, city: values.city, deadline: values.deadline };
-    // Private limits of the buyer. The comparison rule (Task 12) reads them here.
+    pendingRequest = {
+      product: values.product,
+      city: values.city,
+      deadline: values.deadline,
+      maxPriceMinor: values.maxPriceEur === null ? null : Math.round(values.maxPriceEur * 100),
+    };
+    // Private limits of the buyer. No agent prompt and no shop request gets them.
     engine.slyData.deadline = values.deadline;
     engine.slyData.max_price_eur = values.maxPriceEur;
     input.value = `Find firm offers for ${values.product} delivered to ${values.city}.`;
