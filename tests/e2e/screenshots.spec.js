@@ -36,15 +36,17 @@ async function expectNoHorizontalScroll(page) {
 
 /**
  * Send the form for Sonar SX-200 to Kyiv and allow each shop. Volta gives a confirmed
- * row, Northbeam an out_of_stock row, Corner an unconfirmed row. cardShot: the path of a
+ * row, Northbeam an out_of_stock row, Corner an unconfirmed row. product and deadline
+ * change the request. cardShot: the path of a
  * screenshot of the first consent card, as the visitor sees it.
  */
-async function askSonar(page, { cardShot } = {}) {
-  await installStubModel(page, { product: "Sonar SX-200" });
+async function askSonar(page, { cardShot, product = "Sonar SX-200", deadline } = {}) {
+  await installStubModel(page, { product });
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
-  await page.getByLabel("Product").fill("Sonar SX-200");
+  await page.getByLabel("Product").fill(product);
   await page.getByLabel("Delivery city").selectOption("Kyiv");
+  if (deadline) await page.getByLabel("Needed by", { exact: true }).fill(deadline);
   await page.getByRole("button", { name: "Find firm offers" }).click();
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
@@ -118,6 +120,38 @@ for (const width of WIDTHS) {
     await popup.getByRole("button", { name: "Cancel" }).click();
     expect(popupErrors).toEqual([]);
 
+    // After Cancel the Reserve cell holds the button and a note. Both stay in one column.
+    const reserveCell = page.locator(`#results-rows tr[data-shop="${VOLTA}"] [data-cell="reserve"]`);
+    await expect(reserveCell.locator(".reserve-note")).toHaveText("You cancelled. Nothing was reserved.");
+    const [buttonBox, noteBox] = await Promise.all([reserveCell.locator("button").boundingBox(), reserveCell.locator(".reserve-note").boundingBox()]);
+    expect(Math.abs(noteBox.x - buttonBox.x), "the note starts under the button").toBeLessThanOrEqual(1);
+    await expectNoHorizontalScroll(page);
+    await page.locator("#results").screenshot({ path: `${SHOTS}/compare-table-cancelled-${width}.png` });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`comparison page at ${width} px: a note with a filter reason and a countdown stays in one column`, async ({ page }) => {
+    const errors = watchConsole(page);
+    await page.setViewportSize({ width, height: 900 });
+    // Halo H3 needed in 2 days: Northbeam (3 days) is after the deadline. Its note has the
+    // filter reason and the countdown.
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + 2);
+    await askSonar(page, { product: "Halo H3", deadline: date.toISOString().slice(0, 10) });
+    const note = page.locator(`#results-rows tr[data-shop="${NORTHBEAM}"] [data-cell="note"]`);
+    await expect(note).toContainText("after the date you need");
+    const expiry = note.locator(".expiry");
+    await expect(expiry).toHaveText(/^Valid for /);
+    const [noteBox, expiryBox, labelWidth] = await Promise.all([
+      note.boundingBox(),
+      expiry.boundingBox(),
+      note.evaluate((td) => parseFloat(getComputedStyle(td, "::before").width) || 0),
+    ]);
+    expect(expiryBox.x, "the countdown starts after the column name").toBeGreaterThanOrEqual(noteBox.x + labelWidth);
+    expect(expiryBox.x + expiryBox.width).toBeLessThanOrEqual(noteBox.x + noteBox.width + 1);
+    await expectNoHorizontalScroll(page);
+    await page.locator("#results").screenshot({ path: `${SHOTS}/compare-table-filter-${width}.png` });
     expect(errors).toEqual([]);
   });
 

@@ -181,6 +181,9 @@ button { font: inherit; }
   #results-table tbody td { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 8px 0; min-width: 0; }
   #results-table tbody tr > * { border-bottom: 1px solid var(--line); }
   #results-table tbody tr > *:last-child { border-bottom: 0; }
+  /* A cell can hold more than one element, such as a note and its countdown, or a button
+     and its note. They all stay in the value column. */
+  #results-table tbody td > * { grid-column: 2; }
   #results-table tbody td::before { content: attr(data-label); color: var(--muted); font-size: 12px; line-height: 20px; font-weight: 500; }
   #results-table tbody td[data-cell="reserve"]:empty { display: none; }
   #results-table tbody tr:not([data-state="confirmed"]) > [data-cell="ledger"] { border-bottom: 0; }
