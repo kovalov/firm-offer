@@ -84,7 +84,7 @@ function ledgerText(summary) {
  * currentRows: a function that returns the rows that the table shows now: Map
  *   shopOrigin -> RowResult of offer-resolver.js.
  * Return { newMessage, tableChanged }. Call newMessage() when a new message starts, so the
- * counts are read again. Call tableChanged() after each new table.
+ * next table reads the counts again. Call tableChanged() after each new table.
  */
 export function installLedgerPanel(section, { currentRows }) {
   const body = section.querySelector("#results-rows");
@@ -140,15 +140,21 @@ export function installLedgerPanel(section, { currentRows }) {
     redraw();
   }
 
+  // True after a new message starts: the next table reads every count again. A message
+  // that asks no shop keeps the last table, so the counts of that table stay shown.
+  let stale = false;
+
   function tableChanged() {
+    const reload = stale;
+    stale = false;
     for (const shop of currentRows().keys()) {
-      if (!summaries.has(shop)) load(shop);
+      if (reload || !summaries.has(shop)) load(shop);
     }
     redraw();
   }
 
   function newMessage() {
-    summaries.clear();
+    stale = true;
     status.textContent = "";
   }
 

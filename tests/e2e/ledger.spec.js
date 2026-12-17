@@ -174,6 +174,23 @@ test("Confirm sends one POST per confirmed row and the count grows by 1", async 
   expect(errors).toEqual([]);
 });
 
+test("a chat message that asks no shop keeps the ledger counts of the table", async ({ page, request }) => {
+  await askHalo(page);
+  // The stub model answers this message with text and calls no shop. The table stays.
+  await page.locator("#ns-input").fill("Thank you.");
+  await page.locator("#ns-send").click();
+  await expect(page.locator("#ns-send")).toHaveText("Send", { timeout: 60_000 });
+  await expect(page.locator("#results-rows tr")).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Record promises in the ledger" }).click();
+  await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
+  await expect(page.locator("#ledger-status")).toHaveText("2 promise(s) recorded in the public ledger.");
+  for (const shop of SHOP_ORIGINS) {
+    const { count } = await ledgerOf(request, shop);
+    await expect(row(page, shop).locator('[data-cell="ledger"]')).toHaveAttribute("data-count", String(count));
+  }
+});
+
 test("page shows the notice that ledger outcomes are demo data", async ({ page }) => {
   await askHalo(page);
   const notice = page.locator("#ledger-demo-note");
