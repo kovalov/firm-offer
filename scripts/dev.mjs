@@ -107,7 +107,7 @@ async function main() {
       throw new Error(`${site.dir}/dist does not exist. Run: npm run build -- --env local`);
     }
     if (await exists(path.join(site.dir, "data/catalog.json"))) {
-      await seedShop(name, { persistTo: persistTo ?? undefined });
+      await seedShop(name, { persistTo: persistTo ? path.join(persistTo, name) : undefined });
       if (!(await exists(path.join(site.dir, ".dev.vars")))) {
         const result = spawnSync(process.execPath, ["scripts/gen-shop-key.mjs", name], { stdio: "inherit" });
         if (result.status !== 0) throw new Error(`${name}: gen-shop-key.mjs failed.`);
@@ -117,7 +117,8 @@ async function main() {
     const child = start(name, site.dir, [
       "pages", "dev", "dist", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
       ...(await d1Args(site.dir)),
-      ...(persistTo ? ["--persist-to", persistTo] : []),
+      // Each site gets its own state folder, so two shops never share one D1 file.
+      ...(persistTo ? ["--persist-to", path.join(persistTo, name)] : []),
     ]);
     waits.push(waitFor(name, origins[name], child));
   }

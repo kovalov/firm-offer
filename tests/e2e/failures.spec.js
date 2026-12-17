@@ -44,8 +44,10 @@ async function traceEvents(page) {
  * with the button in decisions (by shop origin), or "Allow". Return the list of shops
  * that showed a card, in order.
  */
-async function ask(page, shops, decisions = {}) {
+async function ask(page, shops, decisions = {}, { afterStub } = {}) {
   await installStubModel(page, { shops });
+  // A route added later runs first, so afterStub can answer some model calls itself.
+  await afterStub?.();
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Sonar SX-200");
@@ -151,4 +153,22 @@ test("no failed or refused shop shows as confirmed", async ({ page }) => {
     Object.fromEntries(rows.map((tr) => [tr.dataset.shop, tr.dataset.state])));
   const confirmed = Object.entries(states).filter(([, state]) => state === "confirmed").map(([shop]) => shop);
   expect(confirmed).toEqual([VOLTA]);
+});
+
+test("a shop network that fails while it runs: remote_call error, row unconfirmed", async ({ page }) => {
+  // The model router fails for the shop's agent only. The shop's network then ends with
+  // an error after the call started.
+  const failShopModel = () => page.route("**/v1/chat/completions", async (route) => {
+    const tools = (route.request().postDataJSON()?.tools ?? []).map((tool) => tool.function?.name);
+    if (route.request().method() === "POST" && tools.includes("website_request_offer")) {
+      await route.fulfill({ status: 400, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ error: { message: "Test failure of the shop's model call." } }) });
+      return;
+    }
+    await route.fallback();
+  });
+  await ask(page, ["volta_audio"], {}, { afterStub: failShopModel });
+  const events = await traceEvents(page);
+  const call = events.find((event) => event.kind === "remote_call" && event.phase === "end" && event.peerOrigin === "127.0.0.1:8791");
+  expect(call.status).toBe("error");
+  await expectUnconfirmed(page, VOLTA, "shop_unreachable");
 });
