@@ -9,7 +9,8 @@
  * @property {object} [statement]  The verified statement for "confirmed" and "out_of_stock".
  *
  * A RowResult is the result of verifyEnvelope plus the shop origin. The rows of one
- * comparison have different shop origins. Other fields stay on the row without change.
+ * comparison have different shop origins. Other fields stay on the row without change,
+ * except group and filterReason, which rankRows sets again.
  *
  * @typedef {RowResult & { group: 1 | 2 | 3 | 4, filterReason?: "after_deadline" | "over_max_price" }} RankedRow
  */
@@ -35,7 +36,10 @@ export function hasUsableOffer(row) {
   const statement = row.statement;
   if (!isPlainObject(statement) || !isPlainObject(statement.price)) return false;
   const amount = statement.price.amount_minor;
-  return Number.isSafeInteger(amount) && amount > 0 && isCalendarDate(statement.delivery_date);
+  // The buyer's max price is in EUR. A price in another currency cannot be compared.
+  return (
+    Number.isSafeInteger(amount) && amount > 0 && statement.price.currency === "EUR" && isCalendarDate(statement.delivery_date)
+  );
 }
 
 function checkOptions(options) {
@@ -55,7 +59,9 @@ function checkOptions(options) {
  * unconfirmed and not out_of_stock becomes unconfirmed with the reason bad_signature.
  * Thus a bad row can never get to group 1 or group 2.
  */
-function rankOne(row, { deadline, maxPriceMinor }) {
+function rankOne(input, { deadline, maxPriceMinor }) {
+  // A row from an earlier ranking gets its group and filterReason again.
+  const { group, filterReason, ...row } = input;
   if (row.state === "confirmed" && hasUsableOffer(row)) {
     const { delivery_date: date, price } = row.statement;
     if (deadline !== null && date > deadline) return { ...row, group: 2, filterReason: "after_deadline" };
@@ -99,6 +105,8 @@ function compareRanked(a, b) {
  * In groups 1 and 2: lower price first, then earlier delivery date, then shop origin.
  * In groups 3 and 4: shop origin only. Origins compare by UTF-16 code unit.
  *
+ * Each row must have a different shop origin. Thus the order is total and does not depend
+ * on the order of the input. A confirmed price must be in EUR.
  * The limits filter only confirmed rows. A delivery on the deadline day and a price equal
  * to the max price are in the limits. null for a limit filters nothing.
  * The function does not change its input. It throws TypeError for wrong arguments.
@@ -108,8 +116,16 @@ function compareRanked(a, b) {
  * @returns {RankedRow[]}
  */
 export function rankRows(rows, options) {
-  if (!Array.isArray(rows) || !rows.every((row) => isPlainObject(row) && typeof row.shop === "string")) {
-    throw new TypeError("rankRows: rows must be an array of objects, each with a shop origin");
+  if (!Array.isArray(rows)) throw new TypeError("rankRows: rows must be an array");
+  const origins = new Set();
+  // A for loop also sees the holes of a sparse array.
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    if (!isPlainObject(row) || typeof row.shop !== "string") {
+      throw new TypeError("rankRows: each row must be an object with a shop origin");
+    }
+    if (origins.has(row.shop)) throw new TypeError(`rankRows: two rows have the shop origin ${row.shop}`);
+    origins.add(row.shop);
   }
   const limits = checkOptions(options);
   return rows.map((row) => rankOne(row, limits)).sort(compareRanked);

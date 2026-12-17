@@ -168,6 +168,78 @@ for (const text of ["Volta Audio costs179 today.", "Volta Audio is at 179k.", "V
   });
 }
 
+for (const text of [
+  "Volta Audio costs 179K.",
+  "Volta Audio costs CHF179.",
+  "Volta Audio costs price-179.",
+  "Volta Audio costs euro-179.",
+  "Volta Audio delivers on 15Dec.",
+  "Volta Audio delivers on Dec-15.",
+  "Volta Audio delivers on December-15.",
+  "Volta Audio delivers at 10PM.",
+  "Volta Audio delivers on 2026-12-04T23:59.",
+  "Volta Audio is the 5TH.",
+]) {
+  test(`a number next to capital letters or a hyphen that is not a model name is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of ["Volta Audio is at €189k.", "Volta Audio costs €189 thousand.", "Volta Audio costs 189 million."]) {
+  test(`a verified price with a magnitude is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const [name, text] of [
+  ["zero-width spaces", "Volta Audio costs 1\u200b2\u200b3."],
+  ["word joiners", "Volta Audio costs 1\u20602\u20603."],
+  ["soft hyphens", "Volta Audio costs 1\u00ad2\u00ad3."],
+]) {
+  test(`digits split by ${name} are replaced`, () => {
+    assertReplaced(text);
+  });
+}
+
+test("invisible characters in a verified price do not cause a replacement", () => {
+  assertKept("Volta Audio sells it for €1\u200b89.");
+});
+
+test("numeral symbols that are not decimal digits are replaced", () => {
+  assertReplaced("Volta Audio sells it for €❶❼❾.");
+});
+
+function rowsWithItem(item) {
+  return rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "confirmed", statement: statement(VOLTA, { item }) }], {
+    deadline: null,
+    maxPriceMinor: null,
+  });
+}
+
+test("an item id with digits only does not make a price verified", () => {
+  assertReplaced("Volta Audio sells it for €200.", rowsWithItem({ id: "200", title: "Sonar" }));
+});
+
+test("an item id with digits only does not hide part of a number", () => {
+  assertReplaced("Volta Audio sells it for 1200.", rowsWithItem({ id: "12", title: "Sonar" }));
+});
+
+test("a name hides only a full word, not the start of a longer number", () => {
+  assertReplaced("Volta Audio has the Halo 11.", rowsWithItem({ id: "halo", title: "Halo 1" }));
+});
+
+test("a name hides only a full word, not the end of a longer number", () => {
+  assertReplaced("Volta Audio has the 11 Pro.", rowsWithItem({ id: "pro", title: "1 Pro" }));
+});
+
+test("item names of an unconfirmed row are not used", () => {
+  const rows = rankRows(
+    [{ shop: CORNER, state: "unconfirmed", reason: "expired", statement: statement(CORNER, { item: { id: "promo", title: "Promo 159" } }) }],
+    { deadline: null, maxPriceMinor: null },
+  );
+  assertReplaced("Promo 159 is at Corner Gadget.", rows);
+});
+
 test("a shop host with digits from the rows is kept", () => {
   assertKept("127.0.0.1:8793 did not give a signed offer.");
 });
@@ -216,6 +288,18 @@ test("the summary names each shop and its state, and has no digits that it did n
   assert.doesNotMatch(text.replaceAll("127.0.0.1:8793", ""), /\d/);
 });
 
+test("the summary does not show a reason that is not in the contract", () => {
+  const rows = rankRows([{ shop: CORNER, state: "unconfirmed", reason: "constructor" }], { deadline: null, maxPriceMinor: null });
+  const { text } = assertReplaced("There are 99 reasons.", rows);
+  assert.doesNotMatch(text, /function|native code/);
+});
+
+test("the summary passes its own guard when a shop name has digits of another script", () => {
+  const rows = rankRows([{ shop: CORNER, shopName: "Shop ٣", state: "unconfirmed", reason: "expired" }], { deadline: null, maxPriceMinor: null });
+  const { text } = assertReplaced("There are 99 reasons.", rows);
+  assertKept(text, rows);
+});
+
 test("the summary for no rows is a text", () => {
   const result = guardExplanation("There are 3 offers.", []);
   assert.equal(result.replaced, true);
@@ -231,18 +315,25 @@ const dateArb = fc
   .tuple(fc.integer({ min: 2026, max: 2027 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
   .map(([y, m, d]) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
 const amountArb = fc.integer({ min: 1, max: 999_999 });
+// Shop names with letters, digits of two scripts, punctuation and invisible characters.
+const shopNameArb = fc.string({ unit: fc.constantFrom(..."abXY0129-.:/€ ٣\u200b"), minLength: 1, maxLength: 10 });
 
 const rowFor = (shop) =>
   fc.oneof(
     fc
-      .tuple(amountArb, dateArb, fc.option(fc.constantFrom("Shop One", "Shop 2"), { nil: undefined }))
+      .tuple(amountArb, dateArb, fc.option(shopNameArb, { nil: undefined }))
       .map(([amount, date, shopName]) => ({
         shop,
         ...(shopName ? { shopName } : {}),
         state: "confirmed",
         statement: statement(shop, { price: { amount_minor: amount, currency: "EUR" }, delivery_date: date }),
       })),
-    fc.constantFrom(...REASONS).map((reason) => ({ shop, state: "unconfirmed", reason })),
+    fc.tuple(fc.constantFrom(...REASONS), fc.option(shopNameArb, { nil: undefined })).map(([reason, shopName]) => ({
+      shop,
+      ...(shopName ? { shopName } : {}),
+      state: "unconfirmed",
+      reason,
+    })),
     fc.constant({ shop, state: "out_of_stock", statement: statement(shop, { kind: "out_of_stock", price: null, delivery_date: null }) }),
   );
 
@@ -271,10 +362,9 @@ test("property: the summary passes its own guard", async () => {
 
 test("property: a price that is not verified is always replaced", async () => {
   await fc.assert(
-    fc.property(rankedArb, amountArb, fc.constantFrom("€", "EUR ", ""), (rows, amount, mark) => {
+    // Only prices with a currency mark: an unmarked "4.12" can be a verified date.
+    fc.property(rankedArb, amountArb, fc.constantFrom("€", "EUR "), (rows, amount, mark) => {
       fc.pre(!verifiedAmounts(rows).has(amount));
-      // Use a decimal price so that it cannot look like a count of shops.
-      fc.pre(amount % 100 !== 0 || mark !== "");
       const result = guardExplanation(`The best price is ${mark}${euros(amount)}.`, rows);
       assert.equal(result.replaced, true);
     }),

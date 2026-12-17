@@ -7,8 +7,12 @@
 // - a verified price of a confirmed row (groups 1 and 2), in a usual EUR format;
 // - a verified delivery date of a confirmed row, in a usual date format;
 // - a count of shops, from 0 to the number of rows, without a currency mark;
-// - part of a name from the rows (item, alternative item, shop) or of a model name,
-//   for example "SX-200" or "H3".
+// - part of a name from the rows (shop origin, host, shop name, and item names of confirmed
+//   and out_of_stock rows), when the name has a letter;
+// - digits right after a capital letter, or a capital letter and a hyphen, without a currency
+//   mark: a model name such as "H3" or "WH-1000XM5".
+// A price or a date followed by a magnitude ("189k", "189 thousand") is not kept.
+// Before the check, the text is normalized with NFKC and loses its invisible format characters.
 // For any other number, the guard replaces the full text with a summary from the rows.
 
 import { hasUsableOffer } from "./compare.js";
@@ -23,11 +27,19 @@ const DAY_FIRST = new RegExp(String.raw`(?<![\p{L}\p{N}])(\d{1,2})${ORDINAL}\s+(
 const MONTH_FIRST = new RegExp(String.raw`(?<!\p{L})${MONTH}\s+(\d{1,2})${ORDINAL}(?![\p{L}\p{N}])${YEAR}`, "giu");
 
 const NUMBER = /\d+(?:[.,:/-]\d+)*/g;
-const OTHER_DIGIT = /(?![0-9])\p{Nd}/u;
+const OTHER_NUMBER = /(?![0-9])\p{N}/u;
+const INVISIBLE = /\p{Cf}/gu;
+const LETTER = /\p{L}/u;
 const SPACE_IN_THOUSANDS = /(\d) (?=\d{3}(?!\d))/g;
 const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu;
+// Three capital letters right before the digits are a currency code, for example "CHF179".
+const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}-?$/u;
 const CURRENCY_AFTER = /^\s*(?:[€$£₴]|(?:eur|euros?|usd|uah|gbp|грн)(?!\p{L}))/iu;
-const ORDINAL_AFTER = /^(?:st|nd|rd|th)(?!\p{L})/iu;
+// "189k", "189th", "189 thousand": the number is not the price itself.
+const MAGNITUDE_AFTER = /^(?:\p{L}|\s+(?:thousand|million|billion|bn|k|m)(?!\p{L}))/iu;
+// A digit run right after a capital letter, or after a capital letter and a hyphen, is part
+// of a model name, for example "H3", "XM5" or "WH-1000".
+const MODEL_NAME_BEFORE = /\p{Lu}-?$/u;
 
 const REASON_TEXT = {
   no_offer_ref: "the shop gave no signed offer",
@@ -91,22 +103,36 @@ function hostOf(origin) {
   }
 }
 
-function shopLabel(row) {
-  return typeof row.shopName === "string" && row.shopName.trim() !== "" ? row.shopName.trim() : hostOf(row.shop);
+/** Normalize text for the check: NFKC, and no invisible format characters. */
+function clean(text) {
+  return text.normalize("NFKC").replace(INVISIBLE, "");
 }
 
-/** Names from the rows. Digits in these names are not prices or dates. */
+/** The shop name when it has a letter, else the host. A name of digits only could hide a price. */
+function shopLabel(row) {
+  const name = typeof row.shopName === "string" ? row.shopName.trim() : "";
+  return LETTER.test(clean(name)) ? name : hostOf(row.shop);
+}
+
+/**
+ * Names from the rows. Digits in these names are not prices or dates. A name must have a
+ * letter, because a name of digits only, for example the item id "200", could hide a price.
+ * The shop origin and host are names also, because the summary can show the host.
+ * Item names come only from rows with a verified statement.
+ */
 function namesOf(rows) {
   const names = new Set();
-  const add = (value) => {
-    if (typeof value === "string" && value.trim() !== "") names.add(value.normalize("NFKC").trim());
+  const add = (value, needsLetter = true) => {
+    if (typeof value !== "string") return;
+    const name = clean(value).trim();
+    if (name !== "" && (!needsLetter || LETTER.test(name))) names.add(name);
   };
   for (const row of rows) {
-    add(row.shop);
-    add(hostOf(row.shop));
+    add(row.shop, false);
+    add(hostOf(row.shop), false);
     add(row.shopName);
     const statement = row.statement;
-    if (statement && typeof statement === "object") {
+    if ((row.state === "confirmed" || row.state === "out_of_stock") && statement && typeof statement === "object") {
       for (const item of [statement.item, statement.alternative]) {
         if (item && typeof item === "object") {
           add(item.title);
@@ -125,10 +151,13 @@ function escapeRegExp(text) {
 
 /** Return true when every number in the text comes from the verified rows. */
 function hasOnlyVerifiedNumbers(text, rows) {
-  let rest = text.normalize("NFKC");
-  if (OTHER_DIGIT.test(rest)) return false;
-
-  for (const name of namesOf(rows)) rest = rest.replace(new RegExp(escapeRegExp(name), "giu"), " ");
+  let rest = clean(text);
+  // A name is hidden only as a full word: "Halo 1" does not hide the start of "Halo 11".
+  for (const name of namesOf(rows)) {
+    rest = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), " ");
+  }
+  // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
+  if (OTHER_NUMBER.test(rest)) return false;
 
   const verified = rows.filter(isVerified);
   const prices = new Set(verified.flatMap((row) => [...priceForms(row.statement.price.amount_minor)]));
@@ -152,19 +181,21 @@ function hasOnlyVerifiedNumbers(text, rows) {
     const token = match[0];
     const before = rest.slice(0, match.index);
     const after = rest.slice(match.index + token.length);
-    const marked = CURRENCY_BEFORE.test(before) || CURRENCY_AFTER.test(after);
-    if (prices.has(token)) continue;
+    const currencyAfter = CURRENCY_AFTER.test(after);
+    const marked = CURRENCY_BEFORE.test(before) || CODE_BEFORE.test(before) || currencyAfter;
+    const magnitude = !currencyAfter && MAGNITUDE_AFTER.test(after);
+    if (prices.has(token) && !magnitude) continue;
     if (marked) return false;
-    // Digits attached to a capital letter, or after a word and a hyphen, are part of a model
-    // name, for example "H3", "XM5", "SX-200" or "1000XM5". Digits attached to lowercase
-    // letters, for example "costs179" or "179k", get the full check.
-    const ordinal = ORDINAL_AFTER.test(after);
-    if (/(?:\p{Lu}|\p{L}-)$/u.test(before) || (!ordinal && /^\p{Lu}/u.test(after))) continue;
-    if (dates.has(token)) continue;
+    if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;
+    if (dates.has(token) && !magnitude) continue;
     if (/^\d+$/.test(token) && Number(token) <= rows.length) continue;
     return false;
   }
   return true;
+}
+
+function textFor(texts, key, fallback) {
+  return typeof key === "string" && Object.hasOwn(texts, key) ? texts[key] : fallback;
 }
 
 /** A summary of the rows, made by the code. It has no digits except digits in shop names. */
@@ -176,12 +207,12 @@ function summarize(rows) {
   if (within.length > 0) sentences.push(`Confirmed offers in your limits: ${within.map(shopLabel).join(", ")}.`);
   const outside = inGroup(2);
   if (outside.length > 0) {
-    const parts = outside.map((row) => `${shopLabel(row)} (${FILTER_TEXT[row.filterReason] ?? "outside your limits"})`);
+    const parts = outside.map((row) => `${shopLabel(row)} (${textFor(FILTER_TEXT, row.filterReason, "outside your limits")})`);
     sentences.push(`Confirmed offers outside your limits: ${parts.join(", ")}.`);
   }
   const unconfirmed = inGroup(3);
   if (unconfirmed.length > 0) {
-    const parts = unconfirmed.map((row) => `${shopLabel(row)} (${REASON_TEXT[row.reason] ?? "the offer was not checked"})`);
+    const parts = unconfirmed.map((row) => `${shopLabel(row)} (${textFor(REASON_TEXT, row.reason, "the offer was not checked")})`);
     sentences.push(`Not confirmed: ${parts.join(", ")}.`);
   }
   const outOfStock = inGroup(4);

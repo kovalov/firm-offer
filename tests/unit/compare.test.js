@@ -9,6 +9,7 @@ const NUM_RUNS = Number(process.env.FC_NUM_RUNS ?? 300);
 const SHOP_A = "https://a-shop.pages.dev";
 const SHOP_B = "https://b-shop.pages.dev";
 const SHOP_C = "https://c-shop.pages.dev";
+const SHOP_D = "https://d-shop.pages.dev";
 
 const NO_LIMITS = { deadline: null, maxPriceMinor: null };
 
@@ -157,11 +158,10 @@ test("group 2 is ordered by price, then date, then shop", () => {
 });
 
 test("unconfirmed rows come before out_of_stock rows, each group by shop", () => {
-  const rows = [outOfStock(SHOP_A), unconfirmed(SHOP_C, "expired"), outOfStock(SHOP_B), unconfirmed(SHOP_B, "bad_signature")];
-  // SHOP_B has two rows here only to check the order of the groups.
+  const rows = [outOfStock(SHOP_A), unconfirmed(SHOP_C, "expired"), outOfStock(SHOP_B), unconfirmed(SHOP_D, "bad_signature")];
   assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
-    [SHOP_B, 3, null],
     [SHOP_C, 3, null],
+    [SHOP_D, 3, null],
     [SHOP_A, 4, null],
     [SHOP_B, 4, null],
   ]);
@@ -232,6 +232,27 @@ test("an unconfirmed row without a reason gets the reason bad_signature", () => 
   assert.equal(ranked.reason, "bad_signature");
 });
 
+test("a confirmed row in a currency other than EUR becomes unconfirmed with bad_signature", () => {
+  const row = { shop: SHOP_A, state: "confirmed", statement: statement(SHOP_A, { price: { amount_minor: 100, currency: "JPY" } }) };
+  const ranked = rankRows([row, confirmed(SHOP_B, 150, "2026-12-04")], { deadline: null, maxPriceMinor: 120 });
+  assert.deepEqual(summary(ranked), [
+    [SHOP_B, 2, "over_max_price"],
+    [SHOP_A, 3, null],
+  ]);
+  assert.equal(ranked[1].reason, "bad_signature");
+});
+
+test("ranking ranked rows again with other limits sets group and filterReason again", () => {
+  const first = rankRows([confirmed(SHOP_A, 18900, "2026-12-05"), outOfStock(SHOP_B)], { deadline: "2026-12-04", maxPriceMinor: null });
+  const strayed = first.map((row) => (row.state === "out_of_stock" ? { ...row, filterReason: "after_deadline" } : row));
+  const again = rankRows(strayed, NO_LIMITS);
+  assert.deepEqual(summary(again), [
+    [SHOP_A, 1, null],
+    [SHOP_B, 4, null],
+  ]);
+  assert.ok(again.every((row) => !("filterReason" in row)));
+});
+
 test("rankRows does not change its input", () => {
   const rows = [confirmed(SHOP_B, 20000, "2026-12-05"), unconfirmed(SHOP_A), { shop: SHOP_C, state: "confirmed" }];
   const copy = structuredClone(rows);
@@ -268,6 +289,15 @@ for (const [name, row] of [
     assert.throws(() => rankRows([row], NO_LIMITS), TypeError);
   });
 }
+
+test("rankRows throws TypeError for two rows with the same shop origin", () => {
+  assert.throws(() => rankRows([unconfirmed(SHOP_A, "expired"), unconfirmed(SHOP_A, "no_offer_ref")], NO_LIMITS), TypeError);
+});
+
+test("rankRows throws TypeError for a sparse array", () => {
+  // eslint-disable-next-line no-sparse-arrays
+  assert.throws(() => rankRows([, unconfirmed(SHOP_A)], NO_LIMITS), TypeError);
+});
 
 // Properties
 
