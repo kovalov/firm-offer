@@ -233,13 +233,15 @@ export async function handleLedger(request, env) {
   const cors = isRead ? READ_CORS : writeCors(request, env);
   try {
     if (request.method === "OPTIONS") {
+      // A read preflight allows GET only, with any request header: the ledger uses no credentials.
       return new Response(null, {
         status: 204,
         headers: {
           ...cors,
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Methods": isRead ? "GET, OPTIONS" : "POST, OPTIONS",
+          "Access-Control-Allow-Headers": isRead ? "*" : "Content-Type",
           "Access-Control-Max-Age": "86400",
+          Vary: "Origin, Access-Control-Request-Method",
         },
       });
     }

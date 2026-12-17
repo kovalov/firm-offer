@@ -34,7 +34,7 @@ async function freePort() {
  * Start a key server for a test shop. It answers GET /.well-known/firm-offer-key.json
  * and counts every request.
  *
- * :param answer: "key" (the default) sends the public key. "missing" sends 404.
+ * :param answer: "key" (the default) sends the public key. "missing" sends the public key with status 404.
  *   "big" sends the public key with padding, so that the file is larger than 16 KB.
  */
 async function startKeyServer({ answer = "key" } = {}) {
@@ -43,8 +43,9 @@ async function startKeyServer({ answer = "key" } = {}) {
   let requests = 0;
   const server = http.createServer((request, response) => {
     requests += 1;
-    if (request.url === "/.well-known/firm-offer-key.json" && answer !== "missing") {
-      response.writeHead(200, { "content-type": "application/json" });
+    if (request.url === "/.well-known/firm-offer-key.json") {
+      // "missing" sends the real key with status 404, so only the status check can refuse it.
+      response.writeHead(answer === "missing" ? 404 : 200, { "content-type": "application/json" });
       response.end(JSON.stringify(answer === "big" ? { ...publicKeys, pad: "x".repeat(20_000) } : publicKeys));
     } else {
       response.writeHead(404);
@@ -375,6 +376,10 @@ describe("promise ledger", () => {
     assert.equal(response.status, 204);
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
     assert.match(response.headers.get("access-control-allow-methods"), /GET/);
+    assert.doesNotMatch(response.headers.get("access-control-allow-methods"), /POST/);
+    // "*" allows every header for a request without credentials.
+    const allowed = response.headers.get("access-control-allow-headers").toLowerCase();
+    assert.ok(allowed === "*" || allowed.split(/\s*,\s*/).includes("x-trace"), allowed);
   });
 
   test("GET has CORS *", async () => {
