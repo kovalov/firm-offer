@@ -117,7 +117,12 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
 }
 
 /**
- * Build one row for each shop that the buyer allowed or declined in this message.
+ * Build one row for each shop that the buyer allowed or declined in this message, and for
+ * each shop that the runtime skipped before its card.
+ *
+ * The state comes from the runtime trace (gate.runtimeEvents()) first, then from the
+ * signed offer. A shop whose call failed or whose network the runtime stopped is never
+ * confirmed, whatever its agent wrote.
  *
  * refs: the references that the model gave to check_offers, in any written form.
  * shops: [{ id, name, origin }] from shops.js.
@@ -133,14 +138,24 @@ export async function resolveRefs(refs, shops, gate, { now = () => new Date() } 
   }
   const allowed = gate.allowedHosts();
   const declined = gate.declinedHosts();
+  const events = gate.runtimeEvents?.() ?? { skipped: new Set(), innerSkips: new Set(), failed: new Set(), failedTools: new Set() };
   const rows = new Map();
+  const unconfirmed = (shop, reason) => rows.set(shop.origin, { shop, state: "unconfirmed", reason });
   await Promise.all(
     shops.map(async (shop) => {
       const host = new URL(shop.origin).host;
-      if (allowed.has(host)) {
-        rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now));
-      } else if (declined.has(host)) {
-        rows.set(shop.origin, { shop, state: "unconfirmed", reason: "consent_declined" });
+      if (declined.has(host)) {
+        unconfirmed(shop, "consent_declined");
+      } else if (allowed.has(host)) {
+        if (events.failed.has(host) || events.failedTools.has(shop.network)) {
+          unconfirmed(shop, "shop_unreachable");
+        } else if (events.innerSkips.has(host)) {
+          unconfirmed(shop, "skipped_by_runtime");
+        } else {
+          rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now));
+        }
+      } else if (events.skipped.has(host)) {
+        unconfirmed(shop, "skipped_by_runtime");
       }
     }),
   );

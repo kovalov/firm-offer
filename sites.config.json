@@ -1,11 +1,32 @@
 {
   "sites": {
-    "compare": { "dir": "sites/compare", "protocol": "firm-offer", "port": 8788, "shared": true },
-    "volta": { "dir": "sites/shop-volta", "protocol": "volta-audio", "port": 8791 },
-    "northbeam": { "dir": "sites/shop-northbeam", "protocol": "northbeam-electronics", "port": 8792 },
-    "corner": { "dir": "sites/shop-corner", "protocol": "corner-gadget", "port": 8793 }
+    "compare": {
+      "dir": "sites/compare",
+      "protocol": "firm-offer",
+      "port": 8788,
+      "shared": true,
+      "testShops": true
+    },
+    "volta": {
+      "dir": "sites/shop-volta",
+      "protocol": "volta-audio",
+      "port": 8791
+    },
+    "northbeam": {
+      "dir": "sites/shop-northbeam",
+      "protocol": "northbeam-electronics",
+      "port": 8792
+    },
+    "corner": {
+      "dir": "sites/shop-corner",
+      "protocol": "corner-gadget",
+      "port": 8793
+    }
   },
-  "worker": { "dir": "worker", "port": 8787 },
+  "worker": {
+    "dir": "worker",
+    "port": 8787
+  },
   "environments": {
     "local": {
       "compare": "http://localhost:8788",
@@ -28,5 +49,47 @@
       "corner": "https://cornergadget-shop.pages.dev",
       "api": null
     }
-  }
+  },
+  "testShops": [
+    {
+      "id": "loop",
+      "name": "Loop Shop",
+      "origin": "http://127.0.0.1:8795",
+      "network": "fixture_loop",
+      "dir": "tests/e2e/fixtures/sites/loop-shop",
+      "allowedPeer": true
+    },
+    {
+      "id": "echo-two",
+      "name": "Echo Two Shop",
+      "origin": "http://127.0.0.1:8797",
+      "network": "fixture_echo_two",
+      "dir": "tests/e2e/fixtures/sites/echo-two-shop",
+      "allowedPeer": true
+    },
+    {
+      "id": "echo-three",
+      "name": "Echo Three Shop",
+      "origin": "http://127.0.0.1:8798",
+      "network": "fixture_echo_three",
+      "dir": "tests/e2e/fixtures/sites/echo-three-shop",
+      "allowedPeer": true
+    },
+    {
+      "id": "broken",
+      "name": "Broken Shop",
+      "origin": "http://127.0.0.1:8794",
+      "network": "fixture_broken",
+      "dir": "tests/e2e/fixtures/sites/broken-shop",
+      "allowedPeer": true
+    },
+    {
+      "id": "outsider",
+      "name": "Outsider Shop",
+      "origin": "http://127.0.0.1:8796",
+      "network": "fixture_outsider",
+      "dir": "tests/e2e/fixtures/sites/outsider-shop",
+      "allowedPeer": false
+    }
+  ]
 }

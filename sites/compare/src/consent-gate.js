@@ -11,6 +11,17 @@
 // message called a partner network. An "agent_result" event from another host gives the
 // text that the shop's agent wrote.
 //
+// The gate also keeps what the runtime refused or what failed in this message (Task 8).
+// The row of a shop takes these facts from the trace, never from a model's text:
+// - "composition_limit" from this page: the runtime skipped the call to that shop, before
+//   any card (a limit for one message).
+// - "composition_skip" or "composition_limit" from a shop's own network: the runtime
+//   refused a call inside that shop's network, such as a call to itself.
+// - "remote_fetch" or "remote_call" that ends with an error: the shop's network failed.
+// - a "tool" span of this page that ends with an error: the call of that shop tool failed,
+//   such as a shop that is not in allowed_peers.
+// - "consent" with decision "declined": the buyer declined the card.
+//
 // Hosts are the runtime's peerOrigin values: host and port, such as "127.0.0.1:8791".
 // Compare them with new URL(origin).host, not with an origin.
 
@@ -36,6 +47,10 @@ export function installConsentGate(engine) {
   let declined = new Set();
   let called = new Set();
   let replies = new Map();
+  let skipped = new Set();
+  let innerSkips = new Set();
+  let failed = new Set();
+  let failedTools = new Set();
   const ownHost = typeof location === "undefined" ? "" : location.host;
 
   function beginRun() {
@@ -43,6 +58,18 @@ export function installConsentGate(engine) {
     declined = new Set();
     called = new Set();
     replies = new Map();
+    skipped = new Set();
+    innerSkips = new Set();
+    failed = new Set();
+    failedTools = new Set();
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).host;
+    } catch {
+      return null;
+    }
   }
 
   engine.onConsent = async (info) => {
@@ -64,10 +91,22 @@ export function installConsentGate(engine) {
   engine.trace?.addEventListener?.("event", (event) => {
     const detail = event.detail;
     if (!detail) return;
+    const fromPage = detail.origin === ownHost;
     if (detail.kind === "run" && detail.phase === "start") {
       beginRun();
-    } else if (detail.kind === "remote_call" && detail.phase === "start" && typeof detail.peerOrigin === "string") {
-      called.add(detail.peerOrigin);
+    } else if ((detail.kind === "remote_call" || detail.kind === "remote_fetch") && typeof detail.peerOrigin === "string") {
+      if (detail.phase === "start") called.add(detail.peerOrigin);
+      if (detail.phase === "end" && detail.status === "error") failed.add(detail.peerOrigin);
+    } else if (detail.kind === "composition_limit" && fromPage) {
+      const host = hostOf(detail.target);
+      if (host) skipped.add(host);
+    } else if ((detail.kind === "composition_limit" || detail.kind === "composition_skip") && typeof detail.origin === "string") {
+      innerSkips.add(detail.origin);
+    } else if (detail.kind === "tool" && detail.phase === "end" && detail.status === "error" && fromPage) {
+      failedTools.add(String(detail.tool));
+    } else if (detail.kind === "consent" && detail.decision === "declined" && fromPage && typeof detail.peerOrigin === "string") {
+      declined.add(detail.peerOrigin);
+      allowed.delete(detail.peerOrigin);
     } else if (detail.kind === "agent_result" && typeof detail.origin === "string" && detail.origin !== ownHost) {
       const list = replies.get(detail.origin) ?? [];
       list.push(String(detail.text ?? ""));
@@ -89,6 +128,15 @@ export function installConsentGate(engine) {
     },
     replies(host) {
       return [...(replies.get(host) ?? [])];
+    },
+    // What the runtime refused or what failed in this message (see the top of the file).
+    runtimeEvents() {
+      return {
+        skipped: new Set(skipped),
+        innerSkips: new Set(innerSkips),
+        failed: new Set(failed),
+        failedTools: new Set(failedTools),
+      };
     },
   };
 }

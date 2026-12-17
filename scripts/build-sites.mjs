@@ -11,11 +11,20 @@
 //    (llm_router.byok_router, linking, agent_mcp, actions.bridge), when the site has a manifest.
 // 4. Runs build_network.mjs for each network in the manifest.
 // 5. Writes links.json (when src/ has none) and _headers.
+//
+// In the "test" environment, a site with "testShops": true in sites.config.json (the
+// comparison site) also gets the test shops of the top-level "testShops" list: a tool of
+// its front agent for each, their link labels, their origins in allowed_peers and their
+// entries in shops.js. build_network.mjs refuses a tool whose origin is not in
+// allowed_peers. So a shop with "allowedPeer": false is in allowed_peers for the build only,
+// and the script removes it from the manifest after the build. The runtime must then refuse
+// that tool. Other environments never get the test shops.
 
 import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SKILL_DIR } from "./runtime-pin.mjs";
+import { parseHocon } from "../vendor/agentic-web/skills/agentify-website/runtime/hocon.js";
 
 const TEXT_EXTENSIONS = new Set([".html", ".js", ".mjs", ".json", ".hocon", ".css", ".txt", ".md"]);
 const TOKEN = /\{\{origin:([a-z0-9_-]+)\}\}/g;
@@ -121,7 +130,52 @@ function headersFor(manifest) {
   return `${lines.join("\n")}\n`;
 }
 
-async function buildSite(name, site, origins) {
+/**
+ * Add the test shops to the copied sources of the comparison site in dist/.
+ * The network file becomes JSON, which is also valid HOCON.
+ */
+async function addTestShops(distDir, testShops) {
+  const manifestFile = path.join(distDir, "agent-manifest.json");
+  const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+  const network = manifest.networks[0];
+  manifest.allowed_peers = [...(manifest.allowed_peers ?? []), ...testShops.map((shop) => shop.origin)];
+  await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const hoconFile = path.join(distDir, `${network.name}.hocon`);
+  const config = parseHocon(await readFile(hoconFile, "utf8"));
+  const front = config.tools.find((agent) => agent.name === network.front_man);
+  if (!front) throw new Error(`${hoconFile}: no agent named ${network.front_man}.`);
+  const refs = testShops.map((shop) => `${shop.origin}/${shop.network}`);
+  const firstOwnTool = front.tools.findIndex((tool) => !/^https?:/.test(tool));
+  front.tools.splice(firstOwnTool < 0 ? front.tools.length : firstOwnTool, 0, ...refs);
+  config.link_labels = { ...(config.link_labels ?? {}) };
+  for (const shop of testShops) config.link_labels[`${shop.origin}/${shop.network}`] = shop.name;
+  const line = /The shop tools are: ([^.]*)\./;
+  if (!line.test(front.instructions)) throw new Error(`${hoconFile}: the instructions have no "The shop tools are:" line.`);
+  front.instructions = front.instructions.replace(line, (_, names) => `The shop tools are: ${[names, ...testShops.map((shop) => shop.network)].join(", ")}.`);
+  await writeFile(hoconFile, `${JSON.stringify(config, null, 2)}\n`);
+
+  const shopsFile = path.join(distDir, "shops.js");
+  const entries = testShops.map(({ id, name, origin, network: shopNetwork }) => ({ id, name, origin, network: shopNetwork }));
+  await writeFile(
+    shopsFile,
+    `${await readFile(shopsFile, "utf8")}\n// Test shops of the "test" environment (scripts/build-sites.mjs).\nSHOPS.push(...${JSON.stringify(entries, null, 2)});\n`,
+  );
+}
+
+/**
+ * After build_network.mjs: remove the test shops with "allowedPeer": false from
+ * allowed_peers of the built manifest.
+ */
+async function removeOutsiders(distDir, testShops) {
+  const manifestFile = path.join(distDir, "agent-manifest.json");
+  const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+  const outsiders = new Set(testShops.filter((shop) => shop.allowedPeer !== true).map((shop) => shop.origin));
+  manifest.allowed_peers = manifest.allowed_peers.filter((origin) => !outsiders.has(origin));
+  await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+async function buildSite(name, site, origins, testShops = []) {
   const siteDir = site.dir;
   const srcDir = path.join(siteDir, "src");
   const distDir = path.join(siteDir, "dist");
@@ -131,6 +185,9 @@ async function buildSite(name, site, origins) {
   const hasSource = await exists(srcDir);
   if (hasSource) {
     await copySource(srcDir, distDir, origins);
+  }
+  if (site.testShops === true && testShops.length > 0) {
+    await addTestShops(distDir, testShops);
   }
   await cp(path.join(SKILL_DIR, "runtime"), path.join(distDir, "runtime"), { recursive: true });
   if (site.shared === true) {
@@ -165,6 +222,10 @@ async function buildSite(name, site, origins) {
     );
   }
 
+  if (site.testShops === true && testShops.length > 0) {
+    await removeOutsiders(distDir, testShops);
+  }
+
   const linksFile = path.join(distDir, "links.json");
   if (!(await exists(linksFile))) {
     const networks = Object.fromEntries((manifest?.networks ?? []).map((network) => [network.name, {}]));
@@ -184,8 +245,9 @@ async function main() {
   if (!origins) {
     throw new Error(`Unknown environment "${options.env}". Use one of: ${Object.keys(config.environments).join(", ")}.`);
   }
+  const testShops = options.env === "test" ? (config.testShops ?? []) : [];
   for (const [name, site] of Object.entries(config.sites)) {
-    await buildSite(name, site, origins);
+    await buildSite(name, site, origins, testShops);
   }
 }
 

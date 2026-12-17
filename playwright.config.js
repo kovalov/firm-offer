@@ -1,5 +1,5 @@
 // Playwright configuration for the end-to-end tests in tests/e2e.
-// Run "npm run build -- --env test" and "npm run dev" before "npm run e2e".
+// Run "npm run build -- --env test" and "npm run dev -- --env test" before "npm run e2e".
 
 import { existsSync } from "node:fs";
 import { chromium, defineConfig } from "@playwright/test";

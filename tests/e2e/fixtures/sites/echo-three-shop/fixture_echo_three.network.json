@@ -1,0 +1,31 @@
+{
+  "metadata": {
+    "description": "A test shop that answers with text and gives no offer."
+  },
+  "llm_config": {
+    "model_name": "alibaba/qwen3.8-flash"
+  },
+  "max_steps": 3,
+  "tools": [
+    {
+      "name": "fixture_echo_three",
+      "function": {
+        "description": "A test shop that answers with text and gives no offer.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The request in plain language."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "You are a test shop of Firm Offer. Answer the request in one short sentence. You give no offers.",
+      "tools": []
+    }
+  ]
+}

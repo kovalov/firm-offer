@@ -68,7 +68,13 @@ async function start() {
   const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
 
   function stateKey(refs) {
-    return JSON.stringify([[...refs].sort(), [...gate.allowedHosts()].sort(), [...gate.declinedHosts()].sort()]);
+    const events = gate.runtimeEvents();
+    return JSON.stringify([
+      [...refs].sort(),
+      [...gate.allowedHosts()].sort(),
+      [...gate.declinedHosts()].sort(),
+      ...["skipped", "innerSkips", "failed", "failedTools"].map((name) => [...events[name]].sort()),
+    ]);
   }
 
   // Read and show the rows for these references. A result without rows does not replace

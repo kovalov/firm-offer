@@ -1,6 +1,9 @@
 // Start every built site and the API Worker on the local origins of sites.config.json.
 //
-// Usage: node scripts/dev.mjs   (run "npm run build -- --env local" first)
+// Usage: node scripts/dev.mjs [--env local|test]
+//   Run "npm run build -- --env <same environment>" first. The default is local.
+//   With --env test the script also serves the test shops of "testShops" in
+//   sites.config.json with the runtime's serve_site.mjs (static files, no build).
 //
 // Each site runs with "wrangler pages dev" from its own folder, so Pages Functions in
 // sites/<site>/functions/ and the bindings in sites/<site>/wrangler.toml apply.
@@ -16,6 +19,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { d1Args } from "./pages-site.mjs";
+import { SKILL_DIR } from "./runtime-pin.mjs";
 import { seedShop } from "./shop-db.mjs";
 
 const WRANGLER = path.resolve("node_modules/.bin/wrangler");
@@ -33,8 +37,17 @@ async function exists(file) {
   }
 }
 
-function start(label, cwd, args) {
-  const child = spawn(WRANGLER, args, {
+function parseEnv(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--env") return argv[i + 1];
+    if (argv[i].startsWith("--env=")) return argv[i].slice("--env=".length);
+    throw new Error(`Unknown argument: ${argv[i]}`);
+  }
+  return "local";
+}
+
+function start(label, cwd, args, command = WRANGLER) {
+  const child = spawn(command, args, {
     cwd,
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -74,7 +87,9 @@ function stopAll() {
 
 async function main() {
   const config = JSON.parse(await readFile("sites.config.json", "utf8"));
-  const origins = config.environments.local;
+  const env = parseEnv(process.argv.slice(2));
+  if (env !== "local" && env !== "test") throw new Error(`dev runs only the local or test environment, not "${env}".`);
+  const origins = config.environments[env];
   const waits = [];
   let inspectorPort = FIRST_INSPECTOR_PORT;
 
@@ -113,6 +128,15 @@ async function main() {
       "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
     ]);
     waits.push(waitFor("api", origins.api, child));
+  }
+
+  if (env === "test") {
+    const serveSite = path.resolve(SKILL_DIR, "scripts/serve_site.mjs");
+    for (const shop of config.testShops ?? []) {
+      const url = new URL(shop.origin);
+      const child = start(shop.id, ".", [serveSite, shop.dir, "--host", url.hostname, "--port", url.port], process.execPath);
+      waits.push(waitFor(shop.id, shop.origin, child));
+    }
   }
 
   await Promise.all(waits);

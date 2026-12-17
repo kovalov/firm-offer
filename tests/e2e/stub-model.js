@@ -23,6 +23,11 @@
 // - carryRefs(refs): change the list that the main agent gives to website_check_offers.
 // - checkWithShops: the main agent also calls website_check_offers (with no refs) first, in the
 //   step that calls the shops, and does not call it again.
+// - shops: the shop tools that the main agent calls, in this order, such as
+//   ["volta_audio", "fixture_loop"]. Default: every shop tool except the test shops of the
+//   "test" environment (names that start with "fixture_").
+// Any other agent, such as a test shop, answers that it made a firm offer. The text is
+// false on purpose: the page must not take a row state from a model's text.
 //
 // The main agent calls the shops only when the last user message asks for a firm offer.
 // For "check the offers again" it calls only website_check_offers, with no refs. For any
@@ -89,7 +94,10 @@ function shopAgent(messages, script) {
 }
 
 function mainAgent(messages, tools, script) {
-  const shopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
+  const allShopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
+  const shopTools = script.shops
+    ? script.shops.filter((name) => allShopTools.includes(name))
+    : allShopTools.filter((name) => !name.startsWith("fixture_"));
   const shopReplies = messages.filter((message) => message.role === "tool" && shopTools.includes(message.name));
   if (!shopReplies.length) {
     const lastUser = [...messages].reverse().find((message) => message.role === "user");
@@ -110,7 +118,7 @@ function mainAgent(messages, tools, script) {
     const refs = [];
     for (const reply of shopReplies) {
       const lines = resultText(reply).split(/\r?\n/);
-      const line = lines.find((text) => /offer/i.test(text) && text.includes(":"));
+      const line = lines.find((text) => /^\W*offer\b/i.test(text) && text.includes(":"));
       if (line) refs.push(line.trim());
     }
     return { tool_calls: [call("website_check_offers", { refs: script.carryRefs ? script.carryRefs(refs) : refs })] };

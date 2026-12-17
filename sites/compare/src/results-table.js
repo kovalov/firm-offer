@@ -11,7 +11,7 @@ const REASONS = {
   key_unavailable: "The public key of the shop is not available.",
   shop_unreachable: "The shop did not answer.",
   consent_declined: "You declined to contact this shop.",
-  skipped_by_runtime: "The assistant skipped this shop: the limit for one request was reached.",
+  skipped_by_runtime: "The assistant runtime stopped the call to this shop: a limit for one request, or a call that loops back.",
 };
 
 // What the reserve cell says after the buyer used the Reserve button.

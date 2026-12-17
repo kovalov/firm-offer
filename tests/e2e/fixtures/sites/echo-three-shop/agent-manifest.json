@@ -1,0 +1,59 @@
+{
+  "brand": "Echo Three Shop",
+  "networks": [
+    {
+      "name": "fixture_echo_three",
+      "front_man": "fixture_echo_three",
+      "hocon": "./fixture_echo_three.network.json",
+      "description": "A test shop that answers with text and gives no offer.",
+      "tags": [
+        "agentified-website",
+        "test-fixture"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8787/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "A test fixture of Firm Offer."
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "linking": {
+    "protocol": "echo-three-shop-link/v1",
+    "exports": [
+      {
+        "network": "fixture_echo_three",
+        "front_man": "fixture_echo_three",
+        "aliases": [
+          "fixture_echo_three"
+        ],
+        "url": "fixture_echo_three"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "agent_mcp": {
+    "protocol": "echo-three-shop-agent-mcp/v1",
+    "network": "fixture_echo_three",
+    "front_man": "fixture_echo_three",
+    "available": false,
+    "reason": "A static test fixture."
+  }
+}

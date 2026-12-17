@@ -1,0 +1,10 @@
+{
+  "metadata": {
+    "description": "A test shop whose network has no agents, so it has no front agent."
+  },
+  "llm_config": {
+    "model_name": "alibaba/qwen3.8-flash"
+  },
+  "max_steps": 3,
+  "tools": []
+}

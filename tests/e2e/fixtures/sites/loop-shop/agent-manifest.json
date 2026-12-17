@@ -1,0 +1,61 @@
+{
+  "brand": "Loop Shop",
+  "networks": [
+    {
+      "name": "fixture_loop",
+      "front_man": "fixture_loop",
+      "hocon": "./fixture_loop.network.json",
+      "description": "A test shop whose agent calls its own network.",
+      "tags": [
+        "agentified-website",
+        "test-fixture"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8787/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://127.0.0.1:8795"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "A test fixture of Firm Offer."
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "linking": {
+    "protocol": "loop-shop-link/v1",
+    "exports": [
+      {
+        "network": "fixture_loop",
+        "front_man": "fixture_loop",
+        "aliases": [
+          "fixture_loop"
+        ],
+        "url": "fixture_loop"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "agent_mcp": {
+    "protocol": "loop-shop-agent-mcp/v1",
+    "network": "fixture_loop",
+    "front_man": "fixture_loop",
+    "available": false,
+    "reason": "A static test fixture."
+  }
+}
