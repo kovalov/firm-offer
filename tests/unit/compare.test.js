@@ -1,0 +1,401 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as fc from "fast-check";
+import { rankRows } from "../../shared/compare.js";
+
+// Set FC_NUM_RUNS to run the properties more times, for example FC_NUM_RUNS=20000.
+const NUM_RUNS = Number(process.env.FC_NUM_RUNS ?? 300);
+
+const SHOP_A = "https://a-shop.pages.dev";
+const SHOP_B = "https://b-shop.pages.dev";
+const SHOP_C = "https://c-shop.pages.dev";
+
+const NO_LIMITS = { deadline: null, maxPriceMinor: null };
+
+function statement(shop, changes = {}) {
+  return {
+    v: 1,
+    kind: "offer",
+    ref: "7KQ2MXRA",
+    shop,
+    item: { id: "sx-200", title: "Sonar SX-200" },
+    price: { amount_minor: 18900, currency: "EUR" },
+    city: "Kyiv",
+    delivery_date: "2026-12-04",
+    issued_at: "2026-12-01T10:00:00.000Z",
+    expires_at: "2026-12-01T10:30:00.000Z",
+    alternative: null,
+    ...changes,
+  };
+}
+
+function confirmed(shop, amountMinor, deliveryDate) {
+  return {
+    shop,
+    state: "confirmed",
+    statement: statement(shop, { price: { amount_minor: amountMinor, currency: "EUR" }, delivery_date: deliveryDate }),
+  };
+}
+
+function unconfirmed(shop, reason = "no_offer_ref") {
+  return { shop, state: "unconfirmed", reason };
+}
+
+function outOfStock(shop) {
+  return {
+    shop,
+    state: "out_of_stock",
+    statement: statement(shop, { kind: "out_of_stock", price: null, delivery_date: null }),
+  };
+}
+
+// A short form of the result: [shop, group, filterReason].
+function summary(ranked) {
+  return ranked.map((row) => [row.shop, row.group, row.filterReason ?? null]);
+}
+
+// Examples
+
+test("design example: A confirmed in limits, C confirmed after the deadline, B unconfirmed", () => {
+  const rows = [
+    confirmed(SHOP_A, 420000, "2026-12-02"),
+    unconfirmed(SHOP_B),
+    confirmed(SHOP_C, 410000, "2026-12-05"),
+  ];
+  const ranked = rankRows(rows, { deadline: "2026-12-04", maxPriceMinor: null });
+  assert.deepEqual(summary(ranked), [
+    [SHOP_A, 1, null],
+    [SHOP_C, 2, "after_deadline"],
+    [SHOP_B, 3, null],
+  ]);
+});
+
+test("equal price: earlier delivery first", () => {
+  const rows = [confirmed(SHOP_A, 18900, "2026-12-05"), confirmed(SHOP_B, 18900, "2026-12-03")];
+  assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
+    [SHOP_B, 1, null],
+    [SHOP_A, 1, null],
+  ]);
+});
+
+test("equal price and date: shop origin alphabetical", () => {
+  const rows = [confirmed(SHOP_C, 18900, "2026-12-04"), confirmed(SHOP_A, 18900, "2026-12-04")];
+  assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
+    [SHOP_A, 1, null],
+    [SHOP_C, 1, null],
+  ]);
+});
+
+test("lower price comes first even with a later delivery date", () => {
+  const rows = [confirmed(SHOP_A, 19900, "2026-12-02"), confirmed(SHOP_B, 18900, "2026-12-04")];
+  assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
+    [SHOP_B, 1, null],
+    [SHOP_A, 1, null],
+  ]);
+});
+
+test("shop origins compare by code unit, not by locale", () => {
+  // Locale order puts "b" before "Z". Code unit order puts "Z" (0x5A) before "b" (0x62).
+  const upper = "https://Z-shop.example";
+  const lower = "https://b-shop.example";
+  const rows = [confirmed(lower, 18900, "2026-12-04"), confirmed(upper, 18900, "2026-12-04")];
+  assert.deepEqual(
+    rankRows(rows, NO_LIMITS).map((row) => row.shop),
+    [upper, lower],
+  );
+});
+
+test("over max price goes to group 2 with over_max_price", () => {
+  const rows = [confirmed(SHOP_A, 20000, "2026-12-02"), confirmed(SHOP_B, 19000, "2026-12-02")];
+  assert.deepEqual(summary(rankRows(rows, { deadline: null, maxPriceMinor: 19500 })), [
+    [SHOP_B, 1, null],
+    [SHOP_A, 2, "over_max_price"],
+  ]);
+});
+
+test("null constraints filter nothing", () => {
+  const rows = [confirmed(SHOP_A, 99999999, "2099-12-31"), confirmed(SHOP_B, 1, "2000-01-01")];
+  const ranked = rankRows(rows, NO_LIMITS);
+  assert.deepEqual(
+    ranked.map((row) => row.group),
+    [1, 1],
+  );
+  assert.ok(ranked.every((row) => !("filterReason" in row)));
+});
+
+test("missing options filter nothing", () => {
+  const ranked = rankRows([confirmed(SHOP_A, 99999999, "2099-12-31")]);
+  assert.deepEqual(summary(ranked), [[SHOP_A, 1, null]]);
+});
+
+test("delivery on the deadline day stays in group 1", () => {
+  const ranked = rankRows([confirmed(SHOP_A, 18900, "2026-12-04")], { deadline: "2026-12-04", maxPriceMinor: null });
+  assert.deepEqual(summary(ranked), [[SHOP_A, 1, null]]);
+});
+
+test("price equal to the max price stays in group 1", () => {
+  const ranked = rankRows([confirmed(SHOP_A, 18900, "2026-12-04")], { deadline: null, maxPriceMinor: 18900 });
+  assert.deepEqual(summary(ranked), [[SHOP_A, 1, null]]);
+});
+
+test("a row after the deadline and over the max price gets after_deadline", () => {
+  const ranked = rankRows([confirmed(SHOP_A, 20000, "2026-12-05")], { deadline: "2026-12-04", maxPriceMinor: 19000 });
+  assert.deepEqual(summary(ranked), [[SHOP_A, 2, "after_deadline"]]);
+});
+
+test("group 2 is ordered by price, then date, then shop", () => {
+  const rows = [
+    confirmed(SHOP_C, 30000, "2026-12-06"),
+    confirmed(SHOP_B, 30000, "2026-12-05"),
+    confirmed(SHOP_A, 31000, "2026-12-05"),
+  ];
+  assert.deepEqual(summary(rankRows(rows, { deadline: "2026-12-04", maxPriceMinor: null })), [
+    [SHOP_B, 2, "after_deadline"],
+    [SHOP_C, 2, "after_deadline"],
+    [SHOP_A, 2, "after_deadline"],
+  ]);
+});
+
+test("unconfirmed rows come before out_of_stock rows, each group by shop", () => {
+  const rows = [outOfStock(SHOP_A), unconfirmed(SHOP_C, "expired"), outOfStock(SHOP_B), unconfirmed(SHOP_B, "bad_signature")];
+  // SHOP_B has two rows here only to check the order of the groups.
+  assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
+    [SHOP_B, 3, null],
+    [SHOP_C, 3, null],
+    [SHOP_A, 4, null],
+    [SHOP_B, 4, null],
+  ]);
+});
+
+test("an unconfirmed row is never sorted by a price it carries", () => {
+  const rows = [
+    { ...unconfirmed(SHOP_B, "expired"), statement: statement(SHOP_B, { price: { amount_minor: 1, currency: "EUR" } }) },
+    unconfirmed(SHOP_A, "expired"),
+  ];
+  assert.deepEqual(summary(rankRows(rows, NO_LIMITS)), [
+    [SHOP_A, 3, null],
+    [SHOP_B, 3, null],
+  ]);
+});
+
+test("unconfirmed and out_of_stock rows are not filtered", () => {
+  const ranked = rankRows([unconfirmed(SHOP_A), outOfStock(SHOP_B)], { deadline: "2026-12-01", maxPriceMinor: 1 });
+  assert.ok(ranked.every((row) => !("filterReason" in row)));
+});
+
+test("rows keep their reason and other fields", () => {
+  const row = { ...unconfirmed(SHOP_A, "consent_declined"), shopName: "A Shop" };
+  const [ranked] = rankRows([row], NO_LIMITS);
+  assert.equal(ranked.reason, "consent_declined");
+  assert.equal(ranked.shopName, "A Shop");
+  assert.equal(ranked.state, "unconfirmed");
+});
+
+// Fail closed: a row that is not a usable confirmed offer never reaches group 1 or 2.
+
+test("a confirmed row without a statement becomes unconfirmed with bad_signature", () => {
+  const ranked = rankRows([{ shop: SHOP_A, state: "confirmed" }], NO_LIMITS);
+  assert.deepEqual(summary(ranked), [[SHOP_A, 3, null]]);
+  assert.equal(ranked[0].state, "unconfirmed");
+  assert.equal(ranked[0].reason, "bad_signature");
+  assert.ok(!("statement" in ranked[0]));
+});
+
+for (const [name, changes] of [
+  ["a price of null", { price: null }],
+  ["a fractional price", { price: { amount_minor: 189.5, currency: "EUR" } }],
+  ["a price of zero", { price: { amount_minor: 0, currency: "EUR" } }],
+  ["a price as text", { price: { amount_minor: "18900", currency: "EUR" } }],
+  ["a delivery date of null", { delivery_date: null }],
+  ["a delivery date in another format", { delivery_date: "04.12.2026" }],
+  ["a delivery date that does not exist", { delivery_date: "2026-02-30" }],
+]) {
+  test(`a confirmed row with ${name} becomes unconfirmed with bad_signature`, () => {
+    const row = { shop: SHOP_A, state: "confirmed", statement: statement(SHOP_A, changes) };
+    const [ranked] = rankRows([row], NO_LIMITS);
+    assert.equal(ranked.group, 3);
+    assert.equal(ranked.state, "unconfirmed");
+    assert.equal(ranked.reason, "bad_signature");
+  });
+}
+
+test("a row with an unknown state becomes unconfirmed with bad_signature", () => {
+  const [ranked] = rankRows([{ shop: SHOP_A, state: "CONFIRMED", statement: statement(SHOP_A) }], NO_LIMITS);
+  assert.equal(ranked.group, 3);
+  assert.equal(ranked.state, "unconfirmed");
+  assert.equal(ranked.reason, "bad_signature");
+});
+
+test("an unconfirmed row without a reason gets the reason bad_signature", () => {
+  const [ranked] = rankRows([{ shop: SHOP_A, state: "unconfirmed" }], NO_LIMITS);
+  assert.equal(ranked.group, 3);
+  assert.equal(ranked.reason, "bad_signature");
+});
+
+test("rankRows does not change its input", () => {
+  const rows = [confirmed(SHOP_B, 20000, "2026-12-05"), unconfirmed(SHOP_A), { shop: SHOP_C, state: "confirmed" }];
+  const copy = structuredClone(rows);
+  rankRows(rows, { deadline: "2026-12-04", maxPriceMinor: 19000 });
+  assert.deepEqual(rows, copy);
+});
+
+// Wrong arguments are a fault of the calling code.
+
+for (const [name, options] of [
+  ["a deadline in another format", { deadline: "04.12.2026", maxPriceMinor: null }],
+  ["a deadline that does not exist", { deadline: "2026-02-30", maxPriceMinor: null }],
+  ["a deadline as a Date", { deadline: new Date("2026-12-04"), maxPriceMinor: null }],
+  ["a negative max price", { deadline: null, maxPriceMinor: -1 }],
+  ["a fractional max price", { deadline: null, maxPriceMinor: 1.5 }],
+  ["a max price as text", { deadline: null, maxPriceMinor: "18900" }],
+  ["a max price that is not a number", { deadline: null, maxPriceMinor: Number.NaN }],
+]) {
+  test(`rankRows throws TypeError for ${name}`, () => {
+    assert.throws(() => rankRows([], options), TypeError);
+  });
+}
+
+test("rankRows throws TypeError when rows is not an array", () => {
+  assert.throws(() => rankRows(null, NO_LIMITS), TypeError);
+});
+
+for (const [name, row] of [
+  ["a row that is null", null],
+  ["a row without a shop origin", { state: "unconfirmed", reason: "no_offer_ref" }],
+  ["a row with a shop origin that is not text", { shop: 1, state: "unconfirmed", reason: "no_offer_ref" }],
+]) {
+  test(`rankRows throws TypeError for ${name}`, () => {
+    assert.throws(() => rankRows([row], NO_LIMITS), TypeError);
+  });
+}
+
+// Properties
+
+const SHOPS = ["https://a.example", "https://b.example", "https://c.example", "https://d.example", "https://e.example", "https://Z.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792"];
+const REASONS = ["no_offer_ref", "offer_not_found", "bad_signature", "expired", "wrong_shop", "key_unavailable", "shop_unreachable", "consent_declined", "skipped_by_runtime"];
+
+// Dates from a short range, so equal dates and dates near the deadline are frequent.
+const dateArb = fc.integer({ min: 1, max: 9 }).map((day) => `2026-12-0${day}`);
+// Prices from a short range, so equal prices and prices near the max are frequent.
+const priceArb = fc.integer({ min: 1, max: 6 }).map((n) => n * 5000);
+
+const rowFor = (shop) =>
+  fc.oneof(
+    fc.tuple(priceArb, dateArb).map(([price, date]) => confirmed(shop, price, date)),
+    fc.constantFrom(...REASONS).map((reason) => unconfirmed(shop, reason)),
+    fc.constant(outOfStock(shop)),
+  );
+
+const rowsArb = fc
+  .uniqueArray(fc.constantFrom(...SHOPS), { maxLength: SHOPS.length })
+  .chain((shops) => fc.tuple(...shops.map(rowFor)))
+  .map((rows) => [...rows]);
+
+const optionsArb = fc.record({
+  deadline: fc.option(dateArb, { nil: null }),
+  maxPriceMinor: fc.option(priceArb, { nil: null }),
+});
+
+const inLimits = (row, { deadline, maxPriceMinor }) =>
+  (deadline === null || row.statement.delivery_date <= deadline) &&
+  (maxPriceMinor === null || row.statement.price.amount_minor <= maxPriceMinor);
+
+test("property: the result does not depend on the order of the input", async () => {
+  await fc.assert(
+    fc.property(
+      rowsArb.chain((rows) => fc.tuple(fc.constant(rows), fc.shuffledSubarray(rows, { minLength: rows.length, maxLength: rows.length }))),
+      optionsArb,
+      ([rows, shuffled], options) => {
+        assert.deepEqual(rankRows(shuffled, options), rankRows(rows, options));
+      },
+    ),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: the output has the same rows as the input", async () => {
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      const ranked = rankRows(rows, options);
+      assert.equal(ranked.length, rows.length);
+      assert.deepEqual(ranked.map((row) => row.shop).sort(), rows.map((row) => row.shop).sort());
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: a row after the deadline or over the max price is never in group 1", async () => {
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      for (const row of rankRows(rows, options).filter((r) => r.group === 1)) {
+        assert.equal(row.state, "confirmed");
+        assert.ok(inLimits(row, options));
+      }
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: a confirmed row is in group 1 when in limits, else in group 2 with the right reason", async () => {
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      for (const row of rankRows(rows, options).filter((r) => r.state === "confirmed")) {
+        if (inLimits(row, options)) {
+          assert.equal(row.group, 1);
+          assert.ok(!("filterReason" in row));
+        } else {
+          assert.equal(row.group, 2);
+          const late = options.deadline !== null && row.statement.delivery_date > options.deadline;
+          assert.equal(row.filterReason, late ? "after_deadline" : "over_max_price");
+        }
+      }
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: groups follow the state, and an unconfirmed row is never above a confirmed row", async () => {
+  const groupOf = { unconfirmed: 3, out_of_stock: 4 };
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      const ranked = rankRows(rows, options);
+      for (const row of ranked) {
+        if (row.state !== "confirmed") assert.equal(row.group, groupOf[row.state]);
+      }
+      for (let i = 1; i < ranked.length; i += 1) assert.ok(ranked[i - 1].group <= ranked[i].group);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: rows in one group are ordered by price, date and shop", async () => {
+  const key = (row) =>
+    row.group <= 2 ? [row.statement.price.amount_minor, row.statement.delivery_date, row.shop] : [0, "", row.shop];
+  const before = (a, b) => {
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] < b[i]) return true;
+      if (a[i] > b[i]) return false;
+    }
+    return true;
+  };
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      const ranked = rankRows(rows, options);
+      for (let i = 1; i < ranked.length; i += 1) {
+        if (ranked[i - 1].group === ranked[i].group) assert.ok(before(key(ranked[i - 1]), key(ranked[i])));
+      }
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: rankRows does not change its input", async () => {
+  await fc.assert(
+    fc.property(rowsArb, optionsArb, (rows, options) => {
+      const copy = structuredClone(rows);
+      rankRows(rows, options);
+      assert.deepEqual(rows, copy);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
