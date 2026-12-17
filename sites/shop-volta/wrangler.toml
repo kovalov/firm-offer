@@ -8,6 +8,7 @@ compatibility_date = "2026-12-01"
 [vars]
 SHOP_ORIGIN = "https://voltaudio-shop.pages.dev"
 OFFER_TTL_MINUTES = "30"
+RESERVATION_HOLD_MINUTES = "15"
 
 # Task 9 replaces database_id with the id of the production database.
 [[d1_databases]]

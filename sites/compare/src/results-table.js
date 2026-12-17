@@ -14,6 +14,20 @@ const REASONS = {
   skipped_by_runtime: "The assistant skipped this shop: the limit for one request was reached.",
 };
 
+// What the reserve cell says after the buyer used the Reserve button.
+const RESERVE_NOTES = {
+  pending: "Confirm or cancel in the shop's window.",
+  cancelled: "You cancelled. Nothing was reserved.",
+  not_found: "The shop has no offer with this code.",
+  expired: "The offer expired. Ask for new offers.",
+  out_of_stock: "The item is out of stock now. Nothing was reserved.",
+  duplicate: "This offer is already reserved.",
+  unavailable: "The shop could not make the reservation. Nothing was reserved.",
+  popup_blocked: "Your browser blocked the shop's window. Allow pop-ups for this page, then try again.",
+  window_closed: "The shop's window closed before it answered. Check with the shop before you try again.",
+  failed: "The reservation did not work. Check with the shop before you try again.",
+};
+
 const STATES = {
   confirmed: "Confirmed",
   unconfirmed: "Not confirmed",
@@ -74,7 +88,49 @@ function rowElement(row) {
     tr.dataset.reason = row.reason;
     tr.append(cell("—", { "data-cell": "price" }), cell("—", { "data-cell": "delivery" }), cell(reasonText(row.reason), { "data-cell": "note" }));
   }
+  tr.append(cell("", { "data-cell": "reserve" }));
   return tr;
+}
+
+/**
+ * Fill the reserve cell of each confirmed row.
+ *
+ * body: the tbody of the result table.
+ * reservations: Map ref -> { status, reservation_id? }. status is "pending", "reserved"
+ *   or a reason from RESERVE_NOTES.
+ * busy: true while one reservation is open. Then every Reserve button is disabled, so
+ *   one click opens one shop window at most.
+ */
+export function updateReserveCells(body, reservations, busy) {
+  for (const tr of body.querySelectorAll("tr[data-state]")) {
+    const target = tr.querySelector('[data-cell="reserve"]');
+    if (!target) continue;
+    delete tr.dataset.reserved;
+    if (tr.dataset.state !== "confirmed") {
+      target.replaceChildren();
+      continue;
+    }
+    const reservation = reservations.get(tr.dataset.ref);
+    if (reservation?.status === "reserved") {
+      tr.dataset.reserved = reservation.reservation_id;
+      target.replaceChildren(document.createTextNode(`Reserved: ${reservation.reservation_id}`));
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Reserve";
+    button.dataset.action = "reserve";
+    button.disabled = busy;
+    const parts = [button];
+    if (reservation) {
+      const note = document.createElement("span");
+      note.className = "reserve-note";
+      note.dataset.status = reservation.status;
+      note.textContent = RESERVE_NOTES[reservation.status] ?? RESERVE_NOTES.failed;
+      parts.push(note);
+    }
+    target.replaceChildren(...parts);
+  }
 }
 
 /**

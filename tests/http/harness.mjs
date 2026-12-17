@@ -44,8 +44,10 @@ async function answers(origin) {
  * :param inspectorPort: A free port for the wrangler inspector.
  * :param port: Optional. A port other than the port in sites.config.json. Use it when two
  *   test files start the same shop. SHOP_ORIGIN follows the port.
+ * :param testClock: Optional. When true, the server reads its time from the x-test-now
+ *   header (TEST_CLOCK=1). Only tests use it.
  */
-export async function startShop(site, { inspectorPort, port } = {}) {
+export async function startShop(site, { inspectorPort, port, testClock = false } = {}) {
   const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
   const configured = new URL(config.environments.local[site]);
   if (port !== undefined) configured.port = String(port);
@@ -75,6 +77,8 @@ export async function startShop(site, { inspectorPort, port } = {}) {
     "--binding", `OFFER_SIGNING_JWK=${JSON.stringify(jwk)}`,
     "--binding", `SHOP_ORIGIN=${origin}`,
     "--binding", "OFFER_TTL_MINUTES=30",
+    "--binding", "RESERVATION_HOLD_MINUTES=15",
+    ...(testClock ? ["--binding", "TEST_CLOCK=1"] : []),
     "--show-interactive-dev-session=false",
   ];
   let log = "";

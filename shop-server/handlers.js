@@ -5,6 +5,8 @@
 //   OFFER_SIGNING_JWK  the private Ed25519 key as JWK JSON (a secret)
 //   SHOP_ORIGIN        the shop's own origin, which goes into each signed statement
 //   OFFER_TTL_MINUTES  how long an offer stays valid (default 30)
+//   RESERVATION_HOLD_MINUTES  how long a reservation holds one unit (default 15)
+//   TEST_CLOCK         "1" only in tests: the x-test-now header then sets the time
 //
 // Business endpoints send no CORS headers: only the shop's own bridge, on the same
 // origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
@@ -15,6 +17,7 @@ import { newRef, REF_PATTERN } from "../shared/ref.js";
 export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
 export const KEY_ID = "k1";
 const DEFAULT_TTL_MINUTES = 30;
+const DEFAULT_HOLD_MINUTES = 15;
 const MAX_QUERY_LENGTH = 200;
 const MAX_BODY_BYTES = 4096;
 const REF_ATTEMPTS = 5;
@@ -50,9 +53,46 @@ function readPrivateJwk(env) {
   return jwk;
 }
 
+function positiveMinutes(value, fallback) {
+  const minutes = Number(value ?? fallback);
+  return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : fallback;
+}
+
 function ttlMinutes(env) {
-  const value = Number(env.OFFER_TTL_MINUTES ?? DEFAULT_TTL_MINUTES);
-  return Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_TTL_MINUTES;
+  return positiveMinutes(env.OFFER_TTL_MINUTES, DEFAULT_TTL_MINUTES);
+}
+
+function holdMinutes(env) {
+  return positiveMinutes(env.RESERVATION_HOLD_MINUTES, DEFAULT_HOLD_MINUTES);
+}
+
+/**
+ * Return the time of the request. Only when TEST_CLOCK is "1" does the x-test-now header
+ * set it, so tests do not wait. In production the header has no effect.
+ */
+export function requestTime(request, env) {
+  if (env.TEST_CLOCK === "1") {
+    const header = request.headers.get("x-test-now");
+    const time = header === null ? NaN : Date.parse(header);
+    if (Number.isFinite(time)) return new Date(time);
+  }
+  return new Date();
+}
+
+/**
+ * The SQL expression for the available stock of the item in the current row of "items":
+ * the stock minus the reservations that hold a unit now. A reservation holds a unit from
+ * its created_at until created_at plus the hold time. The two parameters are the start
+ * of the hold window (now minus the hold time) and now, as ISO times.
+ */
+const AVAILABLE_STOCK = `(items.stock - (
+  SELECT COUNT(*) FROM reservations
+  JOIN offers ON offers.ref = reservations.ref
+  WHERE json_extract(offers.envelope, '$.statement.item.id') = items.id
+    AND reservations.created_at > ?1 AND reservations.created_at <= ?2))`;
+
+function holdWindow(env, now) {
+  return [new Date(now.getTime() - holdMinutes(env) * 60_000).toISOString(), now.toISOString()];
 }
 
 /**
@@ -73,10 +113,12 @@ function rowToItem(row) {
  * catalog. With q, return the items whose title or id contains at least one word of q
  * (2 characters or more), the best match first.
  */
-export async function handleItems(request, env) {
+export async function handleItems(request, env, now = new Date()) {
   const q = new URL(request.url).searchParams.get("q") ?? "";
   if (q.length > MAX_QUERY_LENGTH) return error(400, "query_too_long");
-  const { results } = await env.DB.prepare("SELECT id, title, price_minor, stock FROM items ORDER BY title").all();
+  const { results } = await env.DB.prepare(`SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock FROM items ORDER BY title`)
+    .bind(...holdWindow(env, now))
+    .all();
   const items = results.map(rowToItem);
   const words = q.split(/\s+/).map(fold).filter((word) => word.length >= 2);
   if (words.length === 0) return json({ items: q.trim() === "" ? items : [] });
@@ -91,14 +133,15 @@ export async function handleItems(request, env) {
 }
 
 /**
- * Read and check the body of POST /api/offers.
- * Return { itemId, city }, or { refusal: Response } for a bad request.
+ * Read and check a JSON body that must have exactly these keys, each a string.
+ * Return the body, or { refusal: Response } for a bad request.
  *
  * The request must have the JSON content type. A browser then sends a CORS preflight
  * before a POST from another origin, and the preflight fails, because these endpoints
- * send no CORS headers. So another site's page cannot make offers through a visitor.
+ * send no CORS headers. So another site's page cannot make offers or reservations
+ * through a visitor.
  */
-async function readOfferRequest(request) {
+async function readJsonBody(request, keys) {
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") return { refusal: error(415, "json_required") };
   const length = Number(request.headers.get("content-length") ?? 0);
@@ -113,10 +156,11 @@ async function readOfferRequest(request) {
     return bad;
   }
   if (body === null || typeof body !== "object" || Array.isArray(body)) return bad;
-  const keys = Object.keys(body).sort();
-  if (keys.length !== 2 || keys[0] !== "city" || keys[1] !== "item_id") return bad;
-  if (typeof body.item_id !== "string" || typeof body.city !== "string") return bad;
-  return { itemId: body.item_id, city: body.city };
+  const found = Object.keys(body).sort();
+  const wanted = [...keys].sort();
+  if (found.length !== wanted.length || found.some((key, index) => key !== wanted[index])) return bad;
+  if (wanted.some((key) => typeof body[key] !== "string")) return bad;
+  return body;
 }
 
 /**
@@ -131,6 +175,7 @@ function deliveryDate(now, days) {
  * Build the statement for one item and city from the live stock. Read only.
  */
 async function buildStatement(env, row, city, ref, now) {
+  // row.stock is the available stock (AVAILABLE_STOCK).
   if (typeof env.SHOP_ORIGIN !== "string" || !/^https?:\/\/[^/]+$/.test(env.SHOP_ORIGIN)) {
     throw new SetupError("SHOP_ORIGIN is missing or is not an origin.");
   }
@@ -159,8 +204,8 @@ async function buildStatement(env, row, city, ref, now) {
   // An alternative is given only when it is in stock now.
   let alternative = null;
   if (row.alternative_id) {
-    const other = await env.DB.prepare("SELECT id, title FROM items WHERE id = ? AND stock > 0")
-      .bind(row.alternative_id)
+    const other = await env.DB.prepare(`SELECT id, title FROM items WHERE id = ?3 AND ${AVAILABLE_STOCK} > 0`)
+      .bind(...holdWindow(env, now), row.alternative_id)
       .first();
     if (other) alternative = { id: other.id, title: other.title };
   }
@@ -174,11 +219,14 @@ async function buildStatement(env, row, city, ref, now) {
  * The request changes no stock. A bad request returns 400 and stores nothing.
  */
 export async function handleCreateOffer(request, env, now = new Date()) {
-  const offerRequest = await readOfferRequest(request);
-  if (offerRequest.refusal) return offerRequest.refusal;
+  const body = await readJsonBody(request, ["item_id", "city"]);
+  if (body.refusal) return body.refusal;
+  const offerRequest = { itemId: body.item_id, city: body.city };
   if (!CITIES.includes(offerRequest.city)) return error(400, "unknown_city");
-  const row = await env.DB.prepare("SELECT id, title, price_minor, stock, delivery_days, alternative_id FROM items WHERE id = ?")
-    .bind(offerRequest.itemId)
+  const row = await env.DB.prepare(
+    `SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock, delivery_days, alternative_id FROM items WHERE id = ?3`,
+  )
+    .bind(...holdWindow(env, now), offerRequest.itemId)
     .first();
   if (!row) return error(400, "unknown_item");
 
@@ -206,6 +254,46 @@ export async function handleGetOffer(env, ref) {
   const row = await env.DB.prepare("SELECT envelope FROM offers WHERE ref = ?").bind(ref).first();
   if (!row) return json({ found: false }, 404);
   return json(JSON.parse(row.envelope));
+}
+
+/**
+ * POST /api/reservations { ref }
+ *
+ * Hold one unit of the offer's item for RESERVATION_HOLD_MINUTES. After that time the
+ * unit is available again. Return 201 { reservation_id }, or 409 { reason } with reason:
+ * - "not_found": no offer has this ref.
+ * - "out_of_stock": the offer is of kind out_of_stock, or no unit is available now.
+ * - "expired": the offer is no longer valid.
+ * - "duplicate": the offer has a reservation already. One offer gives one reservation.
+ * The request asks for no personal data. A bad request returns 400 and holds nothing.
+ */
+export async function handleReserve(request, env, now = new Date()) {
+  const body = await readJsonBody(request, ["ref"]);
+  if (body.refusal) return body.refusal;
+  if (!REF_PATTERN.test(body.ref)) return error(400, "bad_request");
+  const ref = body.ref;
+  const refusal = (reason) => json({ reason }, 409);
+
+  const offer = await env.DB.prepare("SELECT envelope FROM offers WHERE ref = ?").bind(ref).first();
+  if (!offer) return refusal("not_found");
+  const { statement } = JSON.parse(offer.envelope);
+  if (statement.kind !== "offer") return refusal("out_of_stock");
+  if (Date.parse(statement.expires_at) <= now.getTime()) return refusal("expired");
+  const reserved = () => env.DB.prepare("SELECT 1 FROM reservations WHERE ref = ?").bind(ref).first();
+  if (await reserved()) return refusal("duplicate");
+
+  // One statement checks the available stock and adds the reservation, so two requests
+  // at the same time cannot both take the last unit. The UNIQUE ref stops a second
+  // reservation for the same offer.
+  const reservationId = `RSV-${newRef()}`;
+  const result = await env.DB.prepare(
+    `INSERT OR IGNORE INTO reservations (id, ref, created_at)
+     SELECT ?3, ?4, ?2 WHERE (SELECT ${AVAILABLE_STOCK} FROM items WHERE id = ?5) > 0`,
+  )
+    .bind(...holdWindow(env, now), reservationId, ref, statement.item.id)
+    .run();
+  if (result.meta.changes === 1) return json({ reservation_id: reservationId }, 201);
+  return refusal((await reserved()) ? "duplicate" : "out_of_stock");
 }
 
 /**
@@ -250,11 +338,15 @@ export async function routeApi(request, env) {
 
 async function dispatchApi(request, env) {
   const { pathname } = new URL(request.url);
+  const now = requestTime(request, env);
   if (pathname === "/api/items") {
-    return request.method === "GET" ? handleItems(request, env) : error(405, "method_not_allowed");
+    return request.method === "GET" ? handleItems(request, env, now) : error(405, "method_not_allowed");
   }
   if (pathname === "/api/offers") {
-    return request.method === "POST" ? handleCreateOffer(request, env) : error(405, "method_not_allowed");
+    return request.method === "POST" ? handleCreateOffer(request, env, now) : error(405, "method_not_allowed");
+  }
+  if (pathname === "/api/reservations") {
+    return request.method === "POST" ? handleReserve(request, env, now) : error(405, "method_not_allowed");
   }
   const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
   if (match) {

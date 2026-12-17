@@ -13,7 +13,9 @@ const MINUTE_MS = 60_000;
 let shop;
 
 before(async () => {
-  shop = await startShop("volta", { inspectorPort: 9341 });
+  // With the test clock, a request with the x-test-now header runs at that time. Requests
+  // without the header run at the real time.
+  shop = await startShop("volta", { inspectorPort: 9341, testClock: true });
 });
 
 after(async () => {
@@ -57,6 +59,14 @@ async function stockOf(id) {
   const found = items.find((entry) => entry.id === id);
   assert.ok(found, `GET /api/items returns ${id}`);
   return found.stock;
+}
+
+async function postReservation(body, headers = {}) {
+  return fetch(`${shop.origin}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
 }
 
 function addDays(isoTime, days) {
@@ -220,6 +230,7 @@ test("business endpoints send no Access-Control-Allow-Origin header", async () =
     await fetch(`${shop.origin}/api/offers/${ref}`, { headers }),
     await fetch(`${shop.origin}/api/offers/${newRef()}`, { headers }),
     await postOffer("not json", headers),
+    await postReservation({ ref: newRef() }, headers),
     await fetch(`${shop.origin}/api/offers`, {
       method: "OPTIONS",
       headers: { ...headers, "access-control-request-method": "POST", "access-control-request-headers": "content-type" },
@@ -265,4 +276,192 @@ test("unknown methods and paths under /api return 405 or 404", async () => {
   assert.equal((await fetch(`${shop.origin}/api/offers`)).status, 405);
   assert.equal((await fetch(`${shop.origin}/api/items`, { method: "POST" })).status, 405);
   assert.equal((await fetch(`${shop.origin}/api/nothing`)).status, 404);
+});
+
+// Reservations (Task 7). Each test runs at its own time on the test clock, some days
+// after the real time. So the holds of one test do not change the stock of another test.
+
+let nextDay = 10;
+
+function clockAt(time) {
+  return { "x-test-now": new Date(time).toISOString() };
+}
+
+/**
+ * Return a time for one test: a new day, at least 10 days after the real time.
+ */
+function testDay() {
+  nextDay += 1;
+  return Date.now() + nextDay * 24 * 60 * MINUTE_MS;
+}
+
+async function offerAt(time, itemId, city = "Kyiv") {
+  const response = await postOffer({ item_id: itemId, city }, clockAt(time));
+  assert.equal(response.status, 201, await response.clone().text());
+  return response.json();
+}
+
+async function reserveAt(time, ref) {
+  return postReservation({ ref }, clockAt(time));
+}
+
+async function stockAt(time, id) {
+  const response = await fetch(`${shop.origin}/api/items`, { headers: clockAt(time) });
+  assert.equal(response.status, 200);
+  const { items } = await response.json();
+  const found = items.find((entry) => entry.id === id);
+  assert.ok(found, `GET /api/items returns ${id}`);
+  return found.stock;
+}
+
+async function expect409(response, reason) {
+  assert.equal(response.status, 409, await response.clone().text());
+  assert.deepEqual(await response.json(), { reason });
+}
+
+test("reservation decrements available stock by 1", async () => {
+  const now = testDay();
+  const before = await stockAt(now, "sx-200");
+  assert.equal(before, item("sx-200").stock);
+  const { ref } = await offerAt(now, "sx-200");
+  const response = await reserveAt(now, ref);
+  assert.equal(response.status, 201, await response.clone().text());
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body), ["reservation_id"]);
+  assert.match(body.reservation_id, /^[A-Z0-9-]{8,32}$/);
+  assert.equal(await stockAt(now, "sx-200"), before - 1);
+});
+
+test("after 15 minutes (x-test-now) the hold expires and available stock is restored", async () => {
+  const now = testDay();
+  const before = await stockAt(now, "sx-200");
+  const { ref } = await offerAt(now, "sx-200");
+  assert.equal((await reserveAt(now, ref)).status, 201);
+  assert.equal(await stockAt(now + 15 * MINUTE_MS - 1, "sx-200"), before - 1);
+  assert.equal(await stockAt(now + 15 * MINUTE_MS, "sx-200"), before);
+});
+
+test("second reservation for the same ref returns 409 duplicate and stock is unchanged", async () => {
+  const now = testDay();
+  const { ref } = await offerAt(now, "halo-h3");
+  assert.equal((await reserveAt(now, ref)).status, 201);
+  const after = await stockAt(now, "halo-h3");
+  await expect409(await reserveAt(now, ref), "duplicate");
+  // After the hold ends, the offer is still valid for 15 minutes, but one offer gives one
+  // reservation only.
+  await expect409(await reserveAt(now + 20 * MINUTE_MS, ref), "duplicate");
+  assert.equal(await stockAt(now, "halo-h3"), after);
+});
+
+test("reservation for an expired offer returns 409 expired", async () => {
+  const now = testDay();
+  const before = await stockAt(now, "halo-h3");
+  const { ref } = await offerAt(now, "halo-h3");
+  // The offer is valid for 30 minutes: it ends at exactly issued_at + 30 minutes.
+  await expect409(await reserveAt(now + 30 * MINUTE_MS, ref), "expired");
+  assert.equal(await stockAt(now, "halo-h3"), before);
+  assert.equal((await reserveAt(now + 30 * MINUTE_MS - 1, ref)).status, 201);
+});
+
+test("reservation when stock is 0 returns 409 out_of_stock and stock stays 0", async () => {
+  const now = testDay();
+  const stock = item("ember-anc-700").stock;
+  assert.equal(await stockAt(now, "ember-anc-700"), stock);
+  // All offers are made while the item is in stock.
+  const offers = [];
+  for (let i = 0; i <= stock; i += 1) offers.push(await offerAt(now, "ember-anc-700"));
+  for (const { kind } of offers) assert.equal(kind, "offer");
+  for (const { ref } of offers.slice(0, stock)) assert.equal((await reserveAt(now, ref)).status, 201);
+  assert.equal(await stockAt(now, "ember-anc-700"), 0);
+  await expect409(await reserveAt(now, offers[stock].ref), "out_of_stock");
+  assert.equal(await stockAt(now, "ember-anc-700"), 0);
+  // While the holds last, a new offer for the item is signed as out of stock.
+  const later = await offerAt(now, "ember-anc-700");
+  assert.equal(later.kind, "out_of_stock");
+});
+
+test("an offer of kind out_of_stock cannot be reserved: 409 out_of_stock", async () => {
+  const now = testDay();
+  const { ref, kind } = await offerAt(now, "drift-buds-2");
+  assert.equal(kind, "out_of_stock");
+  await expect409(await reserveAt(now, ref), "out_of_stock");
+});
+
+test("an alternative that holds use up is not offered", async () => {
+  const now = testDay();
+  const alternative = item("drift-buds-2").alternative_id;
+  const stock = item(alternative).stock;
+  for (let i = 0; i < stock; i += 1) {
+    const { ref } = await offerAt(now, alternative);
+    assert.equal((await reserveAt(now, ref)).status, 201);
+  }
+  const { ref } = await offerAt(now, "drift-buds-2");
+  const { statement } = await getEnvelope(ref);
+  assert.equal(statement.alternative, null);
+  // When the holds end, the alternative is offered again.
+  const { ref: laterRef } = await offerAt(now + 15 * MINUTE_MS, "drift-buds-2");
+  assert.deepEqual((await getEnvelope(laterRef)).statement.alternative, { id: alternative, title: item(alternative).title });
+});
+
+test("parallel reservations on distinct refs for an item with stock k give exactly k reservations", async () => {
+  const now = testDay();
+  const stock = item("halo-h3").stock;
+  const offers = [];
+  for (let i = 0; i < stock + 3; i += 1) offers.push(await offerAt(now, "halo-h3"));
+  const responses = await Promise.all(offers.map(({ ref }) => reserveAt(now, ref)));
+  const statuses = responses.map((response) => response.status);
+  assert.equal(statuses.filter((status) => status === 201).length, stock, statuses.join(","));
+  for (const response of responses.filter((entry) => entry.status !== 201)) await expect409(response, "out_of_stock");
+  assert.equal(await stockAt(now, "halo-h3"), 0);
+});
+
+test("POST /api/reservations for an unknown ref returns 409 not_found", async () => {
+  const now = testDay();
+  await expect409(await reserveAt(now, newRef()), "not_found");
+});
+
+test("POST /api/reservations refuses a bad request and creates no reservation", async () => {
+  const now = testDay();
+  const before = await stockAt(now, "kite-open-ear");
+  const { ref } = await offerAt(now, "kite-open-ear");
+  const bad = [{ ref: ref.toLowerCase() }, { ref: "Stage 1 check" }, { ref, extra: true }, {}, { ref: 5 }, [], "not json"];
+  for (const body of bad) {
+    const response = await postReservation(body, clockAt(now));
+    assert.equal(response.status, 400, JSON.stringify(body));
+    assert.equal(typeof (await response.json()).error, "string");
+  }
+  const plain = await fetch(`${shop.origin}/api/reservations`, {
+    method: "POST",
+    headers: { "content-type": "text/plain", ...clockAt(now) },
+    body: JSON.stringify({ ref }),
+  });
+  assert.equal(plain.status, 415);
+  assert.equal((await postReservation({ ref, pad: "x".repeat(5000) }, clockAt(now))).status, 413);
+  assert.equal((await fetch(`${shop.origin}/api/reservations`)).status, 405);
+  assert.equal(await stockAt(now, "kite-open-ear"), before);
+  // The offer is still free to reserve.
+  assert.equal((await reserveAt(now, ref)).status, 201);
+});
+
+test("x-test-now is ignored when TEST_CLOCK is not set", async () => {
+  const plain = await startShop("volta", { inspectorPort: 9342, port: 8790 });
+  try {
+    const response = await fetch(`${plain.origin}/api/offers`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-now": "2001-01-01T00:00:00.000Z" },
+      body: JSON.stringify({ item_id: "sx-200", city: "Kyiv" }),
+    });
+    assert.equal(response.status, 201);
+    const { ref } = await response.json();
+    const { statement } = await (await fetch(`${plain.origin}/api/offers/${ref}`)).json();
+    assert.ok(Math.abs(Date.parse(statement.issued_at) - Date.now()) < MINUTE_MS, statement.issued_at);
+    const reserve = await fetch(`${plain.origin}/api/reservations`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-now": new Date(Date.now() + 365 * 24 * 60 * MINUTE_MS).toISOString() },
+      body: JSON.stringify({ ref }),
+    });
+    assert.equal(reserve.status, 201, await reserve.clone().text());
+  } finally {
+    await plain.stop();
+  }
 });

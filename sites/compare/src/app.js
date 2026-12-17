@@ -8,7 +8,8 @@
 import { installConsentGate } from "./consent-gate.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
-import { renderResults, rowsForModel } from "./results-table.js";
+import { installReserveWindow, reserveOffer } from "./reserve.js";
+import { renderResults, rowsForModel, updateReserveCells } from "./results-table.js";
 import { SHOPS } from "./shops.js";
 
 const GREETING = "Fill in the form, or name a product and a delivery city here. I ask each shop for a firm offer after you agree.";
@@ -45,6 +46,8 @@ async function start() {
   const { engine, trace } = booted;
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
+  // Mounting the chat set the runtime's window prompt. The Reserve button needs its own.
+  installReserveWindow();
 
   // The request of the current message, as the buyer typed it in the form. A message
   // typed in the chat has no form data.
@@ -57,6 +60,12 @@ async function start() {
   // The state that the table shows now, so the same result is not read twice.
   let shownKey = null;
   let shownRows = new Map();
+  // The reservations of this page, by offer ref. A new table keeps them, so a row that the
+  // buyer reserved still shows the reservation. One reservation is open at a time.
+  const reservations = new Map();
+  let reserving = false;
+  const resultRows = results.querySelector("#results-rows");
+  const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
 
   function stateKey(refs) {
     return JSON.stringify([[...refs].sort(), [...gate.allowedHosts()].sort(), [...gate.declinedHosts()].sort()]);
@@ -71,6 +80,7 @@ async function start() {
     const rows = await resolveRefs(refs, SHOPS, gate);
     if (rows.size > 0 && started === message) {
       renderResults(results, rows, request ?? { product: "Your request", city: "the city you named", deadline: null });
+      redrawReserve();
       shownKey = key;
       shownRows = rows;
     }
@@ -105,6 +115,28 @@ async function start() {
       resolveAndShow(runRefs)
         .catch((error) => console.warn("The offer check failed", error));
     }
+  });
+
+  resultRows.addEventListener("click", (event) => {
+    const button = event.target.closest?.('button[data-action="reserve"]');
+    if (!button || reserving) return;
+    const tr = button.closest("tr");
+    const row = shownRows.get(tr?.dataset.shop);
+    if (row?.state !== "confirmed" || row.ref !== tr.dataset.ref) return;
+    const ref = row.ref;
+    reserving = true;
+    reservations.set(ref, { status: "pending" });
+    // No await before reserveOffer: the browser opens the shop's window only in the click.
+    const reservation = reserveOffer(row.shop, ref);
+    redrawReserve();
+    reservation.then((result) => {
+      reservations.set(ref, result.reserved
+        ? { status: "reserved", reservation_id: result.reservation_id }
+        : { status: result.reason === "cancelled" ? "cancelled" : result.reason });
+    }).finally(() => {
+      reserving = false;
+      redrawReserve();
+    });
   });
 
   form.addEventListener("submit", (event) => {

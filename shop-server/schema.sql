@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS offers (
   created_at TEXT NOT NULL
 );
 
--- Reservations (Task 7). One reservation for each offer at most.
+-- Reservations (Task 7). One reservation for each offer at most. A reservation holds one
+-- unit of the offer's item from created_at for RESERVATION_HOLD_MINUTES. The item comes
+-- from the stored envelope of the offer, so this table needs no item column.
 CREATE TABLE IF NOT EXISTS reservations (
   id TEXT PRIMARY KEY,
   ref TEXT NOT NULL UNIQUE,
