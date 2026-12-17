@@ -1,19 +1,154 @@
-/* Shop page and shop window. Task 19 sets the final look. */
-body {
-  margin: 0 auto;
-  max-width: 1080px;
-  padding: 24px;
-  font: 16px/1.5 system-ui, sans-serif;
-  color: #1f2328;
+/* The shop page and the shop's reservation window (Task 19).
+   One stylesheet for the three demo shops. data-brand on <html> selects the palette and
+   the type of each shop, so each storefront looks like its own brand. System fonts only:
+   the page loads nothing from another origin. */
+:root {
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --line: rgba(17, 24, 39, 0.1);
+  --text: #111827;
+  --text-2: #4b5565;
+  --muted: #646d7e;
+  --band: #111827;
+  --band-text: #ffffff;
+  --band-text-2: rgba(255, 255, 255, 0.78);
+  --mark: #ffffff;
+  --accent: #1d4ed8;
+  --in-stock: #12703a;
+  --out-of-stock: #8a4b00;
+  --radius: 16px;
+  --display: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-.shop-header h1 { margin-bottom: 4px; }
-.demo-note { color: #59636e; font-size: 14px; }
-table { border-collapse: collapse; width: 100%; max-width: 640px; }
-th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid #d0d7de; }
-.shop-footer { margin-top: 48px; color: #59636e; font-size: 14px; }
-#agent-app { --ns-primary: #1d4ed8; --ns-accent: #1d4ed8; }
-.reserve-summary { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+
+/* Volta Audio: a dark studio band with a signal yellow mark. */
+[data-brand="volta"] {
+  --bg: #f4f4f2;
+  --band: #16161a;
+  --mark: #f2d12b;
+  --accent: #16161a;
+  --radius: 4px;
+}
+
+/* Northbeam Electronics: a cold fjord blue with ice surfaces. */
+[data-brand="northbeam"] {
+  --bg: #eef3f6;
+  --band: #0e3a52;
+  --band-text-2: rgba(226, 240, 247, 0.82);
+  --mark: #8fd3ec;
+  --accent: #0e5a7a;
+  --radius: 16px;
+}
+
+/* Corner Gadget: a small shop on the corner, paper and terracotta, a serif name. */
+[data-brand="corner"] {
+  --bg: #f7f4ee;
+  --card: #fdfbf7;
+  --line: rgba(31, 27, 22, 0.12);
+  --text: #1f1b16;
+  --text-2: #5e554a;
+  --muted: #6e665b;
+  --band: #f7f4ee;
+  --band-text: #1f1b16;
+  --band-text-2: #5e554a;
+  --mark: #b4441f;
+  --accent: #a33d1b;
+  --radius: 10px;
+  --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+body {
+  margin: 0;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  text-wrap: pretty;
+}
+h1, h2 { text-wrap: balance; }
+a { color: var(--accent); }
+:where(a, button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The brand band at the top. */
+.shop-header { background: var(--band); color: var(--band-text); }
+.shop-header > * { max-width: 1120px; margin-left: auto; margin-right: auto; padding-left: 32px; padding-right: 32px; box-sizing: border-box; }
+.shop-header h1 { display: flex; align-items: center; gap: 12px; margin-top: 0; margin-bottom: 0; padding-top: 40px; font-family: var(--display); font-size: 36px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
+.shop-header h1 svg { flex: none; width: 40px; height: 40px; color: var(--mark); }
+.shop-header p { margin-top: 8px; margin-bottom: 0; color: var(--band-text-2); font-size: 18px; line-height: 28px; }
+.shop-header .demo-note { margin-top: 12px; padding-bottom: 32px; font-size: 14px; line-height: 20px; }
+[data-brand="corner"] .shop-header { border-bottom: 1px solid var(--line); }
+[data-brand="corner"] .shop-header h1 { font-weight: 500; }
+
+main { max-width: 1120px; margin: 0 auto; padding: 32px; box-sizing: border-box; display: grid; gap: 24px; }
+main > section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+main h2 { margin: 0 0 12px; font-family: var(--display); font-size: 24px; line-height: 32px; font-weight: 600; }
+main p { margin: 0 0 12px; color: var(--text-2); }
+main p:last-child { margin-bottom: 0; }
+#catalog-status { color: var(--muted); font-size: 14px; line-height: 20px; }
+
+/* The catalog: each model is a tile with its name, its price and its stock in words. */
+#catalog { display: block; width: 100%; }
+#catalog thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#catalog-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+#catalog-rows tr { display: grid; align-content: start; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: max(var(--radius) - 8px, 4px); background: var(--bg); }
+#catalog-rows td { display: block; padding: 0; }
+#catalog-rows td:nth-child(1) { font-weight: 600; }
+#catalog-rows td:nth-child(2) { font-size: 20px; line-height: 28px; font-variant-numeric: tabular-nums; }
+#catalog-rows td:nth-child(3) { color: var(--in-stock); font-size: 14px; line-height: 20px; font-weight: 500; }
+#catalog-rows tr[data-stock="out"] td:nth-child(3) { color: var(--out-of-stock); }
+#catalog-rows tr[data-stock="out"] td:nth-child(2) { color: var(--muted); }
+
+/* The assistant: the chat stays visible on the page. White text on --ns-primary has at
+   least 4.5:1 contrast in each brand. */
+.assistant { margin-top: 0; }
+.assistant-note, #assistant-status { font-size: 14px; line-height: 20px; }
+#agent-app {
+  --ns-bg: var(--card);
+  --ns-fg: var(--text);
+  --ns-primary: var(--accent);
+  --ns-accent: var(--accent);
+  --ns-border: var(--line);
+  --ns-panelbg: var(--card);
+  --ns-msgbg: var(--bg);
+  --ns-muted: var(--muted);
+}
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
+
+.shop-footer { max-width: 1120px; margin: 0 auto; padding: 16px 32px 40px; box-sizing: border-box; color: var(--muted); font-size: 14px; line-height: 20px; }
+.shop-footer p { margin: 0; }
+
+/* The reservation window that the comparison page opens. */
+main.reserve-window { display: block; max-width: 640px; margin: 32px auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.reserve-window > section { padding: 0; background: none; border: 0; }
+.reserve-window h2 { margin-top: 0; }
+.reserve-summary { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-variant-numeric: tabular-nums; }
 .reserve-summary dt { font-weight: 600; }
-.reserve-summary dd { margin: 0; }
-.reserve-buttons { display: flex; gap: 12px; margin-top: 24px; }
-.reserve-buttons button, .reserve-refusal button { font: inherit; font-weight: 600; padding: 8px 16px; }
+.reserve-summary dd { margin: 0; overflow-wrap: anywhere; }
+.reserve-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.reserve-buttons button, .reserve-refusal button {
+  height: 44px; padding: 0 20px; font: inherit; font-weight: 600; border-radius: 8px; cursor: pointer;
+  color: var(--text); background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2);
+  transition: background-color 160ms var(--ease), transform 120ms var(--ease);
+}
+.reserve-buttons button:first-child { color: #ffffff; background: var(--accent); border-color: var(--accent); }
+.reserve-buttons button:active, .reserve-refusal button:active { transform: scale(0.98); }
+
+@media (max-width: 720px) {
+  .shop-header > * { padding-left: 16px; padding-right: 16px; }
+  .shop-header h1 { padding-top: 24px; font-size: 30px; line-height: 36px; }
+  .shop-header h1 svg { width: 32px; height: 32px; }
+  .shop-header p { font-size: 16px; line-height: 24px; }
+  .shop-header .demo-note { padding-bottom: 24px; }
+  main { padding: 16px; gap: 16px; }
+  main.reserve-window { margin: 16px; padding: 16px; }
+  main > section { padding: 16px; }
+  #catalog-rows { grid-template-columns: 1fr 1fr; gap: 8px; }
+  #catalog-rows tr { padding: 12px; }
+  #catalog-rows td:nth-child(2) { font-size: 18px; }
+  .shop-footer { padding: 8px 16px 32px; }
+  .reserve-summary { grid-template-columns: 1fr; gap: 0; }
+  .reserve-summary dd { margin-bottom: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

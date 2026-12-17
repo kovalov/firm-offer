@@ -11,7 +11,7 @@
 </head>
 <body>
   <header class="site-header">
-    <h1>Firm Offer</h1>
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</h1>
     <p>Before you pay, see which shops make a firm promise of stock, price and delivery date. Each shop signs its offer. The page checks each signature itself.</p>
   </header>
 
@@ -41,33 +41,6 @@
           <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
           <button type="submit" disabled>Find firm offers</button>
         </form>
-
-        <section id="results" aria-labelledby="results-heading" hidden>
-          <h2 id="results-heading">Results</h2>
-          <p id="results-status" role="status"></p>
-          <table id="results-table" hidden>
-            <thead>
-              <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th><th scope="col">In ledger</th><th scope="col">Reserve</th></tr>
-            </thead>
-            <tbody id="results-rows"></tbody>
-          </table>
-          <p id="results-explanation" hidden></p>
-          <div id="ledger-panel">
-            <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
-            <p id="ledger-status" role="status"></p>
-            <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. The records in the public ledger and their kept and broken outcomes are demo data, not the history of real shops.</p>
-          </div>
-          <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
-            <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
-            <p>The ledger keeps these records. Anyone can read them.</p>
-            <ul id="ledger-dialog-list"></ul>
-            <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it.</p>
-            <div class="ledger-dialog-actions">
-              <button type="button" id="ledger-confirm">Record</button>
-              <button type="button" id="ledger-cancel">Cancel</button>
-            </div>
-          </dialog>
-        </section>
       </section>
 
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
@@ -80,6 +53,33 @@
           <div data-ns-slot="agents"></div>
           <div data-ns-slot="settings"></div>
         </div>
+      </section>
+
+      <section id="results" aria-labelledby="results-heading" hidden>
+        <h2 id="results-heading">Results</h2>
+        <p id="results-status" role="status"></p>
+        <table id="results-table" hidden>
+          <thead>
+            <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th><th scope="col">In ledger</th><th scope="col">Reserve</th></tr>
+          </thead>
+          <tbody id="results-rows"></tbody>
+        </table>
+        <p id="results-explanation" hidden></p>
+        <div id="ledger-panel">
+          <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
+          <p id="ledger-status" role="status"></p>
+          <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. The records in the public ledger and their kept and broken outcomes are demo data, not the history of real shops.</p>
+        </div>
+        <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
+          <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
+          <p>The ledger keeps these records. Anyone can read them.</p>
+          <ul id="ledger-dialog-list"></ul>
+          <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it.</p>
+          <div class="ledger-dialog-actions">
+            <button type="button" id="ledger-confirm">Record</button>
+            <button type="button" id="ledger-cancel">Cancel</button>
+          </div>
+        </dialog>
       </section>
     </div>
   </main>

@@ -6,7 +6,7 @@
 // shop's own server in that window. The buyer confirms or cancels there. The request asks
 // for no personal data. The calling page gets back only the reservation id or a reason.
 
-import { SHOP_NAME } from "../shop-config.js";
+import { BRAND, SHOP_NAME } from "../shop-config.js";
 
 const HOLD_MINUTES = 15;
 
@@ -57,6 +57,7 @@ function hostOf(origin) {
  */
 function prepareWindow() {
   document.title = `${SHOP_NAME}: confirm your reservation`;
+  document.documentElement.dataset.brand = BRAND;
   const sheet = document.createElement("link");
   sheet.rel = "stylesheet";
   sheet.href = new URL("../shop.css", import.meta.url).href;

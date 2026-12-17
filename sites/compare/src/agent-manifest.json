@@ -32,7 +32,7 @@
     "note": "Calls only the shops in allowed_peers, after the visitor agrees on a card."
   },
   "theme": {
-    "primary": "#1d4ed8"
+    "primary": "#1f47b8"
   },
   "deployment": {
     "mode": "static",

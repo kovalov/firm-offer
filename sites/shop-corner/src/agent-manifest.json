@@ -29,7 +29,7 @@
     "note": "Calls no partner sites. Other agent sites can call this network and its shared read."
   },
   "theme": {
-    "primary": "#b45309"
+    "primary": "#a33d1b"
   },
   "deployment": {
     "mode": "static",

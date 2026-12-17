@@ -21,6 +21,7 @@ async function showCatalog() {
     rows.replaceChildren(
       ...items.map((item) => {
         const tr = document.createElement("tr");
+        tr.dataset.stock = item.stock > 0 ? "in" : "out";
         tr.append(cell(item.title), cell(PRICE.format(item.price_eur)), cell(item.stock > 0 ? "In stock" : "Out of stock"));
         return tr;
       }),

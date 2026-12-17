@@ -64,10 +64,64 @@ export function formatTime(isoTime) {
   return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(isoTime));
 }
 
+// The column names. On a narrow screen each row becomes a card, and each cell shows its
+// column name from data-label (compare.css).
+const LABELS = {
+  state: "State",
+  price: "Price",
+  delivery: "Delivery",
+  note: "Note",
+  ledger: "In ledger",
+  reserve: "Reserve",
+};
+
 function cell(text, attributes = {}) {
   const td = document.createElement("td");
   td.textContent = text;
   for (const [name, value] of Object.entries(attributes)) td.setAttribute(name, value);
+  const label = LABELS[attributes["data-cell"]];
+  if (label) td.dataset.label = label;
+  return td;
+}
+
+// The time that is left on each confirmed offer. One timer for the page: each new table
+// stops the timer of the table before it. The countdown changes only the text. The state
+// of the row stays as the code checked it.
+let countdownTimer = null;
+
+export function expiryText(expiresAt, now = Date.now()) {
+  const until = formatTime(expiresAt);
+  const left = Math.floor((Date.parse(expiresAt) - now) / 1000);
+  if (left <= 0) return `Expired at ${until}. Ask for new offers.`;
+  const minutes = Math.floor(left / 60);
+  const seconds = left % 60;
+  return `Valid for ${minutes > 0 ? `${minutes} min ` : ""}${seconds} s, until ${until}.`;
+}
+
+function updateCountdowns(root) {
+  const spans = root.querySelectorAll(".expiry[data-expires-at]");
+  for (const span of spans) {
+    span.textContent = expiryText(span.dataset.expiresAt);
+    span.dataset.expired = String(Date.parse(span.dataset.expiresAt) <= Date.now());
+  }
+  return spans.length;
+}
+
+function startCountdowns(root) {
+  clearInterval(countdownTimer);
+  countdownTimer = null;
+  if (updateCountdowns(root) > 0) countdownTimer = setInterval(() => updateCountdowns(root), 1000);
+}
+
+// The note of a confirmed row: why it is outside the buyer's limits, if it is, and the
+// time that is left on the offer.
+function noteWithExpiry(filterText, expiresAt) {
+  const td = cell(filterText ? `${filterText} ` : "", { "data-cell": "note" });
+  const expiry = document.createElement("span");
+  expiry.className = "expiry";
+  expiry.dataset.expiresAt = expiresAt;
+  expiry.textContent = expiryText(expiresAt);
+  td.append(expiry);
   return td;
 }
 
@@ -80,7 +134,14 @@ function rowElement(row) {
   const name = document.createElement("th");
   name.scope = "row";
   name.textContent = row.shopName;
-  tr.append(name, cell(STATES[row.state] ?? STATES.unconfirmed, { "data-cell": "state" }));
+  name.dataset.label = "Shop";
+  // The word goes in its own span, so the stylesheet can put the state mark before it.
+  const state = cell("", { "data-cell": "state" });
+  const word = document.createElement("span");
+  word.className = "state-word";
+  word.textContent = STATES[row.state] ?? STATES.unconfirmed;
+  state.append(word);
+  tr.append(name, state);
 
   if (row.state === "confirmed") {
     const { statement } = row;
@@ -88,7 +149,7 @@ function rowElement(row) {
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
-      cell([FILTERS[row.filterReason], `Valid until ${formatTime(statement.expires_at)}.`].filter(Boolean).join(" "), { "data-cell": "note" }),
+      noteWithExpiry(FILTERS[row.filterReason], statement.expires_at),
     );
   } else if (row.state === "out_of_stock") {
     tr.dataset.ref = row.ref;
@@ -175,6 +236,7 @@ export function renderResults(section, rows, request) {
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
   body.replaceChildren(...rows.map(rowElement));
+  startCountdowns(body);
   table.hidden = rows.length === 0;
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${rows.length} shop(s) checked.`;
   section.hidden = false;

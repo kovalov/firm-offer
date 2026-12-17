@@ -32,3 +32,6 @@ docs/next-session-prompt.md
 # Built sites and local Cloudflare state.
 sites/*/dist/
 tests/e2e/fixtures/sites/*/dist/
+
+# Layout screenshots of the e2e run (Task 19).
+tests/e2e/screenshots/
