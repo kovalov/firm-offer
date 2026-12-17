@@ -6,8 +6,9 @@
 //
 // The script runs "wrangler d1 execute DB --local" from the site folder, so the
 // d1_databases binding of the site's wrangler.toml applies. It is local only.
-// Each run is safe to repeat: it creates missing tables and adds missing items. It does
-// not change an item that is already in the database, so it keeps the live stock.
+// Each run is safe to repeat. It creates missing tables, adds new items, applies changed
+// titles, prices, delivery days and alternatives, and removes items that are no longer
+// in the catalog. It keeps the live stock of each item that is already in the database.
 
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -58,12 +59,18 @@ export async function seedSql(catalog) {
   const rows = catalog.map((item) => {
     const days = JSON.stringify(Object.fromEntries(CITIES.map((city) => [city, item.delivery_days[city]])));
     const alternative = item.alternative_id === null ? "NULL" : sqlText(item.alternative_id);
+    // A new item gets the catalog stock. An existing item keeps its live stock and gets
+    // the catalog's title, price, delivery days and alternative.
     return (
-      "INSERT OR IGNORE INTO items (id, title, price_minor, stock, delivery_days, alternative_id) VALUES " +
-      `(${sqlText(item.id)}, ${sqlText(item.title)}, ${item.price_minor}, ${item.stock}, ${sqlText(days)}, ${alternative});`
+      "INSERT INTO items (id, title, price_minor, stock, delivery_days, alternative_id) VALUES " +
+      `(${sqlText(item.id)}, ${sqlText(item.title)}, ${item.price_minor}, ${item.stock}, ${sqlText(days)}, ${alternative}) ` +
+      "ON CONFLICT(id) DO UPDATE SET title = excluded.title, price_minor = excluded.price_minor, " +
+      "delivery_days = excluded.delivery_days, alternative_id = excluded.alternative_id;"
     );
   });
-  return `${schema}\n${rows.join("\n")}\n`;
+  // Remove the items that are no longer in the catalog. Stored offers keep their envelopes.
+  const remove = `DELETE FROM items WHERE id NOT IN (${catalog.map((item) => sqlText(item.id)).join(", ")});`;
+  return `${schema}\n${rows.join("\n")}\n${remove}\n`;
 }
 
 /**

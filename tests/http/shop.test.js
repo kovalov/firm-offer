@@ -138,8 +138,9 @@ test("POST /api/offers for an item with stock 0 returns kind out_of_stock with a
   assert.deepEqual(result.statement.alternative, { id: "kite-open-ear", title: item("kite-open-ear").title });
 });
 
-test("POST /api/offers for an item with stock 0 and no alternative returns out_of_stock with alternative null", async () => {
+test("POST /api/offers for an item with stock 0 whose alternative is also out of stock returns alternative null", async () => {
   assert.equal(item("pulse-mini").stock, 0);
+  assert.equal(item(item("pulse-mini").alternative_id).stock, 0);
   const { ref, kind } = await createOffer("pulse-mini", "Berlin");
   assert.equal(kind, "out_of_stock");
   const { statement } = await getEnvelope(ref);
@@ -220,7 +221,38 @@ test("business endpoints send no Access-Control-Allow-Origin header", async () =
   }
 });
 
+test("POST /api/offers without a JSON content type returns 415 and no ref", async () => {
+  for (const type of ["text/plain", "application/x-www-form-urlencoded", null]) {
+    const response = await fetch(`${shop.origin}/api/offers`, {
+      method: "POST",
+      headers: type ? { "content-type": type } : {},
+      body: JSON.stringify({ item_id: "sx-200", city: "Kyiv" }),
+    });
+    assert.equal(response.status, 415, String(type));
+    assert.equal("ref" in (await response.json()), false);
+  }
+});
+
+test("POST /api/offers with a body over 4096 bytes returns 413", async () => {
+  const response = await postOffer({ item_id: "sx-200", city: "Kyiv", pad: "x".repeat(5000) });
+  assert.equal(response.status, 413);
+  assert.equal(typeof (await response.json()).error, "string");
+});
+
+test("GET /api/offers/:ref returns 404 for a lowercase ref and for bad percent-encoding", async () => {
+  const { ref } = await createOffer("sx-200", "Kyiv");
+  for (const path of [ref.toLowerCase(), "%E0%A4%A", "%"]) {
+    const response = await fetch(`${shop.origin}/api/offers/${path}`);
+    assert.equal(response.status, 404, path);
+    assert.deepEqual(await response.json(), { found: false });
+  }
+});
+
 test("unknown methods and paths under /api return 405 or 404", async () => {
+  const { ref } = await createOffer("sx-200", "Kyiv");
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    assert.equal((await fetch(`${shop.origin}/api/offers/${ref}`, { method })).status, 405, method);
+  }
   assert.equal((await fetch(`${shop.origin}/api/offers`)).status, 405);
   assert.equal((await fetch(`${shop.origin}/api/items`, { method: "POST" })).status, 405);
   assert.equal((await fetch(`${shop.origin}/api/nothing`)).status, 404);

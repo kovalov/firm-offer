@@ -53,7 +53,12 @@ export async function startShop(site, { inspectorPort }) {
 
   buildSites();
   const persistTo = await mkdtemp(path.join(os.tmpdir(), `shop-${site}-`));
-  await seedShop(site, { persistTo });
+  try {
+    await seedShop(site, { persistTo });
+  } catch (failure) {
+    await rm(persistTo, { recursive: true, force: true });
+    throw failure;
+  }
   const jwk = await newSigningJwk();
   const catalog = JSON.parse(await readFile(path.join(siteDir, "data/catalog.json"), "utf8"));
 
@@ -78,21 +83,44 @@ export async function startShop(site, { inspectorPort }) {
   child.stdout.on("data", (chunk) => (log += chunk));
   child.stderr.on("data", (chunk) => (log += chunk));
 
-  const stop = async () => {
-    if (child.exitCode === null) {
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        // The group stopped already.
-      }
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 5_000);
-        child.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
+  const signalGroup = (signal) => {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // The group stopped already.
     }
+  };
+  const waitForExit = (ms) =>
+    new Promise((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve(true);
+      const timer = setTimeout(() => resolve(false), ms);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+  // The child leads its own group, so Ctrl+C on the test run does not reach it.
+  // Stop the group when the test process stops for any reason.
+  const killOnExit = () => signalGroup("SIGKILL");
+  const killOnSignal = (signal) => {
+    signalGroup("SIGKILL");
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("exit", killOnExit);
+  process.once("SIGINT", killOnSignal);
+  process.once("SIGTERM", killOnSignal);
+
+  const stop = async () => {
+    process.off("exit", killOnExit);
+    process.off("SIGINT", killOnSignal);
+    process.off("SIGTERM", killOnSignal);
+    signalGroup("SIGTERM");
+    if (!(await waitForExit(5_000))) {
+      signalGroup("SIGKILL");
+      await waitForExit(5_000);
+    }
+    // workerd is a grandchild in the same group. Stop it before the state folder goes.
+    signalGroup("SIGKILL");
     await rm(persistTo, { recursive: true, force: true });
   };
 

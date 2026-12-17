@@ -31,10 +31,21 @@ function error(status, code) {
   return json({ error: code }, status);
 }
 
+/**
+ * A fault in the server's own setup, such as a missing secret. The message never
+ * contains the value of a secret.
+ */
+class SetupError extends Error {}
+
 function readPrivateJwk(env) {
-  const jwk = JSON.parse(env.OFFER_SIGNING_JWK);
+  let jwk;
+  try {
+    jwk = JSON.parse(env.OFFER_SIGNING_JWK);
+  } catch {
+    throw new SetupError("OFFER_SIGNING_JWK is missing or is not JSON.");
+  }
   if (jwk?.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || typeof jwk.d !== "string") {
-    throw new Error("OFFER_SIGNING_JWK is not a private Ed25519 JWK.");
+    throw new SetupError("OFFER_SIGNING_JWK is not a private Ed25519 JWK.");
   }
   return jwk;
 }
@@ -80,21 +91,31 @@ export async function handleItems(request, env) {
 }
 
 /**
- * Read and check the body of POST /api/offers. Return { itemId, city } or null.
+ * Read and check the body of POST /api/offers.
+ * Return { itemId, city }, or { refusal: Response } for a bad request.
+ *
+ * The request must have the JSON content type. A browser then sends a CORS preflight
+ * before a POST from another origin, and the preflight fails, because these endpoints
+ * send no CORS headers. So another site's page cannot make offers through a visitor.
  */
 async function readOfferRequest(request) {
+  const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return { refusal: error(415, "json_required") };
+  const length = Number(request.headers.get("content-length") ?? 0);
+  if (length > MAX_BODY_BYTES) return { refusal: error(413, "body_too_large") };
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) return null;
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return { refusal: error(413, "body_too_large") };
+  const bad = { refusal: error(400, "bad_request") };
   let body;
   try {
     body = JSON.parse(text);
   } catch {
-    return null;
+    return bad;
   }
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return null;
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return bad;
   const keys = Object.keys(body).sort();
-  if (keys.length !== 2 || keys[0] !== "city" || keys[1] !== "item_id") return null;
-  if (typeof body.item_id !== "string" || typeof body.city !== "string") return null;
+  if (keys.length !== 2 || keys[0] !== "city" || keys[1] !== "item_id") return bad;
+  if (typeof body.item_id !== "string" || typeof body.city !== "string") return bad;
   return { itemId: body.item_id, city: body.city };
 }
 
@@ -110,6 +131,9 @@ function deliveryDate(now, days) {
  * Build the statement for one item and city from the live stock. Read only.
  */
 async function buildStatement(env, row, city, ref, now) {
+  if (typeof env.SHOP_ORIGIN !== "string" || !/^https?:\/\/[^/]+$/.test(env.SHOP_ORIGIN)) {
+    throw new SetupError("SHOP_ORIGIN is missing or is not an origin.");
+  }
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + ttlMinutes(env) * 60_000).toISOString();
   const base = {
@@ -151,7 +175,7 @@ async function buildStatement(env, row, city, ref, now) {
  */
 export async function handleCreateOffer(request, env, now = new Date()) {
   const offerRequest = await readOfferRequest(request);
-  if (!offerRequest) return error(400, "bad_request");
+  if (offerRequest.refusal) return offerRequest.refusal;
   if (!CITIES.includes(offerRequest.city)) return error(400, "unknown_city");
   const row = await env.DB.prepare("SELECT id, title, price_minor, stock, delivery_days, alternative_id FROM items WHERE id = ?")
     .bind(offerRequest.itemId)
@@ -190,7 +214,13 @@ export async function handleGetOffer(env, ref) {
  * Return the public key as a JWK Set, with "Access-Control-Allow-Origin: *".
  */
 export function handleKey(env) {
-  const { kty, crv, x } = readPrivateJwk(env);
+  let jwk;
+  try {
+    jwk = readPrivateJwk(env);
+  } catch (failure) {
+    return serverError(failure);
+  }
+  const { kty, crv, x } = jwk;
   return json({ keys: [{ kid: KEY_ID, kty, crv, x }] }, 200, {
     "access-control-allow-origin": "*",
     "cache-control": "public, max-age=300",
@@ -198,9 +228,25 @@ export function handleKey(env) {
 }
 
 /**
- * Route a request under /api/ to its handler.
+ * Log a failure without request data or secret values, and return 500.
+ */
+function serverError(failure) {
+  console.error(`Shop server error: ${failure instanceof SetupError ? failure.message : failure?.name ?? "unknown"}`);
+  return error(500, "server_error");
+}
+
+/**
+ * Route a request under /api/ to its handler. An unexpected failure gives 500 JSON.
  */
 export async function routeApi(request, env) {
+  try {
+    return await dispatchApi(request, env);
+  } catch (failure) {
+    return serverError(failure);
+  }
+}
+
+async function dispatchApi(request, env) {
   const { pathname } = new URL(request.url);
   if (pathname === "/api/items") {
     return request.method === "GET" ? handleItems(request, env) : error(405, "method_not_allowed");

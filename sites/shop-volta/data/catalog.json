@@ -45,6 +45,6 @@
     "price_minor": 5900,
     "stock": 0,
     "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 4, "Berlin": 5 },
-    "alternative_id": null
+    "alternative_id": "drift-buds-2"
   }
 ]
