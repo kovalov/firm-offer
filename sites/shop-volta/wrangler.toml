@@ -10,8 +10,8 @@ SHOP_ORIGIN = "https://voltaudio-shop.pages.dev"
 OFFER_TTL_MINUTES = "30"
 RESERVATION_HOLD_MINUTES = "15"
 
-# Task 9 replaces database_id with the id of the production database.
+# The production database (Task 9). Local runs use the same id for their local file.
 [[d1_databases]]
 binding = "DB"
 database_name = "voltaudio-shop"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "febd5bba-eb5a-4a1f-817f-ed25cb6a7869"

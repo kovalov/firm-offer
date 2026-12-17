@@ -47,7 +47,7 @@
       "volta": "https://voltaudio-shop.pages.dev",
       "northbeam": "https://northbeam-electronics.pages.dev",
       "corner": "https://cornergadget-shop.pages.dev",
-      "api": null
+      "api": "https://firm-offer-api.vlad-kovalov.workers.dev"
     }
   },
   "testShops": [
