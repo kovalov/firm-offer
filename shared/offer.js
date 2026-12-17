@@ -1,0 +1,170 @@
+// Sign a shop's offer statement and check an offer envelope.
+//
+// A shop signs the canonical JSON of its statement with Ed25519. The comparison site
+// checks the envelope with the shop's public key. Any failed check gives "unconfirmed":
+// "confirmed" needs every check to pass.
+//
+// This module runs in the browser, in Pages Functions and in Node. It uses only Web APIs.
+
+import { canonicalJson } from "./canonical-json.js";
+import { REF_PATTERN } from "./ref.js";
+
+const ED25519 = { name: "Ed25519" };
+const SIGNATURE_BYTES = 64;
+const PUBLIC_KEY_BYTES = 32;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CURRENCY = /^[A-Z]{3}$/;
+const BASE64URL = /^[A-Za-z0-9_-]*$/;
+
+/**
+ * A check failed with a reason from the contract.
+ */
+class Unconfirmed extends Error {
+  constructor(reason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+function encodeBase64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Decode base64url without padding. Return null for text that is not strict base64url.
+ */
+function decodeBase64url(text) {
+  if (typeof text !== "string" || !BASE64URL.test(text) || text.length % 4 === 1) return null;
+  const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  // Reject text with extra bits in the last character: each signature has one encoding.
+  return encodeBase64url(bytes) === text ? bytes : null;
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isText(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isItem(value) {
+  return isPlainObject(value) && isText(value.id) && isText(value.title);
+}
+
+function parseTimestamp(value) {
+  if (typeof value !== "string" || !TIMESTAMP.test(value)) return null;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
+}
+
+function isCalendarDate(value) {
+  if (typeof value !== "string" || !DATE.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Sign a statement. Return the envelope { statement, signature, kid }.
+ */
+export async function signStatement(statement, privateJwk, kid) {
+  const key = await crypto.subtle.importKey("jwk", privateJwk, ED25519, false, ["sign"]);
+  const data = new TextEncoder().encode(canonicalJson(statement));
+  const signature = new Uint8Array(await crypto.subtle.sign(ED25519, key, data));
+  return { statement, signature: encodeBase64url(signature), kid };
+}
+
+/**
+ * Find the public key with this kid in a JWK Set and import it.
+ */
+async function importPublicKey(keys, kid) {
+  if (!isPlainObject(keys) || !Array.isArray(keys.keys)) throw new Unconfirmed("key_unavailable");
+  const jwk = keys.keys.find((entry) => isPlainObject(entry) && entry.kid === kid);
+  if (!jwk || jwk.kty !== "OKP" || jwk.crv !== "Ed25519") throw new Unconfirmed("key_unavailable");
+  const x = decodeBase64url(jwk.x);
+  if (!x || x.length !== PUBLIC_KEY_BYTES) throw new Unconfirmed("key_unavailable");
+  try {
+    return await crypto.subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", x: jwk.x }, ED25519, false, ["verify"]);
+  } catch {
+    throw new Unconfirmed("key_unavailable");
+  }
+}
+
+/**
+ * Check that a signed statement follows the contract. The reason for a failure is
+ * bad_signature: the shop signed a statement that is not a valid offer.
+ */
+function checkStatementShape(statement) {
+  const fail = () => {
+    throw new Unconfirmed("bad_signature");
+  };
+  if (statement.v !== 1) fail();
+  if (typeof statement.ref !== "string" || !REF_PATTERN.test(statement.ref)) fail();
+  if (typeof statement.shop !== "string") fail();
+  if (!isItem(statement.item)) fail();
+  if (!isText(statement.city)) fail();
+  const issued = parseTimestamp(statement.issued_at);
+  const expires = parseTimestamp(statement.expires_at);
+  if (issued === null || expires === null || expires <= issued) fail();
+
+  if (statement.kind === "offer") {
+    const price = statement.price;
+    if (!isPlainObject(price) || !Number.isSafeInteger(price.amount_minor) || price.amount_minor <= 0) fail();
+    if (typeof price.currency !== "string" || !CURRENCY.test(price.currency)) fail();
+    if (!isCalendarDate(statement.delivery_date)) fail();
+    if (statement.alternative !== null && !isItem(statement.alternative)) fail();
+    return "confirmed";
+  }
+  if (statement.kind === "out_of_stock") {
+    if (statement.price !== null || statement.delivery_date !== null) fail();
+    if (statement.alternative !== null && !isItem(statement.alternative)) fail();
+    return "out_of_stock";
+  }
+  return fail();
+}
+
+async function check(envelope, { expectedShop, keys, now }) {
+  if (envelope === null || envelope === undefined || (isPlainObject(envelope) && envelope.found === false)) {
+    throw new Unconfirmed("offer_not_found");
+  }
+  if (!(now instanceof Date) || Number.isNaN(now.getTime()) || typeof expectedShop !== "string") {
+    throw new Unconfirmed("bad_signature");
+  }
+  if (!isPlainObject(envelope) || !isPlainObject(envelope.statement) || typeof envelope.kid !== "string") {
+    throw new Unconfirmed("bad_signature");
+  }
+  const signature = decodeBase64url(envelope.signature);
+  if (!signature || signature.length !== SIGNATURE_BYTES) throw new Unconfirmed("bad_signature");
+
+  // The signature check comes first. A changed shop or expiry time must fail here.
+  const key = await importPublicKey(keys, envelope.kid);
+  const data = new TextEncoder().encode(canonicalJson(envelope.statement));
+  if (!(await crypto.subtle.verify(ED25519, key, signature, data))) throw new Unconfirmed("bad_signature");
+
+  const statement = envelope.statement;
+  const state = checkStatementShape(statement);
+  if (statement.shop !== expectedShop) throw new Unconfirmed("wrong_shop");
+  if (Date.parse(statement.expires_at) <= now.getTime()) throw new Unconfirmed("expired");
+  return { state, statement };
+}
+
+/**
+ * Check an offer envelope from a shop.
+ *
+ * Return { state: "confirmed" | "out_of_stock", statement } when every check passes.
+ * Otherwise return { state: "unconfirmed", reason } with a reason from the contract.
+ * This function never throws.
+ */
+export async function verifyEnvelope(envelope, options = {}) {
+  try {
+    return await check(envelope, options ?? {});
+  } catch (error) {
+    return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
+  }
+}
