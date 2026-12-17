@@ -1,0 +1,16 @@
+# Volta Audio: Cloudflare Pages project "voltaudio-shop" with Pages Functions and D1.
+# scripts/dev.mjs runs "wrangler pages dev dist" from this folder.
+# Local values: .dev.vars (scripts/gen-shop-key.mjs writes it). They replace [vars].
+name = "voltaudio-shop"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[vars]
+SHOP_ORIGIN = "https://voltaudio-shop.pages.dev"
+OFFER_TTL_MINUTES = "30"
+
+# Task 9 replaces database_id with the id of the production database.
+[[d1_databases]]
+binding = "DB"
+database_name = "voltaudio-shop"
+database_id = "00000000-0000-0000-0000-000000000000"

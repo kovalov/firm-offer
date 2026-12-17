@@ -1,0 +1,50 @@
+[
+  {
+    "id": "sx-200",
+    "title": "Sonar SX-200",
+    "price_minor": 18900,
+    "stock": 4,
+    "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 4, "Berlin": 5 },
+    "alternative_id": null
+  },
+  {
+    "id": "halo-h3",
+    "title": "Halo H3",
+    "price_minor": 14900,
+    "stock": 6,
+    "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 3, "Warsaw": 4, "Berlin": 5 },
+    "alternative_id": null
+  },
+  {
+    "id": "drift-buds-2",
+    "title": "Drift Buds 2",
+    "price_minor": 9999,
+    "stock": 0,
+    "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 4, "Berlin": 5 },
+    "alternative_id": "kite-open-ear"
+  },
+  {
+    "id": "kite-open-ear",
+    "title": "Kite Open-Ear",
+    "price_minor": 12900,
+    "stock": 3,
+    "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 5, "Berlin": 6 },
+    "alternative_id": null
+  },
+  {
+    "id": "ember-anc-700",
+    "title": "Ember ANC 700",
+    "price_minor": 27900,
+    "stock": 2,
+    "delivery_days": { "Kyiv": 2, "Lviv": 3, "Odesa": 3, "Warsaw": 5, "Berlin": 6 },
+    "alternative_id": null
+  },
+  {
+    "id": "pulse-mini",
+    "title": "Pulse Mini Speaker",
+    "price_minor": 5900,
+    "stock": 0,
+    "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 4, "Berlin": 5 },
+    "alternative_id": null
+  }
+]

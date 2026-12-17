@@ -1,0 +1,25 @@
+-- The D1 schema of a signing shop. Each statement is safe to run again.
+
+-- The catalog with live stock. delivery_days is JSON: { "<city>": <days> }.
+CREATE TABLE IF NOT EXISTS items (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  price_minor INTEGER NOT NULL CHECK (price_minor > 0),
+  stock INTEGER NOT NULL CHECK (stock >= 0),
+  delivery_days TEXT NOT NULL,
+  alternative_id TEXT
+);
+
+-- Each signed offer. envelope is the JSON envelope that GET /api/offers/:ref returns.
+CREATE TABLE IF NOT EXISTS offers (
+  ref TEXT PRIMARY KEY,
+  envelope TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Reservations (Task 7). One reservation for each offer at most.
+CREATE TABLE IF NOT EXISTS reservations (
+  id TEXT PRIMARY KEY,
+  ref TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);

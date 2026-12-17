@@ -4,13 +4,19 @@
 //
 // Each site runs with "wrangler pages dev" from its own folder, so Pages Functions in
 // sites/<site>/functions/ and the bindings in sites/<site>/wrangler.toml apply.
+// A signing shop (a site with data/catalog.json) first gets its local D1 tables and
+// catalog (scripts/shop-db.mjs) and, when it has no .dev.vars, a local signing key
+// (scripts/gen-shop-key.mjs). "wrangler pages dev" does not apply the D1 binding of
+// wrangler.toml, so the script gives it with --d1 (scripts/pages-site.mjs).
 // The Worker runs with "wrangler dev" from worker/. All commands are local and use no
 // Cloudflare account. The script waits until each origin answers, then keeps running
 // until you stop it with Ctrl+C.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
+import { d1Args } from "./pages-site.mjs";
+import { seedShop } from "./shop-db.mjs";
 
 const WRANGLER = path.resolve("node_modules/.bin/wrangler");
 const START_TIMEOUT_MS = 60_000;
@@ -76,9 +82,17 @@ async function main() {
     if (!(await exists(path.join(site.dir, "dist")))) {
       throw new Error(`${site.dir}/dist does not exist. Run: npm run build -- --env local`);
     }
+    if (await exists(path.join(site.dir, "data/catalog.json"))) {
+      await seedShop(name);
+      if (!(await exists(path.join(site.dir, ".dev.vars")))) {
+        const result = spawnSync(process.execPath, ["scripts/gen-shop-key.mjs", name], { stdio: "inherit" });
+        if (result.status !== 0) throw new Error(`${name}: gen-shop-key.mjs failed.`);
+      }
+    }
     const url = new URL(origins[name]);
     const child = start(name, site.dir, [
       "pages", "dev", "dist", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
+      ...(await d1Args(site.dir)),
     ]);
     waits.push(waitFor(name, origins[name], child));
   }

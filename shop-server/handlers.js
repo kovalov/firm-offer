@@ -1,0 +1,223 @@
+// The HTTP handlers of a signing shop. Pages Functions of each signing shop call them.
+//
+// The environment (env) gives:
+//   DB                 the D1 database (shop-server/schema.sql)
+//   OFFER_SIGNING_JWK  the private Ed25519 key as JWK JSON (a secret)
+//   SHOP_ORIGIN        the shop's own origin, which goes into each signed statement
+//   OFFER_TTL_MINUTES  how long an offer stays valid (default 30)
+//
+// Business endpoints send no CORS headers: only the shop's own bridge, on the same
+// origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
+
+import { signStatement } from "../shared/offer.js";
+import { newRef, REF_PATTERN } from "../shared/ref.js";
+
+export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
+export const KEY_ID = "k1";
+const DEFAULT_TTL_MINUTES = 30;
+const MAX_QUERY_LENGTH = 200;
+const MAX_BODY_BYTES = 4096;
+const REF_ATTEMPTS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function json(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+  });
+}
+
+function error(status, code) {
+  return json({ error: code }, status);
+}
+
+function readPrivateJwk(env) {
+  const jwk = JSON.parse(env.OFFER_SIGNING_JWK);
+  if (jwk?.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || typeof jwk.d !== "string") {
+    throw new Error("OFFER_SIGNING_JWK is not a private Ed25519 JWK.");
+  }
+  return jwk;
+}
+
+function ttlMinutes(env) {
+  const value = Number(env.OFFER_TTL_MINUTES ?? DEFAULT_TTL_MINUTES);
+  return Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_TTL_MINUTES;
+}
+
+/**
+ * Return letters and digits only, in lower case, so "SX-200" and "sx200" match.
+ */
+function fold(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+function rowToItem(row) {
+  return { id: row.id, title: row.title, price_eur: row.price_minor / 100, stock: row.stock };
+}
+
+/**
+ * GET /api/items?q=<text>
+ *
+ * Return { items: [{ id, title, price_eur, stock }] }. Without q, return the whole
+ * catalog. With q, return the items whose title or id contains at least one word of q
+ * (2 characters or more), the best match first.
+ */
+export async function handleItems(request, env) {
+  const q = new URL(request.url).searchParams.get("q") ?? "";
+  if (q.length > MAX_QUERY_LENGTH) return error(400, "query_too_long");
+  const { results } = await env.DB.prepare("SELECT id, title, price_minor, stock FROM items ORDER BY title").all();
+  const items = results.map(rowToItem);
+  const words = q.split(/\s+/).map(fold).filter((word) => word.length >= 2);
+  if (words.length === 0) return json({ items: q.trim() === "" ? items : [] });
+  const scored = items
+    .map((item) => {
+      const text = fold(`${item.title} ${item.id}`);
+      return { item, score: words.filter((word) => text.includes(word)).length };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return json({ items: scored.map((entry) => entry.item) });
+}
+
+/**
+ * Read and check the body of POST /api/offers. Return { itemId, city } or null.
+ */
+async function readOfferRequest(request) {
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return null;
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return null;
+  const keys = Object.keys(body).sort();
+  if (keys.length !== 2 || keys[0] !== "city" || keys[1] !== "item_id") return null;
+  if (typeof body.item_id !== "string" || typeof body.city !== "string") return null;
+  return { itemId: body.item_id, city: body.city };
+}
+
+/**
+ * Return the delivery date: the UTC date of now plus the given days, as "YYYY-MM-DD".
+ */
+function deliveryDate(now, days) {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return new Date(today + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Build the statement for one item and city from the live stock. Read only.
+ */
+async function buildStatement(env, row, city, ref, now) {
+  const issuedAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + ttlMinutes(env) * 60_000).toISOString();
+  const base = {
+    v: 1,
+    ref,
+    shop: env.SHOP_ORIGIN,
+    item: { id: row.id, title: row.title },
+    city,
+    issued_at: issuedAt,
+    expires_at: expiresAt,
+  };
+  if (row.stock > 0) {
+    const days = JSON.parse(row.delivery_days)[city];
+    if (!Number.isSafeInteger(days) || days < 0) throw new Error(`Item ${row.id} has no delivery days for ${city}.`);
+    return {
+      ...base,
+      kind: "offer",
+      price: { amount_minor: row.price_minor, currency: "EUR" },
+      delivery_date: deliveryDate(now, days),
+      alternative: null,
+    };
+  }
+  // An alternative is given only when it is in stock now.
+  let alternative = null;
+  if (row.alternative_id) {
+    const other = await env.DB.prepare("SELECT id, title FROM items WHERE id = ? AND stock > 0")
+      .bind(row.alternative_id)
+      .first();
+    if (other) alternative = { id: other.id, title: other.title };
+  }
+  return { ...base, kind: "out_of_stock", price: null, delivery_date: null, alternative };
+}
+
+/**
+ * POST /api/offers { item_id, city }
+ *
+ * Sign an offer for the live stock and store it. Return 201 { ref, kind }.
+ * The request changes no stock. A bad request returns 400 and stores nothing.
+ */
+export async function handleCreateOffer(request, env, now = new Date()) {
+  const offerRequest = await readOfferRequest(request);
+  if (!offerRequest) return error(400, "bad_request");
+  if (!CITIES.includes(offerRequest.city)) return error(400, "unknown_city");
+  const row = await env.DB.prepare("SELECT id, title, price_minor, stock, delivery_days, alternative_id FROM items WHERE id = ?")
+    .bind(offerRequest.itemId)
+    .first();
+  if (!row) return error(400, "unknown_item");
+
+  const jwk = readPrivateJwk(env);
+  for (let attempt = 0; attempt < REF_ATTEMPTS; attempt += 1) {
+    const ref = newRef();
+    const statement = await buildStatement(env, row, offerRequest.city, ref, now);
+    const envelope = await signStatement(statement, jwk, KEY_ID);
+    // A ref that another offer already has gives no change. Then try a new ref.
+    const result = await env.DB.prepare("INSERT OR IGNORE INTO offers (ref, envelope, created_at) VALUES (?, ?, ?)")
+      .bind(ref, JSON.stringify(envelope), statement.issued_at)
+      .run();
+    if (result.meta.changes === 1) return json({ ref, kind: statement.kind }, 201);
+  }
+  throw new Error(`No free offer ref after ${REF_ATTEMPTS} attempts.`);
+}
+
+/**
+ * GET /api/offers/:ref
+ *
+ * Return 200 with the stored envelope, or 404 { found: false }.
+ */
+export async function handleGetOffer(env, ref) {
+  if (typeof ref !== "string" || !REF_PATTERN.test(ref)) return json({ found: false }, 404);
+  const row = await env.DB.prepare("SELECT envelope FROM offers WHERE ref = ?").bind(ref).first();
+  if (!row) return json({ found: false }, 404);
+  return json(JSON.parse(row.envelope));
+}
+
+/**
+ * GET /.well-known/firm-offer-key.json
+ *
+ * Return the public key as a JWK Set, with "Access-Control-Allow-Origin: *".
+ */
+export function handleKey(env) {
+  const { kty, crv, x } = readPrivateJwk(env);
+  return json({ keys: [{ kid: KEY_ID, kty, crv, x }] }, 200, {
+    "access-control-allow-origin": "*",
+    "cache-control": "public, max-age=300",
+  });
+}
+
+/**
+ * Route a request under /api/ to its handler.
+ */
+export async function routeApi(request, env) {
+  const { pathname } = new URL(request.url);
+  if (pathname === "/api/items") {
+    return request.method === "GET" ? handleItems(request, env) : error(405, "method_not_allowed");
+  }
+  if (pathname === "/api/offers") {
+    return request.method === "POST" ? handleCreateOffer(request, env) : error(405, "method_not_allowed");
+  }
+  const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
+  if (match) {
+    if (request.method !== "GET") return error(405, "method_not_allowed");
+    let ref;
+    try {
+      ref = decodeURIComponent(match[1]);
+    } catch {
+      return json({ found: false }, 404);
+    }
+    return handleGetOffer(env, ref);
+  }
+  return error(404, "not_found");
+}
