@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Volta Audio: headphones and portable audio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assistant.css">
+  <link rel="stylesheet" href="shop.css">
+  <script type="module" src="shop.js"></script>
+  <script type="module" src="assistant.js"></script>
+</head>
+<body>
+  <header class="shop-header">
+    <h1>Volta Audio</h1>
+    <p>Headphones and portable audio. Delivery to Kyiv, Lviv, Odesa, Warsaw and Berlin.</p>
+    <p class="demo-note">This is a demo shop of the Firm Offer project. It sells nothing and takes no payments.</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="catalog-heading">
+      <h2 id="catalog-heading">Catalog</h2>
+      <p id="catalog-status" role="status">Loading the catalog…</p>
+      <table id="catalog" hidden>
+        <thead>
+          <tr><th scope="col">Model</th><th scope="col">Price</th><th scope="col">Stock</th></tr>
+        </thead>
+        <tbody id="catalog-rows"></tbody>
+      </table>
+    </section>
+
+    <section aria-labelledby="offers-heading">
+      <h2 id="offers-heading">Firm offers</h2>
+      <p>Ask the assistant for a firm offer: the stock, the price and the delivery date for your city. Our server signs each offer with the Volta Audio key. A signed offer is valid for 30 minutes. A request for an offer reserves nothing.</p>
+      <p>Public key: <a href="/.well-known/firm-offer-key.json">/.well-known/firm-offer-key.json</a></p>
+    </section>
+
+    <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask Volta Audio</h2>
+      <p>Name a model and a delivery city. The assistant gets a signed offer and gives you its code.</p>
+      <p class="assistant-note">Your messages and this page's data go to the AI model provider. Volta Audio pays for the default model. You can choose your own provider in the settings below.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shop-footer">
+    <p>Volta Audio, a demo shop. Agent network: <a href="/agent-manifest.json">agent-manifest.json</a></p>
+  </footer>
+</body>
+</html>
