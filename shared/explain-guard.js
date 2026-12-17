@@ -40,6 +40,8 @@ const CURRENCY_AFTER = /^\s*(?:[€$£₴]|(?:eur|euros?|usd|uah|gbp|грн)(?!\
 const MAGNITUDE_AFTER = /^(?:\p{L}|\s+(?:thousand|million|billion|bn|k|m)(?!\p{L}))/iu;
 // A digit run right after a capital letter, or after a capital letter and a hyphen, is part
 // of a model name, for example "H3", "XM5" or "WH-1000".
+// "1st", "2nd": an ordinal is a count, not a magnitude.
+const ORDINAL_AFTER = /^(?:st|nd|rd|th)(?!\p{L})/iu;
 const MODEL_NAME_BEFORE = /\p{Lu}-?$/u;
 
 const REASON_TEXT = {
@@ -191,7 +193,8 @@ function hasOnlyVerifiedNumbers(text, rows) {
     if (marked) return false;
     if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;
     if (dates.has(token) && !magnitude) continue;
-    if (/^\d+$/.test(token) && Number(token) <= rows.length) continue;
+    const countable = !magnitude || ORDINAL_AFTER.test(after);
+    if (/^\d+$/.test(token) && Number(token) <= rows.length && countable) continue;
     return false;
   }
   return true;

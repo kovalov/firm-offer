@@ -185,8 +185,8 @@ for (const text of [
   });
 }
 
-for (const text of ["Volta Audio is at €189k.", "Volta Audio costs €189 thousand.", "Volta Audio costs 189 million."]) {
-  test(`a verified price with a magnitude is replaced: ${text}`, () => {
+for (const text of ["Volta Audio is at €189k.", "Volta Audio costs €189 thousand.", "Volta Audio costs 189 million.", "Volta Audio costs 2k.", "Volta Audio costs 3 thousand euros."]) {
+  test(`a verified price or a count with a magnitude is replaced: ${text}`, () => {
     assertReplaced(text);
   });
 }
