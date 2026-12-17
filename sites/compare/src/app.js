@@ -50,10 +50,10 @@ async function start() {
   // typed in the chat has no form data.
   let request = null;
   let pendingRequest = null;
-  // The references that the model gave to check_offers in this message, and whether it
-  // called check_offers at all.
+  // The references that the model gave to check_offers in this message, and the number
+  // of the message, so a late result does not show under the next request.
   let runRefs = [];
-  let checkedThisRun = false;
+  let message = 0;
   // The state that the table shows now, so the same result is not read twice.
   let shownKey = null;
   let shownRows = new Map();
@@ -62,13 +62,14 @@ async function start() {
     return JSON.stringify([[...refs].sort(), [...gate.allowedHosts()].sort(), [...gate.declinedHosts()].sort()]);
   }
 
-  // Read and show the rows for these references. A result without rows replaces the table
-  // only when show is "always": a message that asked no shop keeps the last table.
-  async function resolveAndShow(refs, show) {
+  // Read and show the rows for these references. A result without rows does not replace
+  // the table: a message that asked no shop keeps the last table.
+  async function resolveAndShow(refs) {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
+    const started = message;
     const rows = await resolveRefs(refs, SHOPS, gate);
-    if (rows.size > 0 || show === "always") {
+    if (rows.size > 0 && started === message) {
       renderResults(results, rows, request ?? { product: "Your request", city: "the city you named", deadline: null });
       shownKey = key;
       shownRows = rows;
@@ -77,9 +78,8 @@ async function start() {
   }
 
   async function check(refs) {
-    checkedThisRun = true;
     runRefs.push(...refs);
-    return rowsForModel(await resolveAndShow(runRefs, "when-rows"));
+    return rowsForModel(await resolveAndShow(runRefs));
   }
   setOfferCheck(check);
 
@@ -88,7 +88,7 @@ async function start() {
     if (detail?.kind !== "run") return;
     if (detail.phase === "start") {
       runRefs = [];
-      checkedThisRun = false;
+      message += 1;
       shownKey = null;
       request = pendingRequest;
       pendingRequest = null;
@@ -102,7 +102,7 @@ async function start() {
       // answers a consent card, and the model can also skip check_offers. Each shop that
       // the buyer allowed or declined then still gets a row. Without a reference that the
       // model carried, no row is confirmed.
-      resolveAndShow(runRefs, checkedThisRun ? "always" : "when-rows")
+      resolveAndShow(runRefs)
         .catch((error) => console.warn("The offer check failed", error));
     }
   });

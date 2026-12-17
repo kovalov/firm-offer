@@ -25,7 +25,8 @@
 //   step that calls the shops, and does not call it again.
 //
 // The main agent calls the shops only when the last user message asks for a firm offer.
-// For any other message it answers with text and calls no tool.
+// For "check the offers again" it calls only website_check_offers, with no refs. For any
+// other message it answers with text and calls no tool.
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -92,7 +93,12 @@ function mainAgent(messages, tools, script) {
   const shopReplies = messages.filter((message) => message.role === "tool" && shopTools.includes(message.name));
   if (!shopReplies.length) {
     const lastUser = [...messages].reverse().find((message) => message.role === "user");
-    if (!/firm offer/i.test(contentText(lastUser?.content))) return { content: "You are welcome." };
+    const text = contentText(lastUser?.content);
+    if (/check the offers again/i.test(text) && !toolResult(messages, "website_check_offers")) {
+      return { tool_calls: [call("website_check_offers", { refs: [] })] };
+    }
+    if (/check the offers again/i.test(text)) return { content: "I checked the offers again." };
+    if (!/firm offer/i.test(text)) return { content: "You are welcome." };
     const request = `Firm offer for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
     const first = script.checkWithShops ? [call("website_check_offers", { refs: [] }, 0)] : [];
     const calls = [...first, ...shopTools.map((name, index) => call(name, { request }, first.length + index))];

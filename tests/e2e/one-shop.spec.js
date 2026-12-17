@@ -196,3 +196,13 @@ test('after "Always allow", a second request without a card gives a new confirme
   await expect(row).toHaveAttribute("data-state", "confirmed");
   await expect(row).not.toHaveAttribute("data-ref", firstRef);
 });
+
+test("a message that calls only check_offers and asks no shop keeps the result table", async ({ page }) => {
+  const row = await askOneShop(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  await page.locator("#ns-input").fill("Please check the offers again");
+  await page.locator("#ns-send").click();
+  await expect(page.locator("#ns-msgs .ns-msg.bot").last()).toHaveText("I checked the offers again.");
+  await waitForTurnEnd(page);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+});
