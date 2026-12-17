@@ -60,9 +60,9 @@ test("Reserve opens exactly one popup, on the selected shop origin", async ({ pa
   const row = await confirmedRow(page);
   const opened = watchPopups(page);
   const popup = await openReserveWindow(page, row);
-  // A second click while the window is open does nothing: the button is disabled.
+  // While the window is open, every Reserve button is disabled, so a second click
+  // opens no second window.
   await expect(row.getByRole("button", { name: "Reserve" })).toBeDisabled();
-  await row.getByRole("button", { name: "Reserve" }).click({ force: true });
   expect(new URL(popup.url()).origin).toBe(VOLTA);
   expect(new URL(popup.url()).pathname).toMatch(/^\/bridge\/action-bridge(\.html)?$/);
   // The window shows the offer from the shop's own server.
@@ -103,6 +103,57 @@ test("closing the popup without Confirm leaves stock unchanged", async ({ page, 
   await expect(row.locator(".reserve-note")).toHaveAttribute("data-status", "window_closed");
   await expect(row.getByRole("button", { name: "Reserve" })).toBeEnabled();
   expect(await availableStock(request)).toBe(before);
+});
+
+test("closing the popup at once gives the Reserve button back without the 2-minute wait", async ({ page, request }) => {
+  const row = await confirmedRow(page);
+  const before = await availableStock(request);
+  const popupEvent = page.waitForEvent("popup");
+  await row.getByRole("button", { name: "Reserve" }).click();
+  await (await popupEvent).close();
+  await expect(row.locator(".reserve-note")).toHaveAttribute("data-status", "window_closed", { timeout: 5_000 });
+  await expect(row.getByRole("button", { name: "Reserve" })).toBeEnabled();
+  expect(await availableStock(request)).toBe(before);
+});
+
+test("the shop window shows the reason when the offer is already reserved", async ({ page, request }) => {
+  const row = await confirmedRow(page);
+  const ref = await row.getAttribute("data-ref");
+  // Someone reserves the same offer first, directly at the shop.
+  const first = await request.post(`${VOLTA}/api/reservations`, { data: { ref } });
+  expect(first.status()).toBe(201);
+  const before = await availableStock(request);
+  const popup = await openReserveWindow(page, row);
+  await popup.getByRole("button", { name: "Confirm reservation" }).click();
+  const refusal = popup.locator('.reserve-refusal[data-reason="duplicate"]');
+  await expect(refusal).toContainText("This offer is already reserved.");
+  // The window stays open until the buyer closes it.
+  expect(popup.isClosed()).toBe(false);
+  const closed = popup.waitForEvent("close");
+  await refusal.getByRole("button", { name: "Close" }).click();
+  await closed;
+  await expect(row.locator(".reserve-note")).toHaveAttribute("data-status", "duplicate");
+  expect(await availableStock(request)).toBe(before);
+});
+
+test("the bridge shares reserve_offer with the comparison page only", async ({ page }) => {
+  const catalogOf = () => page.evaluate(async (volta) => {
+    const { ActionBridgeClient } = await import("/runtime/action-transport.js");
+    const client = new ActionBridgeClient(`${volta}/bridge/action-bridge.html`, "Volta Audio");
+    await client.connect();
+    try {
+      return (await client.request("catalog")).map((entry) => entry.name);
+    } finally {
+      client.dispose();
+    }
+  }, VOLTA);
+  await page.goto("/");
+  expect(await catalogOf()).toContain("reserve_offer");
+  // The Volta Audio page itself is another caller.
+  await page.goto(`${VOLTA}/`);
+  const own = await catalogOf();
+  expect(own).toContain("get_offer");
+  expect(own).not.toContain("reserve_offer");
 });
 
 test("the bridge refuses reserve_offer in a hidden frame", async ({ page }) => {

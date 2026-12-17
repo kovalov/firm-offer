@@ -3,7 +3,9 @@
 // Usage: node scripts/dev.mjs [--env local|test]
 //   Run "npm run build -- --env <same environment>" first. The default is local.
 //   With --env test the script also serves the test shops of "testShops" in
-//   sites.config.json with the runtime's serve_site.mjs (static files, no build).
+//   sites.config.json with the runtime's serve_site.mjs (static files, no build). The
+//   signing shops then start from a new local D1 state in a temporary folder, so the
+//   reservations of an earlier test run do not use up their stock.
 //
 // Each site runs with "wrangler pages dev" from its own folder, so Pages Functions in
 // sites/<site>/functions/ and the bindings in sites/<site>/wrangler.toml apply.
@@ -16,7 +18,9 @@
 // until you stop it with Ctrl+C.
 
 import { spawn, spawnSync } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { access, mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { d1Args } from "./pages-site.mjs";
 import { SKILL_DIR } from "./runtime-pin.mjs";
@@ -92,13 +96,18 @@ async function main() {
   const origins = config.environments[env];
   const waits = [];
   let inspectorPort = FIRST_INSPECTOR_PORT;
+  let persistTo = null;
+  if (env === "test") {
+    persistTo = await mkdtemp(path.join(os.tmpdir(), "firm-offer-test-"));
+    process.once("exit", () => rmSync(persistTo, { recursive: true, force: true }));
+  }
 
   for (const [name, site] of Object.entries(config.sites)) {
     if (!(await exists(path.join(site.dir, "dist")))) {
       throw new Error(`${site.dir}/dist does not exist. Run: npm run build -- --env local`);
     }
     if (await exists(path.join(site.dir, "data/catalog.json"))) {
-      await seedShop(name);
+      await seedShop(name, { persistTo: persistTo ?? undefined });
       if (!(await exists(path.join(site.dir, ".dev.vars")))) {
         const result = spawnSync(process.execPath, ["scripts/gen-shop-key.mjs", name], { stdio: "inherit" });
         if (result.status !== 0) throw new Error(`${name}: gen-shop-key.mjs failed.`);
@@ -108,6 +117,7 @@ async function main() {
     const child = start(name, site.dir, [
       "pages", "dev", "dist", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
       ...(await d1Args(site.dir)),
+      ...(persistTo ? ["--persist-to", persistTo] : []),
     ]);
     waits.push(waitFor(name, origins[name], child));
   }

@@ -81,18 +81,21 @@ export function requestTime(request, env) {
 
 /**
  * The SQL expression for the available stock of the item in the current row of "items":
- * the stock minus the reservations that hold a unit now. A reservation holds a unit from
- * its created_at until created_at plus the hold time. The two parameters are the start
- * of the hold window (now minus the hold time) and now, as ISO times.
+ * the stock minus the reservations that hold a unit now, never below 0. A reservation
+ * holds a unit from its created_at until created_at plus the hold time. Parameter ?1 is
+ * the start of the hold window (now minus the hold time), as an ISO time.
+ *
+ * The window has no upper end. Each request has its own time, and a request that started
+ * earlier can write after a request that started later. Its check must count that hold too.
  */
-const AVAILABLE_STOCK = `(items.stock - (
+const AVAILABLE_STOCK = `MAX(0, items.stock - (
   SELECT COUNT(*) FROM reservations
   JOIN offers ON offers.ref = reservations.ref
   WHERE json_extract(offers.envelope, '$.statement.item.id') = items.id
-    AND reservations.created_at > ?1 AND reservations.created_at <= ?2))`;
+    AND reservations.created_at > ?1))`;
 
-function holdWindow(env, now) {
-  return [new Date(now.getTime() - holdMinutes(env) * 60_000).toISOString(), now.toISOString()];
+function holdStart(env, now) {
+  return new Date(now.getTime() - holdMinutes(env) * 60_000).toISOString();
 }
 
 /**
@@ -117,7 +120,7 @@ export async function handleItems(request, env, now = new Date()) {
   const q = new URL(request.url).searchParams.get("q") ?? "";
   if (q.length > MAX_QUERY_LENGTH) return error(400, "query_too_long");
   const { results } = await env.DB.prepare(`SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock FROM items ORDER BY title`)
-    .bind(...holdWindow(env, now))
+    .bind(holdStart(env, now))
     .all();
   const items = results.map(rowToItem);
   const words = q.split(/\s+/).map(fold).filter((word) => word.length >= 2);
@@ -204,8 +207,8 @@ async function buildStatement(env, row, city, ref, now) {
   // An alternative is given only when it is in stock now.
   let alternative = null;
   if (row.alternative_id) {
-    const other = await env.DB.prepare(`SELECT id, title FROM items WHERE id = ?3 AND ${AVAILABLE_STOCK} > 0`)
-      .bind(...holdWindow(env, now), row.alternative_id)
+    const other = await env.DB.prepare(`SELECT id, title FROM items WHERE id = ?2 AND ${AVAILABLE_STOCK} > 0`)
+      .bind(holdStart(env, now), row.alternative_id)
       .first();
     if (other) alternative = { id: other.id, title: other.title };
   }
@@ -224,9 +227,9 @@ export async function handleCreateOffer(request, env, now = new Date()) {
   const offerRequest = { itemId: body.item_id, city: body.city };
   if (!CITIES.includes(offerRequest.city)) return error(400, "unknown_city");
   const row = await env.DB.prepare(
-    `SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock, delivery_days, alternative_id FROM items WHERE id = ?3`,
+    `SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock, delivery_days, alternative_id FROM items WHERE id = ?2`,
   )
-    .bind(...holdWindow(env, now), offerRequest.itemId)
+    .bind(holdStart(env, now), offerRequest.itemId)
     .first();
   if (!row) return error(400, "unknown_item");
 
@@ -288,9 +291,9 @@ export async function handleReserve(request, env, now = new Date()) {
   const reservationId = `RSV-${newRef()}`;
   const result = await env.DB.prepare(
     `INSERT OR IGNORE INTO reservations (id, ref, created_at)
-     SELECT ?3, ?4, ?2 WHERE (SELECT ${AVAILABLE_STOCK} FROM items WHERE id = ?5) > 0`,
+     SELECT ?2, ?3, ?4 WHERE (SELECT ${AVAILABLE_STOCK} FROM items WHERE id = ?5) > 0`,
   )
-    .bind(...holdWindow(env, now), reservationId, ref, statement.item.id)
+    .bind(holdStart(env, now), reservationId, ref, now.toISOString(), statement.item.id)
     .run();
   if (result.meta.changes === 1) return json({ reservation_id: reservationId }, 201);
   return refusal((await reserved()) ? "duplicate" : "out_of_stock");

@@ -465,3 +465,15 @@ test("x-test-now is ignored when TEST_CLOCK is not set", async () => {
     await plain.stop();
   }
 });
+
+test("a reservation with an earlier time still counts the holds made after that time", async () => {
+  // Each request has its own time. A request that started earlier can write after a
+  // request that started later. Its stock check must still count the later holds.
+  const now = testDay();
+  const stock = item("kite-open-ear").stock;
+  const offers = [];
+  for (let i = 0; i <= stock; i += 1) offers.push(await offerAt(now, "kite-open-ear"));
+  for (const { ref } of offers.slice(0, stock)) assert.equal((await reserveAt(now + 1000, ref)).status, 201);
+  await expect409(await reserveAt(now, offers[stock].ref), "out_of_stock");
+  assert.equal(await stockAt(now + 1000, "kite-open-ear"), 0);
+});
