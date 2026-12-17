@@ -281,6 +281,8 @@ test("unknown methods and paths under /api return 405 or 404", async () => {
 // Reservations (Task 7). Each test runs at its own time on the test clock, some days
 // after the real time. So the holds of one test do not change the stock of another test.
 
+// Each test must use a later time than every earlier test: a hold counts in every hold
+// window that starts before it.
 let nextDay = 10;
 
 function clockAt(time) {

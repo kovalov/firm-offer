@@ -1,5 +1,7 @@
 // End-to-end tests of the Reserve button (Task 7) with the scripted model (stub-model.js).
-// "npm run dev" must run. The reservation runs in a window on the shop's origin.
+// "npm run dev -- --env test" must run. The reservation runs in a window on the shop's
+// origin. Two tests hold one unit of Sonar SX-200 (stock 4) for 15 minutes, so one dev
+// server takes two runs of this file in 15 minutes. Restart dev before a third run.
 
 import { test, expect } from "@playwright/test";
 import { installStubModel } from "./stub-model.js";
@@ -105,9 +107,12 @@ test("closing the popup without Confirm leaves stock unchanged", async ({ page, 
   expect(await availableStock(request)).toBe(before);
 });
 
-test("closing the popup at once gives the Reserve button back without the 2-minute wait", async ({ page, request }) => {
+test("closing the popup before the bridge answers gives the Reserve button back without the 2-minute wait", async ({ page, request }) => {
   const row = await confirmedRow(page);
   const before = await availableStock(request);
+  // The window gets a page without the bridge, so nothing in it answers the page.
+  await page.context().route(`${VOLTA}/bridge/action-bridge*`, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>No bridge</title>" }));
   const popupEvent = page.waitForEvent("popup");
   await row.getByRole("button", { name: "Reserve" }).click();
   await (await popupEvent).close();
