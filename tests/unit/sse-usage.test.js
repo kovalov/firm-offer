@@ -1,0 +1,121 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fc from "fast-check";
+import { createUsageScanner, parseCostMicros } from "../../worker/src/sse-usage.js";
+
+const encoder = new TextEncoder();
+
+function sse(objects, { eol = "\n", done = true } = {}) {
+  const lines = objects.map((object) => `data: ${JSON.stringify(object)}${eol}${eol}`);
+  if (done) lines.push(`data: [DONE]${eol}${eol}`);
+  return lines.join("");
+}
+
+function scan(chunks) {
+  const scanner = createUsageScanner();
+  for (const chunk of chunks) scanner.push(typeof chunk === "string" ? encoder.encode(chunk) : chunk);
+  return scanner.finish();
+}
+
+const contentChunk = (text) => ({ choices: [{ index: 0, delta: { content: text } }] });
+const usageChunk = (usage) => ({ choices: [], usage });
+const otariUsage = {
+  completion_tokens: 309,
+  prompt_tokens: 3263,
+  total_tokens: 3572,
+  estimated_cost: 0.00048675700000000004,
+  cost_usd: "0.000487",
+  pricing_source: "deployment",
+  tool_cost_usd: "0.000000",
+};
+
+test("parseCostMicros reads a decimal string in millionths of a dollar", () => {
+  assert.equal(parseCostMicros("0.000487"), 487);
+  assert.equal(parseCostMicros("20"), 20_000_000);
+  assert.equal(parseCostMicros("1.5"), 1_500_000);
+  assert.equal(parseCostMicros("0.0000005"), 1);
+  assert.equal(parseCostMicros("0.0000004"), 0);
+  assert.equal(parseCostMicros("0.000000"), 0);
+});
+
+test("parseCostMicros reads a number", () => {
+  assert.equal(parseCostMicros(0.00048675700000000004), 487);
+  assert.equal(parseCostMicros(20), 20_000_000);
+});
+
+test("parseCostMicros returns null for a value that is not a cost", () => {
+  for (const value of [null, undefined, "", "abc", "-1", -1, "1e3", Number.NaN, Infinity, {}, "0.1.2"]) {
+    assert.equal(parseCostMicros(value), null, `value ${String(value)}`);
+  }
+});
+
+test("scanner reads cost_usd from the usage chunk of an Otari stream", () => {
+  const result = scan([sse([contentChunk("Hello"), contentChunk(" there"), usageChunk(otariUsage)])]);
+  assert.deepEqual(result, { costMicros: 487, sawUsage: true });
+});
+
+test("scanner uses estimated_cost when cost_usd is missing", () => {
+  const { cost_usd, ...usage } = otariUsage;
+  const result = scan([sse([contentChunk("x"), usageChunk(usage)])]);
+  assert.deepEqual(result, { costMicros: 487, sawUsage: true });
+});
+
+test("scanner reports usage without a cost as sawUsage with a null cost", () => {
+  const result = scan([sse([usageChunk({ prompt_tokens: 3, completion_tokens: 1 })])]);
+  assert.deepEqual(result, { costMicros: null, sawUsage: true });
+});
+
+test("scanner returns no usage for a stream without a usage chunk", () => {
+  const result = scan([sse([contentChunk("a"), contentChunk("b")])]);
+  assert.deepEqual(result, { costMicros: null, sawUsage: false });
+});
+
+test("scanner uses the last usage chunk when the stream has more than one", () => {
+  const result = scan([sse([usageChunk({ cost_usd: "0.000100" }), usageChunk({ cost_usd: "0.000250" })])]);
+  assert.equal(result.costMicros, 250);
+});
+
+test("scanner reads CRLF line ends", () => {
+  const result = scan([sse([contentChunk("a"), usageChunk(otariUsage)], { eol: "\r\n" })]);
+  assert.equal(result.costMicros, 487);
+});
+
+test("scanner reads a last line that has no line end", () => {
+  const text = `data: ${JSON.stringify(contentChunk("a"))}\n\ndata: ${JSON.stringify(usageChunk(otariUsage))}`;
+  assert.equal(scan([text]).costMicros, 487);
+});
+
+test("scanner ignores a data line that is not JSON", () => {
+  const text = `data: {not json\n\n${sse([usageChunk(otariUsage)])}`;
+  assert.equal(scan([text]).costMicros, 487);
+});
+
+test("scanner gives the same result for every split of the byte stream", () => {
+  const usage = fc.record({
+    cost_usd: fc.integer({ min: 0, max: 99_999_999 }).map((micros) => (micros / 1e6).toFixed(6)),
+  });
+  const content = fc.string({ unit: "grapheme", maxLength: 20 }).map(contentChunk);
+  const stream = fc.record({
+    before: fc.array(content, { maxLength: 4 }),
+    usage,
+    after: fc.array(content, { maxLength: 2 }),
+    eol: fc.constantFrom("\n", "\r\n"),
+  });
+  fc.assert(
+    fc.property(stream, fc.array(fc.nat(), { maxLength: 12 }), ({ before, usage, after, eol }, cuts) => {
+      const bytes = encoder.encode(sse([...before, usageChunk(usage), ...after], { eol }));
+      const whole = scan([bytes]);
+      const points = [...new Set(cuts.map((cut) => cut % (bytes.length + 1)))].sort((a, b) => a - b);
+      const pieces = [];
+      let start = 0;
+      for (const point of points) {
+        pieces.push(bytes.slice(start, point));
+        start = point;
+      }
+      pieces.push(bytes.slice(start));
+      const split = scan(pieces);
+      assert.deepEqual(split, whole);
+      assert.equal(whole.costMicros, parseCostMicros(usage.cost_usd));
+    }),
+  );
+});
