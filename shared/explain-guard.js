@@ -6,12 +6,13 @@
 // so each number in its text is suspect. The guard keeps a number only when it is:
 // - a verified price of a confirmed row (groups 1 and 2), in a usual EUR format;
 // - a verified delivery date of a confirmed row, in a usual date format;
-// - a count of shops, from 0 to the number of rows, without a currency mark;
+// - a count of shops, from 0 to the number of rows, without a currency mark, as an ordinal
+//   or before a word such as "shops", "offers" or "of";
 // - part of a name from the rows (shop origin, host, shop name, and item names of confirmed
 //   and out_of_stock rows), when the name has a letter;
 // - digits right after a capital letter, or a capital letter and a hyphen, without a currency
 //   mark: a model name such as "H3" or "WH-1000XM5".
-// A price or a date followed by a magnitude ("189k", "189 thousand") is not kept.
+// A price or a date followed by a magnitude ("189k", "189 thousand", "189 grand") is not kept.
 // Before the check, the text is normalized with NFKC and loses its invisible format characters.
 // For any other number, the guard replaces the full text with a summary from the rows.
 
@@ -37,11 +38,13 @@ const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu
 const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}-?$/u;
 const CURRENCY_AFTER = /^\s*(?:[€$£₴]|(?:eur|euros?|usd|uah|gbp|грн)(?!\p{L}))/iu;
 // "189k", "189th", "189 thousand": the number is not the price itself.
-const MAGNITUDE_AFTER = /^(?:\p{L}|\s+(?:thousand|million|billion|bn|k|m)(?!\p{L}))/iu;
+const MAGNITUDE_AFTER = /^(?:\p{L}|[\s-]+(?:hundred|thousand|million|billion|grand|bn|k|m|cents?)(?!\p{L}))/iu;
 // A digit run right after a capital letter, or after a capital letter and a hyphen, is part
 // of a model name, for example "H3", "XM5" or "WH-1000".
-// "1st", "2nd": an ordinal is a count, not a magnitude.
+// A small number is a count of shops only before one of these words, or as an ordinal
+// ("1st", "2nd"). "3 dollars", "3 hundred", "3%" and "3 days" are not counts.
 const ORDINAL_AFTER = /^(?:st|nd|rd|th)(?!\p{L})/iu;
+const COUNT_NOUN_AFTER = /^[\s-]+(?:shops?|stores?|sellers?|retailers?|offers?|sites?|of|out)(?!\p{L})/iu;
 const MODEL_NAME_BEFORE = /\p{Lu}-?$/u;
 
 const REASON_TEXT = {
@@ -193,7 +196,7 @@ function hasOnlyVerifiedNumbers(text, rows) {
     if (marked) return false;
     if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;
     if (dates.has(token) && !magnitude) continue;
-    const countable = !magnitude || ORDINAL_AFTER.test(after);
+    const countable = ORDINAL_AFTER.test(after) || COUNT_NOUN_AFTER.test(after);
     if (/^\d+$/.test(token) && Number(token) <= rows.length && countable) continue;
     return false;
   }

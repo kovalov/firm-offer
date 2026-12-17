@@ -251,6 +251,34 @@ test("a count of shops up to the number of rows is kept", () => {
   assertKept("2 of 4 shops gave a confirmed offer. The 1st one is the best.");
 });
 
+for (const text of [
+  "Volta Audio costs 3 hundred euros.",
+  "Volta Audio costs 3-thousand.",
+  "Volta Audio costs 2 grand.",
+  "Volta Audio costs 3 cents.",
+  "Volta Audio costs 3 dollars.",
+  "Volta Audio costs 3 евро.",
+  "Volta Audio is 3% cheaper.",
+  "Volta Audio delivers in 3 days.",
+  "Volta Audio costs 3.",
+]) {
+  test(`a small number that is not a count of shops is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of ["All 3 shops answered.", "3 of them gave a confirmed offer.", "2 out of 4 stores answered.", "Volta Audio is the 2nd offer."]) {
+  test(`a count of shops is kept: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+for (const text of ["Volta Audio costs €189 hundred.", "Volta Audio costs €189-thousand.", "Volta Audio costs 189 grand."]) {
+  test(`a verified price with a magnitude word is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
 test("a count of shops over the number of rows is replaced", () => {
   assertReplaced("5 shops gave a confirmed offer.");
 });
