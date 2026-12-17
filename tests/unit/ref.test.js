@@ -82,6 +82,19 @@ test("normalizeRef keeps a bare reference that starts with REF", () => {
   assert.equal(normalizeRef("REF7KQ2M"), "REF7KQ2M");
 });
 
+test("normalizeRef keeps a reference that starts with REF after an OFFER label", () => {
+  assert.equal(normalizeRef("OFFER REF7KQ2M"), "REF7KQ2M");
+  assert.equal(normalizeRef("  OFFER REF7KQ2M  "), "REF7KQ2M");
+  assert.equal(normalizeRef("OFFER: REF7KQ2M"), "REF7KQ2M");
+  assert.equal(normalizeRef("OFFER REF REF7KQ2M"), "REF7KQ2M");
+});
+
+test("normalizeRef accepts a label with Markdown, an underscore, a hyphen or an apostrophe", () => {
+  for (const text of ["**OFFER:** 7KQ2MXRA", "offer_ref: 7KQ2MXRA", "Offer-code: 7KQ2MXRA", "Volta Audio's offer: 7KQ2MXRA", "Ref. 7KQ2MXRA"]) {
+    assert.equal(normalizeRef(text), "7KQ2MXRA", text);
+  }
+});
+
 test("normalizeRef removes brackets, smart quotes, dashes and zero-width spaces", () => {
   for (const text of ["[7KQ2MXRA]", "(7KQ2MXRA)", "<7KQ2MXRA>", "#7KQ2MXRA", "\u201c7KQ2MXRA\u201d", "7KQ2\u2013MXRA", "7KQ2\u200bMXRA"]) {
     assert.equal(normalizeRef(text), "7KQ2MXRA", text);

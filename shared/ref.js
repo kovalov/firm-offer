@@ -32,17 +32,18 @@ export function newRef() {
 export function normalizeRef(text) {
   if (typeof text !== "string") return null;
   let value = text.toUpperCase().replace(/[\u200B-\u200D\uFEFF]/g, "");
-  // A label such as "OFFER:" or "Volta Audio offer:" ends at the last colon. A label has
-  // only letters and spaces, so text with a second reference before the colon fails.
+  // A label such as "OFFER:", "**Offer:**" or "offer_ref:" ends at the last colon. A label
+  // has no digits and no commas, so most text with a second reference before the colon
+  // fails. A second reference without digits is not detected.
   const colon = value.lastIndexOf(":");
   if (colon >= 0) {
-    if (!/^[A-Z ]*$/.test(value.slice(0, colon))) return null;
+    if (!/^[A-Z \u00A0*_\-'\u2019#().]*$/.test(value.slice(0, colon))) return null;
     value = value.slice(colon + 1);
   }
   // A label without a colon. A reference never contains "O", so it never starts with
   // "OFFER" or "CODE". "REF" is a label only when a space follows it, because a
   // reference can start with "REF".
-  value = value.trim().replace(/^(?:OFFER(?:\s+(?:CODE|REF|REFERENCE))?\s*|CODE\s*|(?:REF|REFERENCE)\s+)/, "");
+  value = value.trim().replace(/^(?:OFFER(?:\s+(?:CODE|REF|REFERENCE)(?=\s))?\s*|CODE\s*|(?:REF|REFERENCE)\.?\s+)/, "");
   value = value.replace(/[\s\-\u2010-\u2015`'"\u2018\u2019\u201C\u201D*.,;#()[\]<>]/g, "");
   return REF_PATTERN.test(value) ? value : null;
 }
