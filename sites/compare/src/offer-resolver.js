@@ -1,0 +1,149 @@
+// Find and check the offer behind each reference that the model gave to check_offers.
+//
+// The model carries only a short reference. The code reads the signed offer itself, with
+// the read action get_offer of the shop's own bridge, and checks the signature with the
+// key that the shop publishes on its own origin. The code asks only the shops that the
+// buyer allowed in this message (the consent gate). It finds the shop for a reference by
+// the reference: a reference counts for a shop only when the reply of that shop's agent
+// in this message holds it. The shop name in the model's text is never used.
+
+import { ActionBridgeClient } from "./runtime/action-transport.js";
+import { verifyEnvelope } from "./shared/offer.js";
+import { normalizeRef } from "./shared/ref.js";
+
+const BRIDGE_PATH = "/bridge/action-bridge.html";
+const KEY_PATH = "/.well-known/firm-offer-key.json";
+const READ_TIMEOUT_MS = 15_000;
+
+class Unreachable extends Error {}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Unreachable(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Get each valid reference from a text, one line at a time.
+ */
+export function refsInText(text) {
+  const found = new Set();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const ref = normalizeRef(line);
+    if (ref) found.add(ref);
+  }
+  return found;
+}
+
+/**
+ * Read the offers with these references from the bridge of one shop.
+ * Return a map ref -> envelope or { found: false }.
+ */
+async function readOffers(shop, refs) {
+  const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
+  const envelopes = new Map();
+  try {
+    await withTimeout(client.connect(false), READ_TIMEOUT_MS, `The bridge of ${shop.name} did not answer.`);
+    for (const ref of refs) {
+      const envelope = await withTimeout(
+        client.request("execute", { name: "get_offer", args: { ref }, requestId: crypto.randomUUID() }),
+        READ_TIMEOUT_MS,
+        `${shop.name} did not answer.`,
+      );
+      envelopes.set(ref, envelope);
+    }
+  } catch (error) {
+    throw new Unreachable(String(error?.message ?? error));
+  } finally {
+    client.dispose();
+  }
+  return envelopes;
+}
+
+async function readKeys(shop) {
+  try {
+    const response = await fetch(new URL(KEY_PATH, shop.origin).href, { cache: "no-store", credentials: "omit" });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveShop(shop, host, modelRefs, gate, now) {
+  const unconfirmed = (reason) => ({ shop, state: "unconfirmed", reason });
+  const replies = gate.replies(host);
+  // The buyer allowed the shop, but its network gave no answer in this message.
+  if (!replies.length) return unconfirmed("shop_unreachable");
+
+  const shopRefs = new Set();
+  for (const text of replies) for (const ref of refsInText(text)) shopRefs.add(ref);
+  if (!shopRefs.size) return unconfirmed("no_offer_ref");
+
+  // The model must carry the same reference that the shop wrote.
+  const candidates = [...shopRefs].filter((ref) => modelRefs.has(ref));
+  if (!candidates.length) return unconfirmed("offer_not_found");
+
+  let envelopes;
+  try {
+    envelopes = await readOffers(shop, candidates);
+  } catch {
+    return unconfirmed("shop_unreachable");
+  }
+
+  let keys;
+  let last = unconfirmed("offer_not_found");
+  for (const ref of candidates) {
+    const envelope = envelopes.get(ref);
+    if (!envelope || envelope.found === false) continue;
+    keys ??= await readKeys(shop);
+    if (!keys) return unconfirmed("key_unavailable");
+    const result = await verifyEnvelope(envelope, { expectedShop: shop.origin, keys, now: now() });
+    if (result.state === "unconfirmed") {
+      last = unconfirmed(result.reason);
+      continue;
+    }
+    // verifyEnvelope does not compare the reference. An offer with another reference is
+    // not the offer that the model gave.
+    if (result.statement.ref !== ref) {
+      last = unconfirmed("offer_not_found");
+      continue;
+    }
+    return { shop, state: result.state, statement: result.statement, ref };
+  }
+  return last;
+}
+
+/**
+ * Build one row for each shop that the buyer allowed or declined in this message.
+ *
+ * refs: the references that the model gave to check_offers, in any written form.
+ * shops: [{ id, name, origin }] from shops.js.
+ * gate: the consent gate of this page.
+ * Return a Map shopOrigin -> RowResult. A RowResult is { shop, state, reason } for
+ * "unconfirmed", or { shop, state, statement, ref } for "confirmed" and "out_of_stock".
+ * Shops that this message did not ask get no row.
+ */
+export async function resolveRefs(refs, shops, gate, { now = () => new Date() } = {}) {
+  const modelRefs = new Set();
+  for (const value of Array.isArray(refs) ? refs : []) {
+    for (const ref of refsInText(typeof value === "string" ? value : "")) modelRefs.add(ref);
+  }
+  const allowed = gate.allowedHosts();
+  const declined = gate.declinedHosts();
+  const rows = new Map();
+  await Promise.all(
+    shops.map(async (shop) => {
+      const host = new URL(shop.origin).host;
+      if (allowed.has(host)) {
+        rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now));
+      } else if (declined.has(host)) {
+        rows.set(shop.origin, { shop, state: "unconfirmed", reason: "consent_declined" });
+      }
+    }),
+  );
+  // Keep the order of shops.js, whatever order the reads finished in.
+  return new Map(shops.filter((shop) => rows.has(shop.origin)).map((shop) => [shop.origin, rows.get(shop.origin)]));
+}

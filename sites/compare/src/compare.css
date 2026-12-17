@@ -1,0 +1,16 @@
+/* Layout of the Firm Offer page. Task 19 sets the final look. */
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f2328; background: #ffffff; }
+.site-header, main, .site-footer { max-width: 1200px; margin: 0 auto; padding: 16px 24px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+#request-form { display: grid; gap: 12px; max-width: 420px; }
+#request-form label { display: grid; gap: 4px; font-weight: 600; }
+#request-form input, #request-form select { font: inherit; padding: 6px 8px; }
+#request-form button { justify-self: start; font: inherit; font-weight: 600; padding: 8px 16px; }
+.private-note { margin: 0; color: #59636e; font-size: 14px; }
+#results { margin-top: 32px; }
+#results-table { border-collapse: collapse; width: 100%; }
+#results-table th, #results-table td { border-bottom: 1px solid #d0d7de; padding: 8px; text-align: left; vertical-align: top; }
+.assistant { margin-top: 0; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+}

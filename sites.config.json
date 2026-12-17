@@ -1,6 +1,6 @@
 {
   "sites": {
-    "compare": { "dir": "sites/compare", "protocol": "firm-offer", "port": 8788 },
+    "compare": { "dir": "sites/compare", "protocol": "firm-offer", "port": 8788, "shared": true },
     "volta": { "dir": "sites/shop-volta", "protocol": "volta-audio", "port": 8791 },
     "northbeam": { "dir": "sites/shop-northbeam", "protocol": "northbeam-electronics", "port": 8792 },
     "corner": { "dir": "sites/shop-corner", "protocol": "corner-gadget", "port": 8793 }

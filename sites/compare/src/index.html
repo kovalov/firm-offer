@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Firm Offer: signed offers from shops before you pay</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assistant.css">
+  <link rel="stylesheet" href="compare.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <h1>Firm Offer</h1>
+    <p>Before you pay, see which shops make a firm promise of stock, price and delivery date. Each shop signs its offer. The page checks each signature itself.</p>
+  </header>
+
+  <main>
+    <div class="layout">
+      <section aria-labelledby="request-heading">
+        <h2 id="request-heading">Your request</h2>
+        <form id="request-form">
+          <label>Product
+            <input name="product" required maxlength="80" placeholder="Sonar SX-200">
+          </label>
+          <label>Delivery city
+            <select name="city">
+              <option>Kyiv</option>
+              <option>Lviv</option>
+              <option>Odesa</option>
+              <option>Warsaw</option>
+              <option>Berlin</option>
+            </select>
+          </label>
+          <label>Needed by
+            <input name="deadline" type="date">
+          </label>
+          <label>Maximum price, EUR
+            <input name="max_price_eur" type="number" min="1" step="1">
+          </label>
+          <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
+          <button type="submit" disabled>Find firm offers</button>
+        </form>
+
+        <section id="results" aria-labelledby="results-heading" hidden>
+          <h2 id="results-heading">Results</h2>
+          <p id="results-status" role="status"></p>
+          <table id="results-table" hidden>
+            <thead>
+              <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th></tr>
+            </thead>
+            <tbody id="results-rows"></tbody>
+          </table>
+        </section>
+      </section>
+
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Assistant</h2>
+        <p class="assistant-note">Your request goes to the AI model provider. Firm Offer pays for the default model. You can choose your own provider in the settings below.</p>
+        <p id="assistant-status" role="status">Connecting the assistant…</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <p>Firm Offer. Agent network: <a href="/agent-manifest.json">agent-manifest.json</a></p>
+  </footer>
+</body>
+</html>

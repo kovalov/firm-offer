@@ -5,7 +5,8 @@
 // For each site in sites.config.json the script:
 // 1. Copies sites/<site>/src/ into dist/ and replaces each {{origin:<name>}} token in text
 //    files with the origin of <name> for the environment.
-// 2. Copies the vendored runtime into dist/runtime/ without changes.
+// 2. Copies the vendored runtime into dist/runtime/ without changes. A site with
+//    "shared": true in sites.config.json also gets the modules of shared/ in dist/shared/.
 // 3. Adds the manifest fields that build_network.mjs at the pinned commit requires
 //    (llm_router.byok_router, linking, agent_mcp, actions.bridge), when the site has a manifest.
 // 4. Runs build_network.mjs for each network in the manifest.
@@ -132,6 +133,9 @@ async function buildSite(name, site, origins) {
     await copySource(srcDir, distDir, origins);
   }
   await cp(path.join(SKILL_DIR, "runtime"), path.join(distDir, "runtime"), { recursive: true });
+  if (site.shared === true) {
+    await cp("shared", path.join(distDir, "shared"), { recursive: true });
+  }
 
   const manifestFile = path.join(distDir, "agent-manifest.json");
   let manifest = null;

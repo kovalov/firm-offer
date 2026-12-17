@@ -12,5 +12,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:8788",
     trace: "off",
+    // The browser build that @playwright/test 1.66 expects is not installed on this
+    // machine. The installed Google Chrome runs the tests instead.
+    channel: "chrome",
   },
 });
