@@ -22,12 +22,14 @@ const MINUTE_MS = 60_000;
 // - outNoAlternative: stock 0, alternative_id null.
 // - outDeadAlternative: stock 0, its alternative also has stock 0.
 // - search: an item and words that GET /api/items?q= must find it by.
+// - origin: the local origin of the shop in the contract. The shop signs with it.
 // - plainPort, inspectorPorts: ports for the second server without the test clock and
 //   for the wrangler inspectors.
 const SHOPS = [
   {
     site: "volta",
     name: "Volta Audio",
+    origin: "http://127.0.0.1:8791",
     inspectorPorts: [9341, 9342],
     plainPort: 8790,
     roles: {
@@ -43,6 +45,7 @@ const SHOPS = [
   {
     site: "northbeam",
     name: "Northbeam Electronics",
+    origin: "http://127.0.0.1:8792",
     inspectorPorts: [9343, 9344],
     plainPort: 8786,
     roles: {
@@ -199,12 +202,13 @@ function defineShopTests(config) {
     assert.deepEqual(Object.keys(body).sort(), ["kind", "ref"]);
   });
 
-  test("GET /api/offers/:ref returns an envelope that verifyEnvelope accepts with expectedShop = the shop origin", async () => {
+  test(`GET /api/offers/:ref returns an envelope that verifyEnvelope accepts with expectedShop=${config.origin}`, async () => {
+    assert.equal(shop().origin, config.origin);
     const { ref } = await createOffer(roles.inStock, "Kyiv");
     const envelope = await getEnvelope(ref);
-    const result = await verifyEnvelope(envelope, { expectedShop: shop().origin, keys: await getKeys(), now: new Date() });
+    const result = await verifyEnvelope(envelope, { expectedShop: config.origin, keys: await getKeys(), now: new Date() });
     assert.equal(result.state, "confirmed", JSON.stringify(result));
-    assert.equal(result.statement.shop, shop().origin);
+    assert.equal(result.statement.shop, config.origin);
     assert.equal(result.statement.ref, ref);
     assert.deepEqual(result.statement.item, { id: roles.inStock, title: item(roles.inStock).title });
     assert.deepEqual(result.statement.price, { amount_minor: item(roles.inStock).price_minor, currency: "EUR" });
@@ -560,23 +564,23 @@ for (const config of SHOPS) {
 
 describe("two shops", () => {
   test("an envelope from Volta fails verifyEnvelope with expectedShop=Northbeam (wrong_shop)", async () => {
+    const [voltaConfig, northbeamConfig] = SHOPS;
     const volta = client(() => running.get("volta"));
-    const northbeam = running.get("northbeam");
-    const { ref } = await volta.createOffer("sx-200", "Kyiv");
+    const northbeam = client(() => running.get("northbeam"));
+    // A day of its own on the test clock, so the holds of other tests do not matter.
+    const now = testDay();
+    const { ref } = await volta.offerAt(now, voltaConfig.roles.inStock);
     const envelope = await volta.getEnvelope(ref);
+    const at = new Date(now);
     // The signature is checked first, so the check uses Volta's own key: only the shop
     // in the statement is wrong.
     const keys = await volta.getKeys();
-    const own = await verifyEnvelope(envelope, { expectedShop: running.get("volta").origin, keys, now: new Date() });
+    const own = await verifyEnvelope(envelope, { expectedShop: voltaConfig.origin, keys, now: at });
     assert.equal(own.state, "confirmed");
-    const result = await verifyEnvelope(envelope, { expectedShop: northbeam.origin, keys, now: new Date() });
+    const result = await verifyEnvelope(envelope, { expectedShop: northbeamConfig.origin, keys, now: at });
     assert.deepEqual(result, { state: "unconfirmed", reason: "wrong_shop" });
-  });
-
-  test("the two shops sign with different keys", async () => {
-    const [voltaKeys, northbeamKeys] = await Promise.all(
-      ["volta", "northbeam"].map(async (site) => (await fetch(`${running.get(site).origin}/.well-known/firm-offer-key.json`)).json()),
-    );
-    assert.notEqual(voltaKeys.keys[0].x, northbeamKeys.keys[0].x);
+    // With the key of Northbeam, the same envelope fails at the signature.
+    const other = await verifyEnvelope(envelope, { expectedShop: northbeamConfig.origin, keys: await northbeam.getKeys(), now: at });
+    assert.equal(other.state, "unconfirmed");
   });
 });

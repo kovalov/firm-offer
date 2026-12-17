@@ -7,6 +7,8 @@
 //    files with the origin of <name> for the environment. A site with "shopSite": [<layer>, …]
 //    in sites.config.json first gets the shared shop code of shop-site/<layer>/ in the same
 //    way. Its own src/ comes last, so a file in src/ replaces a shared file of the same name.
+//    The shared code reads the shop's name and catalog address from src/shop-config.js.
+//    The layer "signing" needs the layer "common" (the shop window loads its shop.css).
 // 2. Copies the vendored runtime into dist/runtime/ without changes. A site with
 //    "shared": true in sites.config.json also gets the modules of shared/ in dist/shared/.
 // 3. Adds the manifest fields that build_network.mjs at the pinned commit requires
@@ -193,6 +195,9 @@ async function buildSite(name, site, origins, testShops = []) {
   if (hasSource) {
     await copySource(srcDir, distDir, origins);
   }
+  if ((site.shopSite ?? []).length > 0 && !(await exists(path.join(distDir, "shop-config.js")))) {
+    throw new Error(`${name}: a site with shared shop layers needs ${srcDir}/shop-config.js.`);
+  }
   if (site.testShops === true && testShops.length > 0) {
     await addTestShops(distDir, testShops);
   }
@@ -209,7 +214,7 @@ async function buildSite(name, site, origins, testShops = []) {
     for (const network of manifest.networks ?? []) {
       const hocon = path.join(distDir, `${network.name}.hocon`);
       if (!(await exists(hocon))) {
-        throw new Error(`${name}: the manifest names network "${network.name}", but ${srcDir}/${network.name}.hocon does not exist.`);
+        throw new Error(`${name}: the manifest names network "${network.name}", but ${distDir}/${network.name}.hocon does not exist after the copy of ${srcDir} and its shop layers.`);
       }
       const result = spawnSync(
         process.execPath,
