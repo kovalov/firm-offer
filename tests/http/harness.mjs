@@ -6,6 +6,7 @@
 // .dev.vars are not used.
 
 import { spawn, spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -101,11 +102,12 @@ export async function startShop(site, { inspectorPort }) {
     });
   // The child leads its own group, so Ctrl+C on the test run does not reach it.
   // Stop the group when the test process stops for any reason.
-  const killOnExit = () => signalGroup("SIGKILL");
-  const killOnSignal = (signal) => {
+  const killOnExit = () => {
     signalGroup("SIGKILL");
-    process.exit(signal === "SIGINT" ? 130 : 143);
+    rmSync(persistTo, { recursive: true, force: true });
   };
+  // process.exit() runs killOnExit, which also removes the state folder.
+  const killOnSignal = (signal) => process.exit(signal === "SIGINT" ? 130 : 143);
   process.once("exit", killOnExit);
   process.once("SIGINT", killOnSignal);
   process.once("SIGTERM", killOnSignal);

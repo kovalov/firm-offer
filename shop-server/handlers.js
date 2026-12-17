@@ -231,7 +231,9 @@ export function handleKey(env) {
  * Log a failure without request data or secret values, and return 500.
  */
 function serverError(failure) {
-  console.error(`Shop server error: ${failure instanceof SetupError ? failure.message : failure?.name ?? "unknown"}`);
+  // Messages of setup faults and of runtime errors (such as D1) contain no secret values.
+  // Request bodies are never logged.
+  console.error(`Shop server error: ${failure?.name ?? "Error"}: ${failure?.message ?? "unknown"}`);
   return error(500, "server_error");
 }
 

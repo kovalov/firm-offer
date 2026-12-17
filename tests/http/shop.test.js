@@ -138,10 +138,19 @@ test("POST /api/offers for an item with stock 0 returns kind out_of_stock with a
   assert.deepEqual(result.statement.alternative, { id: "kite-open-ear", title: item("kite-open-ear").title });
 });
 
-test("POST /api/offers for an item with stock 0 whose alternative is also out of stock returns alternative null", async () => {
+test("POST /api/offers for an item with stock 0 and no alternative returns out_of_stock with alternative null", async () => {
   assert.equal(item("pulse-mini").stock, 0);
-  assert.equal(item(item("pulse-mini").alternative_id).stock, 0);
+  assert.equal(item("pulse-mini").alternative_id, null);
   const { ref, kind } = await createOffer("pulse-mini", "Berlin");
+  assert.equal(kind, "out_of_stock");
+  const { statement } = await getEnvelope(ref);
+  assert.equal(statement.alternative, null);
+});
+
+test("POST /api/offers for an item with stock 0 whose alternative is also out of stock returns alternative null", async () => {
+  assert.equal(item("pulse-max").stock, 0);
+  assert.equal(item(item("pulse-max").alternative_id).stock, 0);
+  const { ref, kind } = await createOffer("pulse-max", "Berlin");
   assert.equal(kind, "out_of_stock");
   const { statement } = await getEnvelope(ref);
   assert.equal(statement.alternative, null);
