@@ -98,10 +98,19 @@ async function main() {
   }
 
   if (await exists(path.join(config.worker.dir, "wrangler.toml"))) {
+    // The local D1 tables of the Worker (ledger and model proxy). Applying them again changes nothing.
+    const migrate = spawnSync(WRANGLER, ["d1", "migrations", "apply", "DB", "--local"], {
+      cwd: config.worker.dir,
+      env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false" },
+      stdio: "inherit",
+    });
+    if (migrate.status !== 0) throw new Error("api: wrangler d1 migrations apply failed.");
     const url = new URL(origins.api);
     const child = start("api", config.worker.dir, [
       "dev", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
       "--show-interactive-dev-session=false",
+      // The local shops use http://127.0.0.1, so the ledger may get their keys over http.
+      "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
     ]);
     waits.push(waitFor("api", origins.api, child));
   }
