@@ -2,8 +2,8 @@
 //
 // The "In ledger" column shows, for each shop in the table, the number of its signed
 // promises in the ledger (GET /ledger/promises of the API Worker), how many the shop kept
-// or broke by its signed answer to a reservation, and apart from them the demo records that
-// the operator added.
+// or broke by its signed answer to a reservation, and apart from them the demo records:
+// promises for a demo item and records that the operator added.
 //
 // After a reservation, the shop's signed answer goes to the ledger (POST /ledger/answers),
 // which sets the stock outcome of the promise. The answer belongs to a promise that the

@@ -63,7 +63,7 @@ const TOOL = {
   title: "Promises of one shop",
   description:
     "Get the promises that one shop signed and that the Firm Offer comparison site recorded in its public ledger. " +
-    "The answer has the number of signed promises, how many the shop kept or broke, and the 50 latest promises, newest first. " +
+    "The answer has the number of signed promises that are not demo data, how many the shop kept or broke, and the 50 latest promises, newest first. " +
     "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
     "It has no buyer data. kept and broken come from the shop's signed answer to a reservation: a reservation in the offer time " +
     "is kept, a signed refusal in the offer time is broken. The delivery date has no outcome. " +

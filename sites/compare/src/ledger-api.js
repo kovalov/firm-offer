@@ -4,8 +4,8 @@
 //
 // GET /ledger/promises?shop=<origin> is open to every origin. It gives
 // { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }. count,
-// kept, broken and overdue count the signed promises; demo counts the records that the
-// operator added for the demo. A promise has no ref, no signature and no city.
+// kept, broken and overdue count the signed promises that are not demo data; demo counts the
+// demo records (promises for a demo item, and records that the operator added). A promise has no ref, no signature and no city.
 // POST /ledger/answers { answer } is open to the comparison site only. It takes the shop's
 // signed answer to a reservation and sets the stock outcome of the recorded promise.
 // POST /ledger/promises { envelope } is open to the comparison site only. The Worker gets

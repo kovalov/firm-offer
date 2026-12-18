@@ -71,7 +71,7 @@ describe("ledger A2A endpoint", () => {
     const data = message.parts.find((part) => "data" in part);
     assert.equal(
       text.text,
-      `${DEMO_VOLTA}: 0 signed promises in the Firm Offer ledger: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
+      `${DEMO_VOLTA}: 0 signed promises in the Firm Offer ledger, demo data apart: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
         "Demo data (promises for a demo item, and records that the operator added): 5 promises, 4 kept, 1 broken.",
     );
     assert.equal(data.mediaType, "application/json");

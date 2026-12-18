@@ -108,7 +108,7 @@ export async function ensureChain(env) {
         promiseId: row.id,
         shop: row.shop,
         outcome: row.outcome,
-        source: row.outcome_source ?? (row.demo === 1 ? "demo" : "signed_answer"),
+        source: row.outcome_source ?? (row.signature === "" ? "demo" : "signed_answer"),
         answeredAt: row.outcome_at ?? null,
         evidenceSha256: row.outcome_evidence ? await envelopeSha256(JSON.parse(row.outcome_evidence)) : null,
         recordedAt: row.recorded_at,
@@ -176,7 +176,7 @@ export async function appendPromise(env, row) {
  * - A signed "broken" with an earlier answered_at replaces a signed "kept": the answer with
  *   the earliest time decides, also when it comes later.
  */
-function replaces(row, { outcome, source, at }) {
+export function replaces(row, { outcome, source, at }) {
   if (row.signature === "") return false;
   if (source === "watchdog") return row.outcome === null && row.demo !== 1;
   if (source !== "signed_answer") return false;

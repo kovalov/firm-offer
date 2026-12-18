@@ -8,9 +8,10 @@
 // Only the comparison site gets CORS for POST (COMPARE_ORIGINS).
 //
 // GET ?shop=<origin> returns the shop's counts and its latest promises. Any site can read
-// the ledger, so GET has CORS *. count, kept, broken and overdue count the signed promises.
-// demo counts the records that the operator added (worker/seed/demo-outcomes.sql): they
-// have no signature, and each such promise has demo: true. GET does not show the ref or the
+// the ledger, so GET has CORS *. count, kept, broken and overdue count the signed promises
+// that are not demo data. demo counts the demo records, and each such promise has demo: true:
+// the promises for a demo item (DEMO_ITEMS) and the records that the operator added without
+// a signature (worker/seed/demo-outcomes.sql). GET does not show the ref or the
 // signature: with the ref, anyone can get the full envelope, city included, from the shop.
 // With the signature and the five delivery cities, anyone can find the city by trial.
 //
@@ -251,7 +252,14 @@ async function recordAnswer(request, env) {
  * apart from the other signed promises. The outcome still comes from the shop's signed answer.
  */
 function demoItems(env) {
-  return new Set(list(env.DEMO_ITEMS));
+  const items = new Set();
+  for (const entry of list(env.DEMO_ITEMS)) {
+    const [origin, item, ...rest] = entry.split("#");
+    // The origin must be a bare origin, exactly as a signed statement names its shop.
+    if (bareOrigin(origin) && item && rest.length === 0) items.add(`${origin}#${item}`);
+    else log("ledger_demo_item_ignored", { entry });
+  }
+  return items;
 }
 
 function ledgerKey(env) {

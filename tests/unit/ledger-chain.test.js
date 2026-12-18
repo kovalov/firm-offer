@@ -143,6 +143,9 @@ test("a signed promise of a demo item is demo, takes a signed outcome and counts
   const volta = replayChain(entries).get(VOLTA);
   assert.deepEqual({ count: volta.count, kept: volta.kept, broken: volta.broken }, { count: 1, kept: 0, broken: 0 });
   assert.deepEqual(volta.demo, { count: 1, kept: 0, broken: 1 });
+  // The watchdog does not set an outcome on a demo promise.
+  const watchdogOnDemo = await chain([demoItem, { ...outcomeBody(2, 1, "overdue_unknown", VOLTA, "watchdog"), evidence_sha256: null }]);
+  assert.deepEqual(await verifyChain(watchdogOnDemo), { ok: false, seq: 2, reason: "outcome_mismatch" });
   // A demo outcome by the operator needs a promise without a signature.
   const operatorOnSigned = await chain([demoItem, outcomeBody(2, 1, "kept", VOLTA, "demo")]);
   assert.deepEqual(await verifyChain(operatorOnSigned), { ok: false, seq: 2, reason: "outcome_mismatch" });

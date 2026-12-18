@@ -91,7 +91,8 @@ describe("signed outcomes and the ledger chain", () => {
       COMPARE_ORIGINS: COMPARE,
       ALLOW_LOCAL_HTTP_SHOPS: "true",
       LEDGER_SIGNING_JWK: JSON.stringify(ledgerJwk),
-      DEMO_ITEMS: `${shop.origin}#echo-mini, https://other.example#echo-mini`,
+      // The bad entries are ignored: a path after the origin, an upper-case host, no item.
+      DEMO_ITEMS: `${shop.origin}#echo-mini, https://other.example/#sx-200, https://OTHER.example#sx-200, https://other.example`,
     });
   });
 
@@ -396,7 +397,12 @@ describe("a reservation at the Volta Audio server, from start to end", () => {
 
   before(async () => {
     shop = await startShop("volta", { inspectorPort: await freePort(), port: await freePort() });
-    worker = await startWorker({ COMPARE_ORIGINS: COMPARE, ALLOW_LOCAL_HTTP_SHOPS: "true", LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()) });
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      ALLOW_LOCAL_HTTP_SHOPS: "true",
+      LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+      DEMO_ITEMS: `${shop.origin}#echo-mini`,
+    });
   });
 
   after(async () => {
@@ -437,6 +443,8 @@ describe("a reservation at the Volta Audio server, from start to end", () => {
     assert.equal((await kept.json()).outcome, "kept");
     assert.equal((await broken.json()).outcome, "broken");
     const { body } = await getJson(worker, `/ledger/promises?shop=${encodeURIComponent(shop.origin)}`);
-    assert.deepEqual({ count: body.count, kept: body.kept, broken: body.broken }, { count: 2, kept: 1, broken: 1 });
+    // Echo Mini is a demo item, so both promises and their signed outcomes count as demo data.
+    assert.deepEqual({ count: body.count, kept: body.kept, broken: body.broken }, { count: 0, kept: 0, broken: 0 });
+    assert.deepEqual(body.demo, { count: 2, kept: 1, broken: 1 });
   });
 });

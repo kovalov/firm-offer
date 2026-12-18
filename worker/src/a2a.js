@@ -87,7 +87,7 @@ function summary(record) {
   const overdue = record.overdue > 0 ? `, ${record.overdue} overdue without an answer` : "";
   const { demo } = record;
   return (
-    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger: ${record.kept} kept and ${record.broken} broken ` +
+    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger, demo data apart: ${record.kept} kept and ${record.broken} broken ` +
     `by the shop's signed answer to a reservation${overdue}. ` +
     `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.`
   );

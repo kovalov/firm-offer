@@ -31,7 +31,7 @@ export function entryHash(prevHex, body) {
 
 /**
  * Return the hash of a signed statement as the ledger keeps it: hex SHA-256 of the signature,
- * "\n" and the canonical statement. Return null when there is no signature (a demo record).
+ * "\n" and the canonical statement. Return null when there is no signature (a record that the operator added).
  */
 export async function signedSha256(signature, statement) {
   if (typeof signature !== "string" || signature === "") return null;
@@ -99,7 +99,7 @@ export async function verifyChain(entries) {
 /**
  * Replay the entries and return, for each shop, what GET /ledger/promises must count:
  * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken }, outcomes }.
- * count, kept, broken and overdue count the signed promises. demo counts the demo promises.
+ * count, kept, broken and overdue count the promises that are not demo. demo counts the demo promises.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
  */
 // Call verifyChain first: replayChain trusts the entries it gets.
