@@ -10,8 +10,10 @@ import {
   entryHash,
   envelopeSha256,
   replayChain,
+  signCheckpoint,
   signedSha256,
   verifyChain,
+  verifyCheckpoint,
 } from "../../shared/ledger-chain.js";
 
 const VOLTA = "https://voltaudio-shop.pages.dev";
@@ -181,4 +183,17 @@ test("replayChain: a later outcome entry replaces an earlier one", async () => {
   assert.equal(volta.kept, 0);
   assert.equal(volta.broken, 1);
   assert.equal(volta.outcomes.get(1), "broken");
+});
+
+test("a signed checkpoint verifies with the ledger key and fails after a change", async () => {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const keys = { keys: [{ kid: "l1", kty: "OKP", crv: "Ed25519", x: jwk.x }] };
+  const statement = { v: 1, kind: "ledger_checkpoint", log: "firm-offer-ledger", size: 3, head: "c".repeat(64), issued_at: "2026-12-18T12:00:00.000Z" };
+  const envelope = await signCheckpoint(statement, jwk, "l1");
+  assert.deepEqual(await verifyCheckpoint(envelope, keys), { ok: true, statement });
+  assert.deepEqual(await verifyCheckpoint({ ...envelope, statement: { ...statement, size: 2 } }, keys), { ok: false, reason: "bad_signature" });
+  assert.deepEqual(await verifyCheckpoint({ ...envelope, kid: "l2" }, keys), { ok: false, reason: "key_unavailable" });
+  const odd = await signCheckpoint({ ...statement, head: "nothex" }, jwk, "l1");
+  assert.deepEqual(await verifyCheckpoint(odd, keys), { ok: false, reason: "bad_checkpoint" });
 });

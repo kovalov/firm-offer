@@ -8,20 +8,44 @@
 // Only the comparison site gets CORS for POST (COMPARE_ORIGINS).
 //
 // GET ?shop=<origin> returns the shop's counts and its latest promises. Any site can read
-// the ledger, so GET has CORS *. The answer has demo: true, because in the contest the
-// outcomes "kept" and "broken" are demo data. GET does not show the ref or the signature:
-// with the ref, anyone can get the full envelope, city included, from the shop. With the
-// signature and the five delivery cities, anyone can find the city by trial verification.
+// the ledger, so GET has CORS *. count, kept, broken and overdue count the signed promises.
+// demo counts the records that the operator added (worker/seed/demo-outcomes.sql): they
+// have no signature, and each such promise has demo: true. GET does not show the ref or the
+// signature: with the ref, anyone can get the full envelope, city included, from the shop.
+// With the signature and the five delivery cities, anyone can find the city by trial.
+//
+// POST /ledger/answers { answer } takes the shop's signed answer to a reservation
+// (signAnswer in shared/offer.js) and sets the stock outcome of the recorded promise:
+// - a reservation before expires_at gives "kept";
+// - a refusal before expires_at, for any reason except "duplicate", gives "broken";
+// - an answer at or after expires_at, or a "duplicate" refusal, gives no outcome.
+// The answer with the earliest answered_at decides. Only the comparison site gets CORS.
+//
+// Each recorded promise and each outcome is also an entry of the hash chain
+// (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint
+// the signed head of the chain, GET /ledger/key the ledger's public key. All have CORS *.
 //
 // The key request goes to an address that the caller chooses, so the Worker limits it:
 // the shop must be a bare origin on https. A shop on http://127.0.0.1 is allowed only when
 // ALLOW_LOCAL_HTTP_SHOPS is "true" (local tests and development). The request follows no
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
-import { verifyEnvelope } from "../../shared/offer.js";
+import { signCheckpoint } from "../../shared/ledger-chain.js";
+import { verifyAnswer, verifyEnvelope } from "../../shared/offer.js";
 import { readLimited } from "./body.js";
+import { appendOutcome, appendPromise, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 
 export const LEDGER_PATH = "/ledger/promises";
+export const LEDGER_PREFIX = "/ledger/";
+const ANSWERS_PATH = "/ledger/answers";
+const ENTRIES_PATH = "/ledger/entries";
+const CHECKPOINT_PATH = "/ledger/checkpoint";
+const KEY_ROUTE = "/ledger/key";
+const LEDGER_KID = "l1";
+const CHECKPOINT_LOG = "firm-offer-ledger";
+const MAX_ENTRIES = 500;
+// An answer may come from a shop whose clock is a little ahead of the Worker's clock.
+const ANSWER_CLOCK_SKEW_MS = 5 * 60_000;
 
 const KEY_PATH = "/.well-known/firm-offer-key.json";
 const KEY_TIMEOUT_MS = 5_000;
@@ -109,55 +133,156 @@ async function fetchKeys(url) {
   }
 }
 
-async function recordPromise(request, env) {
-  const cors = writeCors(request, env);
+/**
+ * Read a JSON body of at most MAX_BODY_BYTES with an object in the field "name".
+ * Return { value } or { refusal: Response }.
+ */
+async function readEnvelope(request, cors, name) {
   const type = request.headers.get("Content-Type") ?? "";
-  if (!/^application\/json\s*(;|$)/i.test(type)) return json(415, { error: "unsupported_media_type" }, cors);
+  if (!/^application\/json\s*(;|$)/i.test(type)) return { refusal: json(415, { error: "unsupported_media_type" }, cors) };
   if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) {
-    return json(413, { error: "payload_too_large" }, cors);
+    return { refusal: json(413, { error: "payload_too_large" }, cors) };
   }
   const text = await readLimited(request.body, MAX_BODY_BYTES);
-  if (text === null) return json(413, { error: "payload_too_large" }, cors);
-
+  if (text === null) return { refusal: json(413, { error: "payload_too_large" }, cors) };
   let body;
   try {
     body = JSON.parse(text);
   } catch {
-    return json(400, { error: "bad_request" }, cors);
+    return { refusal: json(400, { error: "bad_request" }, cors) };
   }
-  if (!isPlainObject(body) || !isPlainObject(body.envelope)) return json(400, { error: "bad_request" }, cors);
-  const { envelope } = body;
+  if (!isPlainObject(body) || !isPlainObject(body[name])) return { refusal: json(400, { error: "bad_request" }, cors) };
+  return { value: body[name] };
+}
+
+/**
+ * Check the parts of a signed envelope that need no key, then get the key of the shop that
+ * the statement names. Return { keys, shop } or { refusal: Response }.
+ */
+async function shopKeysFor(envelope, env, cors) {
+  const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
+  if (typeof shop !== "string" || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
+    return { refusal: json(422, { error: "bad_signature" }, cors) };
+  }
+  const url = keyUrl(shop, env);
+  const keys = url ? await fetchKeys(url) : null;
+  if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
+  return { keys, shop };
+}
+
+async function recordPromise(request, env) {
+  const cors = writeCors(request, env);
+  const read = await readEnvelope(request, cors, "envelope");
+  if (read.refusal) return read.refusal;
+  const envelope = read.value;
 
   // The key comes from the shop that the statement names. The signature check below
   // proves that this shop signed the statement. Before the key request, the Worker does the
   // checks that need no key, so that an envelope without a signature sends no request.
-  const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
-  if (typeof shop !== "string" || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
-    return json(422, { error: "bad_signature" }, cors);
-  }
-  const url = keyUrl(shop, env);
-  const keys = url ? await fetchKeys(url) : null;
-  if (!keys) return json(422, { error: "key_unavailable" }, cors);
+  const found = await shopKeysFor(envelope, env, cors);
+  if (found.refusal) return found.refusal;
+  const { keys, shop } = found;
 
   const result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now: new Date() });
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
 
   const statement = Object.fromEntries(STORED_FIELDS.map((field) => [field, result.statement[field]]));
-  const inserted = await env.DB.prepare(
-    `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES (?1, ?2, ?3, ?4, ?5)
-     ON CONFLICT (shop, ref) DO NOTHING RETURNING id`,
-  )
-    .bind(statement.shop, statement.ref, JSON.stringify(statement), envelope.signature, new Date().toISOString())
-    .first();
-  if (inserted) {
-    log("ledger_promise_recorded", { shop: statement.shop, id: inserted.id });
-    return json(201, { id: inserted.id }, cors);
-  }
-  const existing = await env.DB.prepare("SELECT id FROM promises WHERE shop = ?1 AND ref = ?2")
+  const stored = await appendPromise(env, {
+    shop: statement.shop,
+    ref: statement.ref,
+    statement,
+    signature: envelope.signature,
+    recordedAt: new Date().toISOString(),
+  });
+  if (stored.duplicate) return json(200, { id: stored.id, duplicate: true }, cors);
+  log("ledger_promise_recorded", { shop: statement.shop, id: stored.id });
+  return json(201, { id: stored.id }, cors);
+}
+
+/**
+ * Return the stock outcome that a verified answer gives for a promise, or null.
+ */
+function outcomeFor(answer, promise) {
+  if (Date.parse(answer.answered_at) >= Date.parse(promise.expires_at)) return null;
+  if (answer.kind === "reservation") return "kept";
+  return answer.reason === "duplicate" ? null : "broken";
+}
+
+async function recordAnswer(request, env) {
+  const cors = writeCors(request, env);
+  const read = await readEnvelope(request, cors, "answer");
+  if (read.refusal) return read.refusal;
+  const answer = read.value;
+  const found = await shopKeysFor(answer, env, cors);
+  if (found.refusal) return found.refusal;
+  const result = await verifyAnswer(answer, { keys: found.keys, expectedShop: found.shop });
+  if (result.state !== "answered") return json(422, { error: result.reason }, cors);
+  const { statement } = result;
+
+  const row = await env.DB.prepare("SELECT id, statement, outcome FROM promises WHERE shop = ?1 AND ref = ?2")
     .bind(statement.shop, statement.ref)
     .first();
-  return json(200, { id: existing.id, duplicate: true }, cors);
+  if (!row) return json(404, { error: "promise_not_found" }, cors);
+  const promise = JSON.parse(row.statement);
+  const answeredAt = Date.parse(statement.answered_at);
+  if (answeredAt > Date.now() + ANSWER_CLOCK_SKEW_MS || answeredAt < Date.parse(promise.issued_at)) {
+    return json(422, { error: "bad_answer_time" }, cors);
+  }
+  const outcome = outcomeFor(statement, promise);
+  if (outcome === null) return json(200, { id: row.id, outcome: row.outcome, changed: false }, cors);
+  const set = await appendOutcome(env, {
+    promiseId: row.id,
+    outcome,
+    source: "signed_answer",
+    at: statement.answered_at,
+    evidence: answer,
+  });
+  return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
+}
+
+function ledgerKey(env) {
+  try {
+    const jwk = JSON.parse(env.LEDGER_SIGNING_JWK ?? "");
+    if (jwk?.kty === "OKP" && jwk.crv === "Ed25519" && typeof jwk.x === "string" && typeof jwk.d === "string") return jwk;
+  } catch {
+    // The secret is missing or is not JSON.
+  }
+  return null;
+}
+
+async function readCheckpoint(env) {
+  const jwk = ledgerKey(env);
+  if (!jwk) return json(503, { error: "checkpoint_unavailable" }, READ_CORS);
+  await ensureChain(env);
+  const head = await chainHead(env);
+  const statement = {
+    v: 1,
+    kind: "ledger_checkpoint",
+    log: CHECKPOINT_LOG,
+    size: head.seq,
+    head: head.hash,
+    issued_at: new Date().toISOString(),
+  };
+  return json(200, await signCheckpoint(statement, jwk, LEDGER_KID), READ_CORS);
+}
+
+function readKey(env) {
+  const jwk = ledgerKey(env);
+  if (!jwk) return json(503, { error: "checkpoint_unavailable" }, READ_CORS);
+  return json(200, { keys: [{ kid: LEDGER_KID, kty: jwk.kty, crv: jwk.crv, x: jwk.x }] }, { ...READ_CORS, "Cache-Control": "public, max-age=300" });
+}
+
+function count(value, fallback, max) {
+  const number = Number(value ?? fallback);
+  return Number.isSafeInteger(number) && number >= 0 ? Math.min(number, max) : fallback;
+}
+
+async function readChain(request, env) {
+  const params = new URL(request.url).searchParams;
+  const after = count(params.get("after"), 0, Number.MAX_SAFE_INTEGER);
+  const limit = Math.max(1, count(params.get("limit"), MAX_ENTRIES, MAX_ENTRIES));
+  return json(200, await readEntries(env, after, limit), READ_CORS);
 }
 
 /**
@@ -166,22 +291,27 @@ async function recordPromise(request, env) {
  *
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
- * :returns: { shop, count, kept, broken, demo: true, promises }, or null when shop is not a bare origin.
+ * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }, or null
+ *   when shop is not a bare origin. Each promise has demo and outcome_source.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
   const [counts, latest] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT COUNT(*) AS count,
-              COALESCE(SUM(outcome = 'kept'), 0) AS kept,
-              COALESCE(SUM(outcome = 'broken'), 0) AS broken
+      `SELECT COALESCE(SUM(demo = 0), 0) AS count,
+              COALESCE(SUM(demo = 0 AND outcome = 'kept'), 0) AS kept,
+              COALESCE(SUM(demo = 0 AND outcome = 'broken'), 0) AS broken,
+              COALESCE(SUM(demo = 0 AND outcome = 'overdue_unknown'), 0) AS overdue,
+              COALESCE(SUM(demo = 1), 0) AS demo_count,
+              COALESCE(SUM(demo = 1 AND outcome = 'kept'), 0) AS demo_kept,
+              COALESCE(SUM(demo = 1 AND outcome = 'broken'), 0) AS demo_broken
        FROM promises WHERE shop = ?1`,
     ).bind(shop),
     env.DB.prepare(
-      `SELECT id, statement, recorded_at, outcome FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
+      `SELECT id, statement, recorded_at, demo, outcome, outcome_source FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
     ).bind(shop),
   ]);
-  const { count, kept, broken } = counts.results[0];
+  const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken } = counts.results[0];
   const promises = latest.results.map((row) => {
     const statement = JSON.parse(row.statement);
     return {
@@ -192,10 +322,12 @@ export async function shopPromises(env, shop) {
       issued_at: statement.issued_at,
       expires_at: statement.expires_at,
       recorded_at: row.recorded_at,
+      demo: row.demo === 1,
       outcome: row.outcome,
+      outcome_source: row.outcome_source,
     };
   });
-  return { shop, count, kept, broken, demo: true, promises };
+  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, promises };
 }
 
 async function readPromises(request, env) {
@@ -204,14 +336,25 @@ async function readPromises(request, env) {
   return json(200, answer, READ_CORS);
 }
 
+const READ_ROUTES = {
+  [LEDGER_PATH]: readPromises,
+  [ENTRIES_PATH]: readChain,
+  [CHECKPOINT_PATH]: (request, env) => readCheckpoint(env),
+  [KEY_ROUTE]: (request, env) => readKey(env),
+};
+const WRITE_ROUTES = { [LEDGER_PATH]: recordPromise, [ANSWERS_PATH]: recordAnswer };
+
 /**
- * Handle OPTIONS, GET and POST on LEDGER_PATH.
+ * Handle OPTIONS, GET and POST on the paths under /ledger/.
  *
  * :param request: The incoming request.
- * :param env: The Worker environment: DB, COMPARE_ORIGINS and ALLOW_LOCAL_HTTP_SHOPS.
+ * :param env: The Worker environment: DB, COMPARE_ORIGINS, ALLOW_LOCAL_HTTP_SHOPS and the
+ *   secret LEDGER_SIGNING_JWK.
  * :returns: The JSON reply.
  */
 export async function handleLedger(request, env) {
+  const { pathname } = new URL(request.url);
+  if (!READ_ROUTES[pathname] && !WRITE_ROUTES[pathname]) return json(404, { error: "not_found" }, READ_CORS);
   // A GET, and a preflight for a GET, are open to every origin. POST is for the comparison site only.
   const isRead =
     request.method === "GET" ||
@@ -231,9 +374,10 @@ export async function handleLedger(request, env) {
         },
       });
     }
-    if (isRead) return await readPromises(request, env);
-    if (request.method === "POST") return await recordPromise(request, env);
-    return json(405, { error: "method_not_allowed" }, { ...cors, Allow: "GET, POST, OPTIONS" });
+    const allowed = [READ_ROUTES[pathname] && "GET", WRITE_ROUTES[pathname] && "POST", "OPTIONS"].filter(Boolean).join(", ");
+    if (isRead && READ_ROUTES[pathname]) return await READ_ROUTES[pathname](request, env);
+    if (request.method === "POST" && WRITE_ROUTES[pathname]) return await WRITE_ROUTES[pathname](request, env);
+    return json(405, { error: "method_not_allowed" }, { ...cors, Allow: allowed });
   } catch (error) {
     log("ledger_error", { method: request.method, message: String(error?.message ?? error) });
     return json(503, { error: "ledger_unavailable" }, cors);

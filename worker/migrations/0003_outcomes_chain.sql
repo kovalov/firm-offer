@@ -11,6 +11,9 @@
 --    outcome_at: the time of the answer that set the outcome (answered_at), or NULL.
 --    outcome_evidence: the shop's signed answer as JSON. The ledger does not publish it,
 --      because it has the ref of the offer.
+--    outcome_seq: the seq of the chain entry that recorded the current outcome. A change of
+--      the outcome and its chain entry are written together only when this value is as the
+--      writer read it (ledger-chain-store.js).
 -- 2. The table ledger_entries keeps the hash chain (shared/ledger-chain.js). The Worker
 --    adds the first entries for the existing rows (ensureChain in ledger-chain-store.js).
 --
@@ -28,6 +31,7 @@ CREATE TABLE promises_new (
   outcome_source TEXT CHECK (outcome_source IS NULL OR outcome_source IN ('demo', 'signed_answer', 'watchdog')),
   outcome_at TEXT,
   outcome_evidence TEXT,
+  outcome_seq INTEGER,
   UNIQUE (shop, ref)
 );
 

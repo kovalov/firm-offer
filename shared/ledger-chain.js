@@ -115,3 +115,63 @@ export function replayChain(entries) {
   }
   return shops;
 }
+
+// The signed checkpoint of the chain: { v: 1, kind: "ledger_checkpoint", log, size, head,
+// issued_at }, signed with the ledger key (Ed25519) over its canonical JSON, in the same
+// envelope as an offer: { statement, signature, kid }. Anyone who keeps a checkpoint can
+// later check that the chain still starts with the same entries (scripts/verify-ledger.mjs).
+
+const ED25519 = { name: "Ed25519" };
+
+function toBase64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64url(text) {
+  if (typeof text !== "string" || !/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) return null;
+  const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+/**
+ * Sign a checkpoint statement with the ledger's private Ed25519 JWK. Return the envelope.
+ */
+export async function signCheckpoint(statement, privateJwk, kid) {
+  const { kty, crv, x, d } = privateJwk;
+  const key = await crypto.subtle.importKey("jwk", { kty, crv, x, d }, ED25519, false, ["sign"]);
+  const signature = await crypto.subtle.sign(ED25519, key, new TextEncoder().encode(canonicalJson(statement)));
+  return { statement, signature: toBase64url(new Uint8Array(signature)), kid };
+}
+
+/**
+ * Check a checkpoint envelope with the ledger's JWK Set. Return { ok: true, statement } or
+ * { ok: false, reason } with reason key_unavailable, bad_signature or bad_checkpoint.
+ * This function never throws.
+ */
+export async function verifyCheckpoint(envelope, keys) {
+  try {
+    const jwk = keys?.keys?.find?.((entry) => entry?.kid === envelope?.kid);
+    if (!jwk || jwk.kty !== "OKP" || jwk.crv !== "Ed25519") return { ok: false, reason: "key_unavailable" };
+    const key = await crypto.subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", x: jwk.x }, ED25519, false, ["verify"]);
+    const signature = fromBase64url(envelope.signature);
+    if (!signature || signature.length !== 64) return { ok: false, reason: "bad_signature" };
+    const text = canonicalJson(envelope.statement);
+    if (!(await crypto.subtle.verify(ED25519, key, signature, new TextEncoder().encode(text)))) {
+      return { ok: false, reason: "bad_signature" };
+    }
+    const statement = JSON.parse(text);
+    const valid =
+      statement.v === 1 &&
+      statement.kind === "ledger_checkpoint" &&
+      Number.isSafeInteger(statement.size) &&
+      statement.size >= 0 &&
+      typeof statement.head === "string" &&
+      /^[0-9a-f]{64}$/.test(statement.head);
+    return valid ? { ok: true, statement } : { ok: false, reason: "bad_checkpoint" };
+  } catch {
+    return { ok: false, reason: "bad_signature" };
+  }
+}
