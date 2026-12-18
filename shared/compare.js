@@ -1,6 +1,8 @@
 // Comparison rule: the order of the rows in the result table.
 // This module is pure. It runs in the browser, in Pages Functions and in Node.
 
+import { OFFER_TERMS } from "./offer.js";
+
 /**
  * @typedef {object} RowResult
  * @property {string} shop  The origin of the shop, for example "https://voltaudio-shop.pages.dev".
@@ -141,7 +143,7 @@ export function rankRows(rows, options) {
  */
 
 // The order of the shop terms in a set. The page stores the terms word, but never shows it.
-const TERMS_ORDER = ["express", "standard", "economy"];
+const TERMS_ORDER = OFFER_TERMS;
 const MAX_SET_SIZE = 3;
 
 /** Return true when an option is a confirmed offer with a usable price and date. */

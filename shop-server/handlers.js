@@ -318,7 +318,8 @@ function optionStatements(standard, row, refs, rule) {
  *
  * Sign a set of delivery options for the live stock and store them. Return
  * 201 { ref, kind, count }: ref is the standard option, which is also the set id, and
- * count is the number of signed options (2 or 3). An item with no available stock gives
+ * count is the number of signed options. It is 2 or 3 with the catalogs of the demo shops. It is 1 when
+ * express is not faster and the economy price is not above 0. An item with no available stock gives
  * one out_of_stock statement without a set, and count 0. The request changes no stock.
  * A bad request returns 400 and stores nothing.
  */
