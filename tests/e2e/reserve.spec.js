@@ -198,7 +198,6 @@ test("a reserved row stays reserved after its offer expires", async ({ page }) =
   await expect(row).toHaveAttribute("data-state", "confirmed");
   await expect(row).toHaveAttribute("data-reserved", id);
   await expect(row.locator('[data-cell="reserve"]')).toHaveText(`Reserved: ${id}`);
-  // The ledger refuses an expired offer, so "Record" opens no dialog for it.
-  await page.getByRole("button", { name: "Record promises in the ledger" }).click();
-  await expect(page.locator("#ledger-dialog")).not.toBeVisible();
+  // The ledger refuses an expired offer, so "Record" is off for it.
+  await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeDisabled();
 });

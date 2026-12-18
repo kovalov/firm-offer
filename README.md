@@ -27,7 +27,7 @@ Each shop gets one of three states:
 
 | State | When |
 |---|---|
-| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, and the offer did not expire. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item. |
+| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, and the offer did not expire. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item or the shop's reservation window is open. |
 | **Not confirmed** | Any check failed, or the shop gave no signed offer. The row gives the reason in one line, for example "The shop gave no signed offer." or "You declined to contact this shop." |
 | **Out of stock** | The shop's server said that it has no stock. The row can show an alternative item from the shop. |
 

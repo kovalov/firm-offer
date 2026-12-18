@@ -119,6 +119,8 @@ async function start() {
   // buyer reserved still shows the reservation. One reservation is open at a time.
   const reservations = new Map();
   let reserving = false;
+  // The refs of reserved or pending rows whose offer expired (expireRow).
+  const expiredKept = new Set();
   const resultRows = results.querySelector("#results-rows");
   const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
   // The "In ledger" column and the button that records the confirmed promises.
@@ -170,14 +172,18 @@ async function start() {
     return Date.parse(row?.statement?.expires_at) <= Date.now();
   }
 
-  // Show the main agent's answer under the table. The guard checks the text as the page
-  // shows it: Markdown links become their labels first (explain-links.js), so the guard
-  // and the buyer see the same words and numbers.
+  // Show the main agent's answer under the table. The text must pass the guard twice:
+  // as the page shows it (Markdown links become their labels, explain-links.js) and as the
+  // runtime chat shows it (the raw answer, with the runtime's own Markdown rules). Else
+  // the code's summary of the rows replaces it. The summary replaces it also when an
+  // offer of the table expired, because the answer can still call that offer firm.
   function explain(text) {
     const origins = shownRanked.map((row) => row.shop);
     const shown = linkParts(text, origins).map((part) => part.text).join("");
-    const guarded = guardExplanation(shown, shownRanked);
-    showExplanation(results, guarded.replaced ? guarded : { text, replaced: false });
+    const expired = shownRanked.some((row) => row.reason === "expired");
+    const passes = !expired && !guardExplanation(shown, shownRanked).replaced && !guardExplanation(text, shownRanked).replaced;
+    const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
+    showExplanation(results, guarded);
     // The chat must not show numbers that the table does not show.
     if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
   }
@@ -189,7 +195,14 @@ async function start() {
     const row = shownRows.get(shop);
     if (row?.state !== "confirmed" || !isExpired(row)) return;
     const reservationStatus = reservations.get(row.ref)?.status;
-    if (reservationStatus === "pending" || reservationStatus === "reserved") return;
+    if (reservationStatus === "pending" || reservationStatus === "reserved") {
+      // The row stays, but the ledger refuses the expired offer: turn "Record" off once.
+      if (!expiredKept.has(row.ref)) {
+        expiredKept.add(row.ref);
+        ledger.tableChanged();
+      }
+      return;
+    }
     // The same shape as an "unconfirmed" row of resolveRefs, with the ref of the offer:
     // no statement, so no price.
     showTable(new Map(shownRows).set(shop, { shop: row.shop, state: "unconfirmed", reason: "expired", ref: row.ref }));

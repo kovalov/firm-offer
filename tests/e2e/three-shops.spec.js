@@ -347,4 +347,12 @@ test("the guard checks the explanation as the page shows it, after the links bec
   const explanation = page.locator("#results-explanation");
   await expect(explanation).toHaveAttribute("data-replaced", "true");
   await expect(explanation).not.toContainText("€2");
+
+  // The runtime draws the chat bubble from the raw answer, with its own Markdown rules: a
+  // link in bold stays raw there, address included. So the raw text is checked also.
+  // 777 is no checked price (Volta's Sonar SX-200 costs 189, which the guard keeps).
+  await ask(page, { script: { answer: `**[Volta Audio](${VOLTA}/offer/777)** is the best offer.` } });
+  await expect(explanation).toHaveAttribute("data-replaced", "true");
+  await expect(answerBubble(page)).toHaveText(await explanation.textContent());
+  await expect(page.locator("#ns-msgs")).not.toContainText("777");
 });
