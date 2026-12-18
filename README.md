@@ -109,7 +109,7 @@ Volta Audio sells "Echo Mini (demo: last unit)" with one unit. Two buyers can ge
 - A shop can make `kept` itself: a reservation needs no payment and no identity, so a shop can reserve its own offers.
 - Anyone can cause `broken` at a small cost: take N+1 offers for N units and reserve N of them.
 - A shop can avoid `broken`: it can answer `duplicate`, or answer without a signature. The outcome then stays empty.
-- The shop sets the answer time with its own clock.
+- The shop sets the answer time with its own clock. A shop can send its own early `reservation` answer, and then a later real refusal does not count.
 - The operator can refuse an answer before it gets into the chain. The buyer still has the signed answer.
 - The public cannot check an evidence hash. Only a person who has the signed answer (the buyer or the shop) can compare it.
 - Only recorded promises with a reservation get an outcome.

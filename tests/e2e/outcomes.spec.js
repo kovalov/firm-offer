@@ -116,3 +116,20 @@ test("a buyer who reserves first and records later still sends the signed answer
   expect(after.kept).toBe(before.kept + 1);
   expect(errors).toEqual([]);
 });
+
+test("the ledger cell shows demo data apart from the signed counts", async ({ page }) => {
+  const errors = watchConsole(page);
+  // The seeded demo records belong to the production shop origins, so this test gives the
+  // page a ledger answer for Volta Audio with demo records.
+  await page.route(`${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ shop: VOLTA, count: 3, kept: 1, broken: 1, overdue: 0, demo: { count: 5, kept: 4, broken: 1 }, promises: [] }),
+    }),
+  );
+  const row = await offerRow(page, "Sonar SX-200");
+  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promise(s): 1 kept, 1 broken · demo data: 5 promise(s), 4 kept, 1 broken");
+  await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" were added by the operator.');
+  expect(errors).toEqual([]);
+});

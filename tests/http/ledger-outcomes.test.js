@@ -246,6 +246,38 @@ describe("signed outcomes and the ledger chain", () => {
     }
   });
 
+  test("a promise row without a chain entry (an older Worker during a deploy) gets one entry, then its outcome", async () => {
+    await recorded();
+    const statement = offerFor(shop.origin);
+    const stored = Object.fromEntries(
+      ["v", "kind", "ref", "shop", "item", "price", "delivery_date", "issued_at", "expires_at", "alternative"].map((field) => [field, statement[field]]),
+    );
+    const { signature } = await signStatement(statement, shop.jwk, "k1");
+    // The older Worker writes a row without the new columns and without a chain entry.
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop.origin}', '${statement.ref}', '${JSON.stringify(stored)}', '${signature}', '${new Date().toISOString()}')`,
+    );
+    const [{ id }] = await worker.query(`SELECT id FROM promises WHERE ref = '${statement.ref}'`);
+    const response = await post(worker, "/ledger/answers", { answer: await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" }) });
+    assert.deepEqual(await response.json(), { id, outcome: "broken", changed: true });
+    const entries = await allEntries(worker);
+    const check = await verifyChain(entries);
+    assert.equal(check.ok, true, JSON.stringify(check));
+    const own = entries.filter((entry) => entry.body.promise_id === id);
+    assert.deepEqual(own.map((entry) => entry.body.type), ["promise", "outcome"]);
+  });
+
+  test("parallel records of different offers all get their own chain entry", async () => {
+    const envelopes = await Promise.all([1, 2, 3, 4].map(() => signStatement(offerFor(shop.origin), shop.jwk, "k1")));
+    const responses = await Promise.all(envelopes.map((envelope) => post(worker, "/ledger/promises", { envelope })));
+    assert.deepEqual(responses.map((response) => response.status), [201, 201, 201, 201]);
+    const ids = await Promise.all(responses.map(async (response) => (await response.json()).id));
+    assert.equal(new Set(ids).size, 4);
+    const entries = await allEntries(worker);
+    assert.equal((await verifyChain(entries)).ok, true);
+    for (const id of ids) assert.equal(entries.filter((entry) => entry.body.type === "promise" && entry.body.promise_id === id).length, 1);
+  });
+
   test("no published entry has a ref, a signature or a city", async () => {
     const { body } = await getJson(worker, "/ledger/entries?after=0&limit=500");
     const text = JSON.stringify(body);
