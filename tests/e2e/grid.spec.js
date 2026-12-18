@@ -154,6 +154,7 @@ for (const width of WIDTHS) {
     await askSonar(page);
     expect.soft(await offGrid(page), "results").toEqual([]);
 
+
     // The text of the results starts on one left edge: the heading, the table and the
     // explanation.
     const left = async (locator) => Math.round((await locator.boundingBox()).x);
@@ -216,6 +217,8 @@ for (const width of WIDTHS) {
     await page.getByRole("button", { name: "Record promises in the ledger" }).click();
     await expect(page.locator("#ledger-dialog")).toBeVisible();
     expect.soft(await offGrid(page), "ledger window").toEqual([]);
+    // The window keeps 16 px from the screen edge on a phone.
+    if (width <= 720) expect.soft(Math.round((await page.locator("#ledger-dialog").boundingBox()).x), "the ledger window is 16 px from the edge").toBe(16);
     await page.locator("#ledger-cancel").click();
 
     const popupEvent = page.waitForEvent("popup");
