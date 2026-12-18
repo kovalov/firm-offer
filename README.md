@@ -87,6 +87,11 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
 - `agent-mcp.json` keeps `"available": false` for the agent network, because the network runs in the browser. Its field `ledger_mcp` names the ledger MCP server.
 
+### Open offer format
+
+- [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site from this file alone.
+- The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
+
 ### Model
 
 - By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. When a limit stops a call, the buyer sees a message in text.

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check a signed offer · Firm Offer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="compare.css">
+  <link rel="stylesheet" href="verify.css">
+  <script type="module" src="verify.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Check a signed offer</h1>
+    <p>Paste a signed offer or an offer link. This page checks the shop's signature with the shop's public key. It uses the same code as the <a href="./">Firm Offer comparison page</a>. No AI model takes part in the check.</p>
+  </header>
+
+  <main>
+    <section class="verify-card" aria-labelledby="input-heading">
+      <h2 id="input-heading">Offer</h2>
+      <form id="verify-form">
+        <label for="offer-input">Offer link or signed offer (JSON)</label>
+        <textarea id="offer-input" name="offer" rows="6" spellcheck="false" autocomplete="off" placeholder="https://voltaudio-shop.pages.dev/api/offers/7KQ2MXRA"></textarea>
+        <p class="hint">An offer link has the form <code>https://&lt;shop&gt;/api/offers/&lt;code&gt;</code>. To check, this page reads the offer and the public key from the shop's own site. It sends nothing else.</p>
+        <button type="submit">Check the offer</button>
+      </form>
+    </section>
+
+    <section id="verify-result" class="verify-card" aria-labelledby="result-heading" aria-live="polite" hidden>
+      <h2 id="result-heading">Result</h2>
+      <p id="verify-verdict" class="verdict"></p>
+      <p id="verify-reason"></p>
+      <dl id="verify-details"></dl>
+      <p id="verify-share" hidden>Link to this check: <a id="verify-share-link"></a></p>
+    </section>
+
+    <section class="verify-card" aria-labelledby="how-heading">
+      <h2 id="how-heading">What the check does</h2>
+      <ol class="steps">
+        <li>It reads the signed offer from the shop's site, or takes the offer that you pasted.</li>
+        <li>It reads the shop's public key from <code>/.well-known/firm-offer-key.json</code> on the shop's own site.</li>
+        <li>It checks the Ed25519 signature over the canonical JSON of the offer.</li>
+        <li>It checks that the offer names this shop and that the offer did not expire.</li>
+      </ol>
+      <p>The format is open: see <a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">OFFER.md</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,234 @@
+# The Firm Offer format
+
+Version 1. Status: draft, December 2026.
+
+A firm offer is a statement that a shop signs before the buyer pays:
+
+> I have this item in stock. I sell it at this price. I deliver it to this city by this date. This promise is valid until this time.
+
+Any program can check the signature with the shop's public key. A language model does not take part in the check. This file describes the statement, the signature, the public key and the check. A shop can add firm offers to its own site from this file alone.
+
+The reference code is in this repository:
+
+| File | What it does |
+|---|---|
+| [`shared/canonical-json.js`](shared/canonical-json.js) | Writes the canonical JSON text that the shop signs |
+| [`shared/offer.js`](shared/offer.js) | `signStatement` signs a statement. `verifyEnvelope` checks a signed offer |
+| [`shared/ref.js`](shared/ref.js) | Makes and reads offer codes |
+| [`shared/offer-verify.js`](shared/offer-verify.js) | Reads an offer link or a pasted offer and checks it. The check page uses it |
+| [`shop-server/handlers.js`](shop-server/handlers.js) | The server of a signing shop: signs offers from live stock and serves them |
+
+The words MUST, MUST NOT, SHOULD and MAY have the meaning of [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
+
+## 1. The statement
+
+A statement is a JSON object with these fields:
+
+| Field | Type | Value |
+|---|---|---|
+| `v` | number | `1` |
+| `kind` | string | `"offer"`: the item is in stock. `"out_of_stock"`: the shop says that it has no stock |
+| `ref` | string | The offer code: 8 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`. The shop makes it at random |
+| `shop` | string | The shop's origin, for example `"https://voltaudio-shop.pages.dev"`. No path and no trailing slash |
+| `item` | object | `{ "id": string, "title": string }`. Both strings are not empty |
+| `city` | string | The delivery city that the buyer gave. Not empty |
+| `price` | object or null | For `"offer"`: `{ "amount_minor": integer > 0, "currency": "EUR" }`. The amount is in minor units (cents). The currency is three capital letters (ISO 4217). For `"out_of_stock"`: `null` |
+| `delivery_date` | string or null | For `"offer"`: the date by which the shop delivers, `YYYY-MM-DD`. For `"out_of_stock"`: `null` |
+| `issued_at` | string | The time of the signature, UTC: `YYYY-MM-DDTHH:MM:SSZ` or `YYYY-MM-DDTHH:MM:SS.mmmZ` |
+| `expires_at` | string | The end of the promise, in the same form. It MUST be later than `issued_at` |
+| `alternative` | object or null | Another item that the shop suggests, `{ "id", "title" }`, or `null` |
+
+A shop MAY add other fields. A checker ignores them. The ledger does not keep them.
+
+Two optional fields for delivery variants (draft, not final). `set`: the `ref` of the standard offer of a set of variants. `terms`: `"express"`, `"standard"` or `"economy"`. A statement without these fields stays valid.
+
+A statement of kind `"offer"` is a promise. It is not a reservation: the shop does not hold a unit for the buyer. If the item sells out while the offer is valid, the shop broke its promise.
+
+The reference shop signs each offer for 30 minutes.
+
+## 2. Canonical JSON
+
+The shop signs the canonical JSON text of the statement, not the text that it sends. The canonical text has these rules:
+
+1. The keys of each object are sorted by UTF-16 code unit.
+2. The text has no spaces and no line breaks outside strings.
+3. Strings and numbers are written as `JSON.stringify` writes them.
+4. Numbers MUST be finite. A statement has only integers.
+
+The canonical text of the test statement in section 9:
+
+```text
+{"alternative":null,"city":"Kyiv","delivery_date":"2027-01-12","expires_at":"2027-01-10T10:30:00.000Z","issued_at":"2027-01-10T10:00:00.000Z","item":{"id":"sx-200","title":"Sonar SX-200"},"kind":"offer","price":{"amount_minor":18900,"currency":"EUR"},"ref":"7KQ2MXRA","shop":"https://shop.example","v":1}
+```
+
+## 3. The signature and the envelope
+
+The shop signs the UTF-8 bytes of the canonical text with Ed25519 ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032)). The signature has 64 bytes. It is written in base64url without padding: 86 characters.
+
+The shop sends the statement in an envelope:
+
+```json
+{ "statement": { "v": 1, "kind": "offer", "...": "..." }, "signature": "<86 characters>", "kid": "k1" }
+```
+
+`kid` names the key in the shop's key file.
+
+## 4. The public key
+
+The shop publishes its public keys as a JWK Set ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) at one fixed address on its own origin:
+
+```text
+<shop origin>/.well-known/firm-offer-key.json
+```
+
+```json
+{ "keys": [{ "kid": "k1", "kty": "OKP", "crv": "Ed25519", "x": "<32 bytes, base64url>" }] }
+```
+
+The response MUST have the header `Access-Control-Allow-Origin: *`, so a page on another site can read it. The key file MUST NOT contain the private part `d`.
+
+To change a key, add the new key with a new `kid`. Keep the old key in the file until every offer that it signed expired.
+
+## 5. How to get an offer
+
+A signing shop gives each offer at the offer link:
+
+```text
+GET <shop origin>/api/offers/<ref>
+```
+
+The answer is the envelope, or `404 {"found": false}`.
+
+An agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) runtime gives two read actions through its action bridge:
+
+- `request_offer { item_id, city }` signs a new offer from live stock and returns `{ ref, kind }`. It changes no stock.
+- `get_offer { ref }` returns the envelope, or `{ "found": false }`.
+
+The comparison site never takes an offer from a model's text. The model carries only the short `ref`. The page reads the envelope from the shop's bridge itself.
+
+## 6. How to check an offer
+
+The checker knows which shop it asked: the expected shop origin. Do these steps in this order. The first step that fails gives the reason.
+
+1. If there is no envelope, or the shop answered `found: false`, the reason is `offer_not_found`.
+2. `statement` MUST be an object, `kid` a string, `signature` strict base64url of 64 bytes. If not, the reason is `bad_signature`.
+3. Read the key file from the expected shop origin. Find the key with the same `kid`, `kty: "OKP"` and `crv: "Ed25519"`. If there is no such key, the reason is `key_unavailable`.
+4. Check the Ed25519 signature over the canonical text of `statement`. If it fails, the reason is `bad_signature`.
+5. Check the fields of section 1. If a field is wrong, the reason is `bad_signature`: the shop signed a statement that is not a valid offer.
+6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
+7. The current time MUST be before `expires_at`. If not, the reason is `expired`.
+
+If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
+
+Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. The key then comes from that site, so only that site can sign for it.
+
+## 7. Three states
+
+The comparison page gives each shop one of three states:
+
+| State | Meaning |
+|---|---|
+| `confirmed` | The shop signed an offer for this item, price, city and date, and the offer is valid now |
+| `out_of_stock` | The shop signed a statement that it has no stock |
+| `unconfirmed` | There is no valid signed offer. The reason says why |
+
+The reasons of section 6, and four reasons of the comparison page:
+
+| Reason | Meaning |
+|---|---|
+| `shop_unreachable` | The shop did not answer |
+| `no_offer_ref` | The shop's agent gave no offer code |
+| `consent_declined` | The buyer did not allow the page to ask this shop |
+| `skipped_by_runtime` | The runtime did not call the shop, for example because of its call limit |
+
+`unconfirmed` is not an accusation. It means only that the page cannot show a promise.
+
+## 8. The promise ledger
+
+The comparison site keeps an open ledger of promises.
+
+- `POST /ledger/promises { "envelope": … }` adds a promise. The server reads the key from the shop's origin and checks the signature itself. It accepts only a valid offer of kind `"offer"`. It does not keep `city` or the fields that a shop added.
+- `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
+- The same data is available over MCP (`/mcp`) and A2A (`/a2a`).
+
+The signed answer of a reservation (draft, not final): a shop signs the answer of a reservation with the same key and the same envelope. The statement has `kind: "reservation"` or `kind: "reservation_refused"`, the `ref` of the offer and the time of the answer. The ledger then sets the outcome of the promise from the shop's own signed answer. This section changes when the ledger code is final.
+
+## 9. Test vector
+
+Use this vector to test a signer or a checker. The key is a test key. Never use it for a real shop.
+
+The private test key:
+
+<!-- test-vector:private-key -->
+```json
+{ "kty": "OKP", "crv": "Ed25519", "x": "2Lk8q-Q3o2OgTDZsoxd2eLd2_6_BRtjgf28pccbRO80", "d": "uiqTdn-JxytGxgZS33wYp7bB95hZFxHE93ExxOr3KpQ" }
+```
+
+The key file of `https://shop.example`:
+
+<!-- test-vector:keys -->
+```json
+{ "keys": [{ "kid": "k1", "kty": "OKP", "crv": "Ed25519", "x": "2Lk8q-Q3o2OgTDZsoxd2eLd2_6_BRtjgf28pccbRO80" }] }
+```
+
+The envelope. Ed25519 signatures are deterministic, so your signer MUST give the same `signature` for this statement and this key:
+
+<!-- test-vector:envelope -->
+```json
+{
+  "statement": {
+    "v": 1,
+    "kind": "offer",
+    "ref": "7KQ2MXRA",
+    "shop": "https://shop.example",
+    "item": { "id": "sx-200", "title": "Sonar SX-200" },
+    "price": { "amount_minor": 18900, "currency": "EUR" },
+    "city": "Kyiv",
+    "delivery_date": "2027-01-12",
+    "issued_at": "2027-01-10T10:00:00.000Z",
+    "expires_at": "2027-01-10T10:30:00.000Z",
+    "alternative": null
+  },
+  "signature": "0ENWVdqAGQKAKFU-Ju1vwAIcYxccCMDAZeAjOs0xP55qvEG7e5uNKO8JKnJnSEPZhRnYcPxnztNa_FrdFeX7AQ",
+  "kid": "k1"
+}
+```
+
+Expected results with the expected shop `https://shop.example`:
+
+| Change | Time of the check | Result |
+|---|---|---|
+| None | `2027-01-10T10:05:00Z` | `confirmed` |
+| None | `2027-01-10T10:30:00Z` | `unconfirmed`, `expired` |
+| `price.amount_minor` is `17900` | `2027-01-10T10:05:00Z` | `unconfirmed`, `bad_signature` |
+| Expected shop `https://other.example`, same key file | `2027-01-10T10:05:00Z` | `unconfirmed`, `wrong_shop` |
+
+The test `tests/unit/offer-spec.test.js` checks this vector against the reference code.
+
+## 10. Check an offer yourself
+
+On the web: open the check page of the comparison site and paste an offer link or a signed offer.
+
+```text
+https://firm-offer.pages.dev/verify.html?offer=<offer link>
+```
+
+The page uses `verifyEnvelope` of the comparison site. It reads the offer and the key from the shop's own site and sends nothing else.
+
+In Node 22 or later:
+
+```js
+import { verifyEnvelope } from "./shared/offer.js";
+
+const shop = "https://voltaudio-shop.pages.dev";
+const envelope = await (await fetch(`${shop}/api/offers/<ref>`)).json();
+const keys = await (await fetch(`${shop}/.well-known/firm-offer-key.json`)).json();
+console.log(await verifyEnvelope(envelope, { expectedShop: shop, keys, now: new Date() }));
+```
+
+## 11. What a signature does not prove
+
+- A valid signature proves who made the promise and what the promise was. It does not prove that the shop keeps it. The ledger records what happened after the promise.
+- An offer is not a reservation. A shop that signs more offers than it has units can break promises.
+- The statement has no buyer identity. Anybody can ask a shop for an offer.
+- In the contest, the shops and their delivery dates are demo data.
