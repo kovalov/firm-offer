@@ -107,6 +107,8 @@ export function installLedgerPanel(section, { currentRows }) {
     const records = [];
     for (const row of currentRows().values()) {
       if (row.state !== "confirmed" || !row.envelope) continue;
+      // The ledger refuses an offer that expired. A reserved row stays confirmed after that.
+      if (Date.parse(row.envelope.statement?.expires_at) <= Date.now()) continue;
       if (recorded.has(recordKey(row.shop.origin, row.ref))) continue;
       records.push({ shopName: row.shop.name, envelope: row.envelope });
     }

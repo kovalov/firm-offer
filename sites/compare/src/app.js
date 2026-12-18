@@ -15,6 +15,7 @@ import { resolveRefs } from "./offer-resolver.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { guardExplanation } from "./shared/explain-guard.js";
+import { linkParts } from "./shared/explain-links.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -165,17 +166,42 @@ async function start() {
     ledger.tableChanged();
   }
 
+  function isExpired(row) {
+    return Date.parse(row?.statement?.expires_at) <= Date.now();
+  }
+
+  // Show the main agent's answer under the table. The guard checks the text as the page
+  // shows it: Markdown links become their labels first (explain-links.js), so the guard
+  // and the buyer see the same words and numbers.
+  function explain(text) {
+    const origins = shownRanked.map((row) => row.shop);
+    const shown = linkParts(text, origins).map((part) => part.text).join("");
+    const guarded = guardExplanation(shown, shownRanked);
+    showExplanation(results, guarded.replaced ? guarded : { text, replaced: false });
+    // The chat must not show numbers that the table does not show.
+    if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
+  }
+
   // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
   // "expired", so it has no Reserve button and "Record" skips it. A row with an open or a
   // finished reservation stays: the shop holds the item for that reservation.
   function expireRow(shop) {
     const row = shownRows.get(shop);
-    if (row?.state !== "confirmed") return;
-    if (!(Date.parse(row.statement?.expires_at) <= Date.now())) return;
-    const status = reservations.get(row.ref)?.status;
-    if (status === "pending" || status === "reserved") return;
-    // The same shape as an "unconfirmed" row of resolveRefs: no statement, so no price.
-    showTable(new Map(shownRows).set(shop, { shop: row.shop, state: "unconfirmed", reason: "expired" }));
+    if (row?.state !== "confirmed" || !isExpired(row)) return;
+    const reservationStatus = reservations.get(row.ref)?.status;
+    if (reservationStatus === "pending" || reservationStatus === "reserved") return;
+    // The same shape as an "unconfirmed" row of resolveRefs, with the ref of the offer:
+    // no statement, so no price.
+    showTable(new Map(shownRows).set(shop, { shop: row.shop, state: "unconfirmed", reason: "expired", ref: row.ref }));
+    // An explanation that the model wrote for the old table can call the offer firm. Show
+    // the code's summary of the rows instead (a text that is not a string gives it).
+    const explanation = results.querySelector("#results-explanation");
+    if (!explanation.hidden) {
+      const summary = guardExplanation(null, shownRanked);
+      showExplanation(results, summary);
+      stopBubbleWait();
+      stopBubbleWait = replaceAnswerBubble(summary.text);
+    }
   }
 
   async function check(refs) {
@@ -216,10 +242,7 @@ async function start() {
         .then((rows) => {
           // Explain only a message that asked shops, under the table of that message.
           if (ended !== message || rows.size === 0 || !answer) return;
-          const guarded = guardExplanation(answer, shownRanked);
-          showExplanation(results, guarded);
-          // The chat must not show numbers that the table does not show.
-          if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
+          explain(answer);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }
@@ -231,6 +254,11 @@ async function start() {
     const tr = button.closest("tr");
     const row = shownRows.get(tr?.dataset.shop);
     if (row?.state !== "confirmed" || row.ref !== tr.dataset.ref) return;
+    // A background tab can run the countdown late: check the time on each click.
+    if (isExpired(row)) {
+      expireRow(tr.dataset.shop);
+      return;
+    }
     const ref = row.ref;
     reserving = true;
     reservations.set(ref, { status: "pending" });

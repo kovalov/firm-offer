@@ -296,6 +296,13 @@ test("an offer that expires turns its row to Not confirmed with the reason, with
   await expect(volta.locator('[data-cell="delivery"]')).toHaveText("—");
   await expect(volta.getByRole("button", { name: "Reserve" })).toHaveCount(0);
   await expect(record).toBeDisabled();
+  // The explanation and the chat no longer call the expired offer firm: the code's summary
+  // of the rows replaces them.
+  const explanation = page.locator("#results-explanation");
+  await expect(explanation).toHaveAttribute("data-replaced", "true");
+  await expect(explanation).toContainText("Not confirmed: Volta Audio (the offer expired)");
+  await expect(explanation).not.toContainText("firm offer");
+  await expect(answerBubble(page)).toHaveText(await explanation.textContent());
   // The other rows stay as they were.
   await expect(row(page, NORTHBEAM)).toHaveAttribute("data-state", "out_of_stock");
   await expect(row(page, CORNER)).toHaveAttribute("data-reason", "no_offer_ref");
@@ -319,4 +326,25 @@ test("Markdown links in the explanation become links to the shop origins, and ot
     await expect(explanation.getByRole("link", { name: NAMES[origin] })).toHaveAttribute("href", origin);
   }
   await expect(explanation.locator('a[href*="evil"]')).toHaveCount(0);
+});
+
+test("a Reserve click on an offer that expired while the timer was late opens no shop window", async ({ page }) => {
+  await ask(page, { beforeGoto: () => page.clock.install({ time: new Date() }) });
+  const volta = row(page, VOLTA);
+  await expect(volta).toHaveAttribute("data-state", "confirmed");
+  // A background tab runs its timers late: the time moves, the countdown does not run.
+  await page.clock.setSystemTime(Date.now() + 31 * 60_000);
+  const popups = [];
+  page.context().on("page", (popup) => popups.push(popup));
+  await volta.getByRole("button", { name: "Reserve" }).click();
+  await expect(volta).toHaveAttribute("data-reason", "expired");
+  expect(popups).toEqual([]);
+});
+
+test("the guard checks the explanation as the page shows it, after the links become text", async ({ page }) => {
+  // In Markdown the guard sees "2 of" (a count). The page would show "€2 of them".
+  await ask(page, { script: { answer: `It costs €[2 of](${VOLTA}) them.` } });
+  const explanation = page.locator("#results-explanation");
+  await expect(explanation).toHaveAttribute("data-replaced", "true");
+  await expect(explanation).not.toContainText("€2");
 });

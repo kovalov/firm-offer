@@ -7,10 +7,10 @@
 // the list, never the address from the model's text. Any other Markdown link becomes its
 // label as text. This module is pure. It runs in the browser and in Node.
 
-// The address runs to the last ")" before a space, a "[" or the end of the text. So it
-// may hold round brackets, such as "javascript:alert(1)", and an address with a missing
-// bracket still ends.
-const MARKDOWN_LINK = /\[([^\]\n]+)\]\(([^\s\[]*)\)/g;
+// As in CommonMark, the address has no spaces and may hold one level of balanced round
+// brackets, such as "javascript:alert(1)". So "([name](address))" keeps its outer brackets.
+// An address with an unbalanced bracket is not a link, and its text stays as it is.
+const MARKDOWN_LINK = /\[([^\]\n]+)\]\(((?:[^\s()\[\]]|\([^\s()]*\))*)\)/g;
 
 /** Return the origin of an http or https address, or null. */
 function originOf(address) {

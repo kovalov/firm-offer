@@ -113,7 +113,8 @@ function updateCountdowns(root, onExpire) {
   }
   // onExpire can draw a new table, so call it after the loop.
   for (const shop of expired) onExpire?.(shop);
-  return spans.length;
+  // onExpire can draw a new table: count the countdowns that are on the page now.
+  return root.querySelectorAll(".expiry[data-expires-at]").length;
 }
 
 function startCountdowns(root, onExpire) {
@@ -168,6 +169,8 @@ function rowElement(row) {
     const note = alternative ? `The shop suggests ${alternative.title}.` : "The shop has no alternative.";
     tr.append(cell("—", { "data-cell": "price" }), cell("—", { "data-cell": "delivery" }), cell(note, { "data-cell": "note" }));
   } else {
+    // An offer that expired on the page keeps its ref, so the ledger column can still mark it.
+    if (row.ref) tr.dataset.ref = row.ref;
     tr.dataset.reason = row.reason;
     tr.append(cell("—", { "data-cell": "price" }), cell("—", { "data-cell": "delivery" }), cell(reasonText(row.reason), { "data-cell": "note" }));
   }
