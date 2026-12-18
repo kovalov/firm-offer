@@ -168,11 +168,14 @@ function rowElement(row, openBadges = new Set()) {
   if (row.state === "confirmed") {
     const { statement } = row;
     tr.dataset.ref = row.ref;
-    if (row.key) state.append(trustBadge(row, { open: openBadges.has(row.ref) }));
+    // "Signature verified" goes in the note, under the countdown: the state, price and date
+    // cells stay one line, also in the phone card.
+    const note = noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
+    if (row.key) note.append(trustBadge(row, { open: openBadges.has(row.ref) }));
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
-      noteWithExpiry(FILTERS[row.filterReason], statement.expires_at),
+      note,
     );
   } else if (row.state === "out_of_stock") {
     tr.dataset.ref = row.ref;

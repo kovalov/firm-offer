@@ -225,8 +225,9 @@ for (const width of WIDTHS) {
       expect.soft(Math.abs((await middle(button)) - nameLine), "Reserve is centered on the shop name").toBeLessThanOrEqual(1);
       // The countdown sits on the same line as the other cells.
       expect.soft(Math.abs((await firstLineMiddle(confirmed.locator(".expiry"))) - nameLine), "the countdown is on the row's line").toBeLessThanOrEqual(1);
-      // The closed "Signature verified" disclosure sits on the line of the state word.
-      expect.soft(Math.abs((await firstLineMiddle(confirmed.locator("details.trust-badge > summary"))) - nameLine), "Signature verified is on the row's line").toBeLessThanOrEqual(1);
+      // The closed "Signature verified" disclosure sits under the countdown, in the note.
+      const expiryBottom = (await confirmed.locator(".expiry").boundingBox()).y + (await confirmed.locator(".expiry").boundingBox()).height;
+      expect.soft((await confirmed.locator("details.trust-badge > summary").boundingBox()).y, "Signature verified is under the countdown").toBeGreaterThanOrEqual(expiryBottom);
     } else {
       // Each row is a compact card with its own border, the last card too. Inside a card
       // the fields have no lines: the state, the price and the date share one line
