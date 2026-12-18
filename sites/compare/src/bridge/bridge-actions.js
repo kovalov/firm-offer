@@ -14,6 +14,8 @@ export function registerActions(actions) {
       "Returns count, kept, broken and overdue of the signed promises that are not demo data, demo (the counts of the demo records: " +
       "promises for a demo item and records that the operator added) and the latest promises with item, price, delivery_date, issued_at, expires_at, demo and outcome. " +
       "kept and broken come from the shop's signed answer to a reservation. " +
+      "overdue counts the promises that the ledger watchdog marked: the delivery date passed and nobody reported the outcome. " +
+      "overdue is not broken. " +
       "Changes nothing.",
     effect: "read",
     availability: "bridge",

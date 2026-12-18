@@ -133,3 +133,34 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
   await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added.');
   expect(errors).toEqual([]);
 });
+
+test("the ledger cell shows overdue promises apart from kept and broken", async ({ page }) => {
+  const errors = watchConsole(page);
+  const answers = [
+    [{ count: 5, kept: 1, broken: 1, overdue: 2 }, "5 promises: 1 kept, 1 broken, 2 overdue (no reported outcome)"],
+    [{ count: 2, kept: 0, broken: 0, overdue: 2 }, "2 promises: 2 overdue (no reported outcome)"],
+  ];
+  let counts;
+  await page.route(`${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        shop: VOLTA,
+        ...counts,
+        demo: { count: 0, kept: 0, broken: 0 },
+        watchdog: { last_run_at: "2026-12-18T13:17:00.000Z" },
+        promises: [],
+      }),
+    }),
+  );
+  for (const [answer, text] of answers) {
+    counts = answer;
+    const row = await offerRow(page, "Sonar SX-200");
+    await expect(row.locator('[data-cell="ledger"]')).toHaveText(text);
+  }
+  await expect(page.locator("#ledger-demo-note")).toContainText(
+    '"Overdue" means that the delivery date passed and nobody reported the outcome. It is not a broken promise.',
+  );
+  expect(errors).toEqual([]);
+});
