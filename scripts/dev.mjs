@@ -21,11 +21,12 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { access, mkdtemp, readFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { d1Args, serviceArgs } from "./pages-site.mjs";
 import { SKILL_DIR } from "./runtime-pin.mjs";
+import { newSigningJwk } from "./gen-shop-key.mjs";
 import { seedShop } from "./shop-db.mjs";
 
 const WRANGLER = path.resolve("node_modules/.bin/wrangler");
@@ -50,6 +51,17 @@ function parseEnv(argv) {
     throw new Error(`Unknown argument: ${argv[i]}`);
   }
   return "local";
+}
+
+/**
+ * Write a new local ledger key to an env file in a temporary folder. Remove the folder at exit.
+ */
+async function localLedgerKeyFile() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "firm-offer-ledger-key-"));
+  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "ledger.env");
+  await writeFile(file, `LEDGER_SIGNING_JWK='${JSON.stringify(await newSigningJwk())}'\n`, { mode: 0o600 });
+  return file;
 }
 
 function start(label, cwd, args, command = WRANGLER) {
@@ -146,6 +158,10 @@ async function main() {
       "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
       // The Agent Card names the API on the local origin of the comparison site.
       "--var", `PUBLIC_ORIGIN:${origins.compare}`,
+      // A new local ledger key for each start: it signs the Agent Card and the ledger
+      // checkpoint, as the secret does in production. It is not the production key. It goes
+      // in an env file, so wrangler shows it as a hidden secret and not in the log.
+      "--env-file", await localLedgerKeyFile(),
     ]);
     waits.push(waitFor("api", workerOrigin, child));
   }

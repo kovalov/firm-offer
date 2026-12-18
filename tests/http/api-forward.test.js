@@ -11,11 +11,13 @@
 // visitor for the daily limit of the model proxy.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startCompare } from "./harness.mjs";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
 import { verifyAgentCard } from "../../shared/agent-card-signature.js";
+import { verifyCheckpoint } from "../../shared/ledger-chain.js";
 import { validatorFor } from "../a2a-schema.js";
 import { freePort, startWorker } from "./helpers/wrangler-dev.js";
 
@@ -166,6 +168,27 @@ describe("API routes of the comparison site", () => {
     assert.deepEqual(await verifyAgentCard(card, { keys: [LEDGER_PUBLIC] }), { ok: true, kid: LEDGER_KID });
     const header = JSON.parse(Buffer.from(card.signatures[0].protected, "base64url").toString("utf8"));
     assert.equal(header.jku, `${site.origin}/ledger/key`);
+  });
+
+  test("the key at the card's jku is the ledger key: it verifies the card and the ledger checkpoint", async () => {
+    const card = await (await fetch(`${site.origin}/.well-known/agent-card.json`)).json();
+    const { jku } = JSON.parse(Buffer.from(card.signatures[0].protected, "base64url").toString("utf8"));
+    const keyResponse = await fetch(jku);
+    assert.equal(keyResponse.status, 200);
+    const jwks = await keyResponse.json();
+    assert.deepEqual(jwks.keys.map((key) => key.x), [LEDGER_PUBLIC.x]);
+    assert.ok(jwks.keys.every((key) => !("d" in key)), "the JWK Set has no private part");
+    assert.deepEqual(await verifyAgentCard(card, jwks), { ok: true, kid: LEDGER_KID });
+    const checkpoint = await (await fetch(`${site.origin}/ledger/checkpoint`)).json();
+    assert.equal((await verifyCheckpoint(checkpoint, jwks)).ok, true);
+    assert.equal(checkpoint.kid, LEDGER_KID);
+  });
+
+  test("verify-agent-card.mjs gives OK on the card of the running site", async () => {
+    const script = fileURLToPath(new URL("../../scripts/verify-agent-card.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [script, `${site.origin}/.well-known/agent-card.json`], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.stdout.trim().split("\n").at(-1), `OK kid=${LEDGER_KID} jku=${site.origin}/ledger/key`);
   });
 
   test("the Agent Card is the same through the Worker and through the comparison site", async () => {

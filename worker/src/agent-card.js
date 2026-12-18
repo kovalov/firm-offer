@@ -15,10 +15,11 @@
 
 import TEMPLATE from "./agent-card.template.json" with { type: "json" };
 import { signAgentCard } from "../../shared/agent-card-signature.js";
+import { KEY_ROUTE, LEDGER_KID } from "./ledger.js";
+
+export { LEDGER_KID };
 
 export const AGENT_CARD_PATH = "/.well-known/agent-card.json";
-export const LEDGER_KID = "l1";
-const LEDGER_KEY_PATH = "/ledger/key";
 const TEMPLATE_TEXT = JSON.stringify(TEMPLATE);
 const ORIGIN_TOKENS = new Set(["compare", "api"]);
 
@@ -56,7 +57,7 @@ async function signedCard(env) {
   if (!env.LEDGER_SIGNING_JWK) return card;
   try {
     const privateJwk = JSON.parse(env.LEDGER_SIGNING_JWK);
-    return await signAgentCard(card, privateJwk, { kid: LEDGER_KID, jku: `${env.PUBLIC_ORIGIN}${LEDGER_KEY_PATH}` });
+    return await signAgentCard(card, privateJwk, { kid: LEDGER_KID, jku: `${env.PUBLIC_ORIGIN}${KEY_ROUTE}` });
   } catch (error) {
     // A bad secret must not take the card away from A2A clients and NANDA. The card goes out
     // without signatures, and scripts/live-check.mjs reports it. The log has no key data.
