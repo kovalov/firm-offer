@@ -10,6 +10,9 @@ const channel = process.env.PLAYWRIGHT_CHANNEL ?? (existsSync(chromium.executabl
 
 export default defineConfig({
   testDir: "tests/e2e",
+  // The smoke test on the production sites uses the live model and costs money. It has its
+  // own configuration: playwright.prod.config.js.
+  testIgnore: "smoke-prod.spec.js",
   timeout: 120_000,
   fullyParallel: false,
   workers: 1,

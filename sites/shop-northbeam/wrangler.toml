@@ -10,9 +10,8 @@ SHOP_ORIGIN = "https://northbeam-electronics.pages.dev"
 OFFER_TTL_MINUTES = "30"
 RESERVATION_HOLD_MINUTES = "15"
 
-# The production database does not exist yet. The production deployment (session 10)
-# creates it and puts its id here. Local runs use this placeholder id for their local file.
+# Session 10 created the production database (personal account) and wrote its id here.
 [[d1_databases]]
 binding = "DB"
 database_name = "northbeam-electronics"
-database_id = "00000000-0000-4000-8000-000000000002"
+database_id = "f44710f3-c48e-4d37-8bc7-02b403b1f036"
