@@ -13,7 +13,9 @@
 // catalog (scripts/shop-db.mjs) and, when it has no .dev.vars, a local signing key
 // (scripts/gen-shop-key.mjs). "wrangler pages dev" does not apply the D1 binding of
 // wrangler.toml, so the script gives it with --d1 (scripts/pages-site.mjs).
-// The Worker runs with "wrangler dev" from worker/. All commands are local and use no
+// The Worker runs with "wrangler dev" from worker/ on the port of "worker" in sites.config.json.
+// The comparison site gets the service binding of its wrangler.toml with --service and finds
+// the Worker in the local dev registry by its name. All commands are local and use no
 // Cloudflare account. The script waits until each origin answers, then keeps running
 // until you stop it with Ctrl+C.
 
@@ -22,7 +24,7 @@ import { rmSync } from "node:fs";
 import { access, mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { d1Args } from "./pages-site.mjs";
+import { d1Args, serviceArgs } from "./pages-site.mjs";
 import { SKILL_DIR } from "./runtime-pin.mjs";
 import { seedShop } from "./shop-db.mjs";
 
@@ -117,6 +119,8 @@ async function main() {
     const child = start(name, site.dir, [
       "pages", "dev", "dist", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
       ...(await d1Args(site.dir)),
+      // The comparison site forwards the API routes to the Worker through a service binding.
+      ...(await serviceArgs(site.dir)),
       // Each site gets its own state folder, so two shops never share one D1 file.
       ...(persistTo ? ["--persist-to", path.join(persistTo, name)] : []),
     ]);
@@ -131,14 +135,17 @@ async function main() {
       stdio: "inherit",
     });
     if (migrate.status !== 0) throw new Error("api: wrangler d1 migrations apply failed.");
-    const url = new URL(origins.api);
+    // The Worker has its own local origin. The public API origin (origins.api) is the
+    // comparison site, which forwards the API routes to the Worker by its name.
+    const workerOrigin = `http://127.0.0.1:${config.worker.port}`;
+    const url = new URL(workerOrigin);
     const child = start("api", config.worker.dir, [
       "dev", "--ip", url.hostname, "--port", url.port, "--inspector-port", String(inspectorPort++),
       "--show-interactive-dev-session=false",
       // The local shops use http://127.0.0.1, so the ledger may get their keys over http.
       "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
     ]);
-    waits.push(waitFor("api", origins.api, child));
+    waits.push(waitFor("api", workerOrigin, child));
   }
 
   if (env === "test") {

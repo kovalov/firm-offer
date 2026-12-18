@@ -27,6 +27,7 @@
 import { spawnSync } from "node:child_process";
 import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { environmentOrigins } from "./origins.mjs";
 import { SKILL_DIR } from "./runtime-pin.mjs";
 import { parseHocon } from "../vendor/agentic-web/skills/agentify-website/runtime/hocon.js";
 
@@ -253,10 +254,7 @@ async function buildSite(name, site, origins, testShops = []) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const config = JSON.parse(await readFile("sites.config.json", "utf8"));
-  const origins = config.environments[options.env];
-  if (!origins) {
-    throw new Error(`Unknown environment "${options.env}". Use one of: ${Object.keys(config.environments).join(", ")}.`);
-  }
+  const origins = environmentOrigins(config, options.env);
   const testShops = options.env === "test" ? (config.testShops ?? []) : [];
   for (const [name, site] of Object.entries(config.sites)) {
     await buildSite(name, site, origins, testShops);

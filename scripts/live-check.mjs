@@ -42,10 +42,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { environmentOrigins } from "./origins.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG = JSON.parse(readFileSync(path.join(ROOT, "sites.config.json"), "utf8"));
-let PROD = CONFIG.environments.prod;
+let PROD = environmentOrigins(CONFIG, "prod");
 let LOCAL = false;
 let CHROME = null;
 const NETWORKS = {
@@ -249,7 +250,7 @@ function checkSpend() {
 }
 
 const options = parseArgs(process.argv.slice(2));
-PROD = CONFIG.environments[options.env];
+PROD = environmentOrigins(CONFIG, options.env);
 LOCAL = options.env !== "prod";
 CHROME = options.chrome;
 const started = new Date();

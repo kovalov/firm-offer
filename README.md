@@ -54,7 +54,7 @@ One request takes about 25 to 30 seconds after the consent cards. The small mode
 
 | Part | Where it runs | What it does |
 |---|---|---|
-| Comparison site | Cloudflare Pages, `firm-offer.pages.dev` | Takes the request, calls the shop networks, checks and ranks the offers, shows the table |
+| Comparison site | Cloudflare Pages, `firm-offer.pages.dev` | Takes the request, calls the shop networks, checks and ranks the offers, shows the table. Its Pages Functions send the API routes (`/a2a`, `/mcp`, `/ledger/promises`, `/v1/chat/completions`) to the API Worker through a service binding. |
 | API Worker | Cloudflare Worker, `firm-offer-api` | Keeps the ledger of promises and serves it over HTTP, MCP and A2A. Pays for the default model through a proxy with limits. |
 | Signing shop (Volta, Northbeam) | Cloudflare Pages with Pages Functions and D1, on its own domain | Publishes its agent network and public key. Signs offers from live stock. Makes reservations in its own window. |
 | Shop without signing (Corner) | Cloudflare Pages, static files | Publishes an agent network that answers with text only |
@@ -82,9 +82,9 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - The Worker does not trust the browser. Before it writes a record, it gets the shop's public key from the shop's domain and checks the signature again.
 - A second write of the same offer does not make a duplicate. A record with a bad signature gets a refusal.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
-- Any site can read the ledger: `GET https://firm-offer-api.vlad-kovalov.workers.dev/ledger/promises?shop=<shop origin>`. The answer has `demo: true`.
-- Agents can read the ledger over MCP: `https://firm-offer-api.vlad-kovalov.workers.dev/mcp` (Streamable HTTP, no session). The one tool, `get_shop_promises`, takes a shop origin and returns the same record as the GET route.
-- The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer-api.vlad-kovalov.workers.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
+- Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. The answer has `demo: true`.
+- Agents can read the ledger over MCP: `https://firm-offer.pages.dev/mcp` (Streamable HTTP, no session). The one tool, `get_shop_promises`, takes a shop origin and returns the same record as the GET route.
+- The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
 - `agent-mcp.json` keeps `"available": false` for the agent network, because the network runs in the browser. Its field `ledger_mcp` names the ledger MCP server.
 
 ### Model
@@ -162,7 +162,7 @@ Other commands:
 
 | Path | Contents |
 |---|---|
-| `sites/compare/` | The comparison site: page, agent network, consent gate, offer check, results table, ledger panel |
+| `sites/compare/` | The comparison site: page, agent network, consent gate, offer check, results table, ledger panel, Pages Functions for the API routes |
 | `sites/shop-volta/`, `sites/shop-northbeam/` | Signing shops: page, agent network, catalog, Pages Functions |
 | `sites/shop-corner/` | The shop without signing |
 | `shop-site/`, `shop-server/` | Shared shop page code and the shop server (offers, reservations) |

@@ -13,7 +13,7 @@ import { test, expect } from "@playwright/test";
 import { installStubModel } from "./stub-model.js";
 
 const COMPARE = "http://localhost:8788";
-const API = "http://127.0.0.1:8787";
+const API = "http://localhost:8788";
 const VOLTA = "http://127.0.0.1:8791";
 const NORTHBEAM = "http://127.0.0.1:8792";
 const CORNER = "http://127.0.0.1:8793";

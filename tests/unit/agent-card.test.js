@@ -7,11 +7,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
+import { environmentOrigins } from "../../scripts/origins.mjs";
 import { validatorFor } from "../a2a-schema.js";
 
 const CARD_SOURCE = readFileSync(new URL("../../sites/compare/src/.well-known/agent-card.json", import.meta.url), "utf8");
 const CONFIG = JSON.parse(readFileSync(new URL("../../sites.config.json", import.meta.url), "utf8"));
-const PROD = CONFIG.environments.prod;
+const PROD = environmentOrigins(CONFIG, "prod");
 
 // Fields with field_behavior REQUIRED in a2a.proto v1.0.1.
 const REQUIRED = {
