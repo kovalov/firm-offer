@@ -15,7 +15,7 @@ import { signAgentCard, verifyAgentCard } from "../../shared/agent-card-signatur
 import { canonicalJson } from "../../shared/canonical-json.js";
 import { environmentOrigins } from "../../scripts/origins.mjs";
 
-const CARD_SOURCE = readFileSync(new URL("../../sites/compare/src/.well-known/agent-card.json", import.meta.url), "utf8");
+const CARD_SOURCE = readFileSync(new URL("../../worker/src/agent-card.template.json", import.meta.url), "utf8");
 const CONFIG = JSON.parse(readFileSync(new URL("../../sites.config.json", import.meta.url), "utf8"));
 const PROD = environmentOrigins(CONFIG, "prod");
 const CARD = JSON.parse(CARD_SOURCE.replace(/\{\{origin:([a-z0-9_-]+)\}\}/g, (_, name) => PROD[name]));

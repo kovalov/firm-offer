@@ -39,3 +39,9 @@ COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
 # "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
 # "npm run dev". In production the ledger gets shop keys only over https.
 ALLOW_LOCAL_HTTP_SHOPS = "false"
+# The public origin of the comparison site, which also serves the API (its Pages Functions
+# forward the API routes to this Worker). The Agent Card (worker/src/agent-card.js) uses it
+# for its addresses and for the address of the ledger key. scripts/dev.mjs gives the local one.
+PUBLIC_ORIGIN = "https://firm-offer.pages.dev"
+# The secret LEDGER_SIGNING_JWK (the Ed25519 private JWK of the ledger, kid "l1") is not in
+# this file. Without it the Agent Card is served without signatures.

@@ -10,7 +10,7 @@ import { describe, test } from "node:test";
 import { environmentOrigins } from "../../scripts/origins.mjs";
 import { validatorFor } from "../a2a-schema.js";
 
-const CARD_SOURCE = readFileSync(new URL("../../sites/compare/src/.well-known/agent-card.json", import.meta.url), "utf8");
+const CARD_SOURCE = readFileSync(new URL("../../worker/src/agent-card.template.json", import.meta.url), "utf8");
 const CONFIG = JSON.parse(readFileSync(new URL("../../sites.config.json", import.meta.url), "utf8"));
 const PROD = environmentOrigins(CONFIG, "prod");
 

@@ -144,6 +144,8 @@ async function main() {
       "--show-interactive-dev-session=false",
       // The local shops use http://127.0.0.1, so the ledger may get their keys over http.
       "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
+      // The Agent Card names the API on the local origin of the comparison site.
+      "--var", `PUBLIC_ORIGIN:${origins.compare}`,
     ]);
     waits.push(waitFor("api", workerOrigin, child));
   }

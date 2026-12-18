@@ -15,6 +15,8 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startCompare } from "./harness.mjs";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
+import { verifyAgentCard } from "../../shared/agent-card-signature.js";
+import { validatorFor } from "../a2a-schema.js";
 import { freePort, startWorker } from "./helpers/wrangler-dev.js";
 
 const SEED_FILE = new URL("../../worker/seed/demo-outcomes.sql", import.meta.url);
@@ -22,6 +24,11 @@ const DEMO_VOLTA = "https://voltaudio-shop.pages.dev";
 const SHOP = "http://127.0.0.1:8791";
 const OTHER_ORIGIN = "https://agent.example";
 const MODEL = "alibaba/qwen3.8-flash";
+const LEDGER_KID = "l1";
+
+const ledgerPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+const LEDGER_PRIVATE = await crypto.subtle.exportKey("jwk", ledgerPair.privateKey);
+const LEDGER_PUBLIC = { ...(await crypto.subtle.exportKey("jwk", ledgerPair.publicKey)), kid: LEDGER_KID };
 
 describe("API routes of the comparison site", () => {
   let upstream;
@@ -41,6 +48,8 @@ describe("API routes of the comparison site", () => {
       SPEND_CAP_USD: "20",
       ALLOWED_ORIGINS: `http://127.0.0.1:${port},${SHOP}`,
       COMPARE_ORIGINS: `http://127.0.0.1:${port}`,
+      PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
+      LEDGER_SIGNING_JWK: JSON.stringify(LEDGER_PRIVATE),
     }, { name });
     await worker.runFile(fileURLToPath(SEED_FILE));
     site = await startCompare({ port, inspectorPort: await freePort(), service: name });
@@ -145,11 +154,31 @@ describe("API routes of the comparison site", () => {
     }
   });
 
-  test("the static files of the site stay static", async () => {
-    const card = await fetch(`${site.origin}/.well-known/agent-card.json`);
-    assert.equal(card.status, 200);
-    assert.match(card.headers.get("content-type"), /^application\/json/);
-    assert.ok((await card.json()).supportedInterfaces);
+  test("the Agent Card comes from the Worker, signed by the ledger key", async () => {
+    const response = await fetch(`${site.origin}/.well-known/agent-card.json`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /^application\/json/);
+    assert.equal(response.headers.get("access-control-allow-origin"), "*");
+    const card = await response.json();
+    const validateCard = validatorFor("Agent Card");
+    assert.equal(validateCard(card), true, JSON.stringify(validateCard.errors, null, 2));
+    assert.equal(card.supportedInterfaces[0].url, `${site.origin}/a2a`);
+    assert.deepEqual(await verifyAgentCard(card, { keys: [LEDGER_PUBLIC] }), { ok: true, kid: LEDGER_KID });
+    const header = JSON.parse(Buffer.from(card.signatures[0].protected, "base64url").toString("utf8"));
+    assert.equal(header.jku, `${site.origin}/ledger/key`);
+  });
+
+  test("the Agent Card is the same through the Worker and through the comparison site", async () => {
+    const direct = await (await fetch(`${worker.origin}/.well-known/agent-card.json`)).text();
+    const forwarded = await (await fetch(`${site.origin}/.well-known/agent-card.json`)).text();
+    assert.equal(forwarded, direct);
+  });
+
+  test("the other static files of the site stay static", async () => {
+    const manifest = await fetch(`${site.origin}/agent-manifest.json`);
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get("content-type"), /^application\/json/);
+    await manifest.json();
     const page = await fetch(`${site.origin}/`);
     assert.match(page.headers.get("content-type"), /^text\/html/);
     await page.text();
