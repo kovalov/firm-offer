@@ -8,9 +8,10 @@
 // Only the comparison site gets CORS for POST (COMPARE_ORIGINS).
 //
 // GET ?shop=<origin> returns the shop's counts and its latest promises. Any site can read
-// the ledger, so GET has CORS *. count, kept, broken and overdue count the signed promises.
-// demo counts the records that the operator added (worker/seed/demo-outcomes.sql): they
-// have no signature, and each such promise has demo: true. GET does not show the ref or the
+// the ledger, so GET has CORS *. count, kept, broken and overdue count the signed promises
+// that are not demo data. demo counts the demo records, and each such promise has demo: true:
+// the promises for a demo item (DEMO_ITEMS) and the records that the operator added without
+// a signature (worker/seed/demo-outcomes.sql). GET does not show the ref or the
 // signature: with the ref, anyone can get the full envelope, city included, from the shop.
 // With the signature and the five delivery cities, anyone can find the city by trial.
 //
@@ -41,8 +42,8 @@ export const LEDGER_PREFIX = "/ledger/";
 const ANSWERS_PATH = "/ledger/answers";
 const ENTRIES_PATH = "/ledger/entries";
 const CHECKPOINT_PATH = "/ledger/checkpoint";
-const KEY_ROUTE = "/ledger/key";
-const LEDGER_KID = "l1";
+export const KEY_ROUTE = "/ledger/key";
+export const LEDGER_KID = "l1";
 const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
 // An answer may come from a shop whose clock is a little ahead of the Worker's clock.
@@ -190,6 +191,7 @@ async function recordPromise(request, env) {
 
   const statement = Object.fromEntries(STORED_FIELDS.map((field) => [field, result.statement[field]]));
   const stored = await appendPromise(env, {
+    demo: demoItems(env).has(`${statement.shop}#${statement.item.id}`),
     shop: statement.shop,
     ref: statement.ref,
     statement,
@@ -244,6 +246,22 @@ async function recordAnswer(request, env) {
   return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
 }
 
+/**
+ * Return the demo items of DEMO_ITEMS as a set of "<shop origin>#<item id>". A promise for
+ * such an item is a demo record: the page, the API, MCP and A2A count it and its outcome
+ * apart from the other signed promises. The outcome still comes from the shop's signed answer.
+ */
+function demoItems(env) {
+  const items = new Set();
+  for (const entry of list(env.DEMO_ITEMS)) {
+    const [origin, item, ...rest] = entry.split("#");
+    // The origin must be a bare origin, exactly as a signed statement names its shop.
+    if (bareOrigin(origin) && item && rest.length === 0) items.add(`${origin}#${item}`);
+    else log("ledger_demo_item_ignored", { entry });
+  }
+  return items;
+}
+
 function ledgerKey(env) {
   try {
     const jwk = JSON.parse(env.LEDGER_SIGNING_JWK ?? "");
@@ -289,13 +307,29 @@ async function readChain(request, env) {
 }
 
 /**
+ * Return the time of the last watchdog run, or null. The query is apart from the ledger
+ * reads: before migration 0004 the table does not exist, and the ledger must still answer.
+ */
+async function lastWatchdogRun(env) {
+  try {
+    const row = await env.DB.prepare("SELECT last_run_at FROM watchdog_runs WHERE id = 1").first();
+    return row?.last_run_at ?? null;
+  } catch (error) {
+    log("watchdog_runs_unavailable", { message: String(error?.message ?? error) });
+    return null;
+  }
+}
+
+/**
  * Read the counts and the latest promises of one shop. The GET route and the MCP tool
  * get_shop_promises (mcp.js) give the same answer.
  *
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
- * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }, or null
- *   when shop is not a bare origin. Each promise has demo and outcome_source.
+ * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
+ *   promises }, or null when shop is not a bare origin. Each promise has demo and outcome_source.
+ *   watchdog.last_run_at is the time of the last watchdog run that ended without an error (watchdog.js),
+ *   or null.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
@@ -330,7 +364,8 @@ export async function shopPromises(env, shop) {
       outcome_source: row.outcome_source,
     };
   });
-  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, promises };
+  const watchdog = { last_run_at: await lastWatchdogRun(env) };
+  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, watchdog, promises };
 }
 
 async function readPromises(request, env) {

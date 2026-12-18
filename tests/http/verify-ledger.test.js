@@ -177,3 +177,52 @@ describe("scripts/verify-ledger.mjs", () => {
     assert.match(result.last, /^FAIL: unreachable/);
   });
 });
+
+describe("scripts/verify-ledger.mjs with a demo item", () => {
+  let shop;
+  let worker;
+  let dir;
+  let keyFile;
+
+  before(async () => {
+    shop = await startKeyServer();
+    const ledgerJwk = await newSigningJwk();
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      ALLOW_LOCAL_HTTP_SHOPS: "true",
+      LEDGER_SIGNING_JWK: JSON.stringify(ledgerJwk),
+      DEMO_ITEMS: `${shop.origin}#echo-mini`,
+    });
+    dir = await mkdtemp(path.join(os.tmpdir(), "verify-ledger-demo-"));
+    keyFile = path.join(dir, "ledger-key.json");
+    await writeFile(keyFile, JSON.stringify({ keys: [{ kid: "l1", kty: "OKP", crv: "Ed25519", x: ledgerJwk.x }] }));
+    const now = Date.now();
+    const statement = {
+      v: 1, kind: "offer", ref: newRef(), shop: shop.origin, item: { id: "echo-mini", title: "Echo Mini (demo: last unit)" },
+      price: { amount_minor: 7900, currency: "EUR" }, city: "Kyiv", delivery_date: "2026-12-22",
+      issued_at: new Date(now - MINUTE_MS).toISOString(), expires_at: new Date(now + 29 * MINUTE_MS).toISOString(), alternative: null,
+    };
+    const envelope = await signStatement(statement, shop.jwk, "k1");
+    const response = await fetch(`${worker.origin}/ledger/promises`, { method: "POST", headers: { "content-type": "application/json", Origin: COMPARE }, body: JSON.stringify({ envelope }) });
+    assert.equal(response.status, 201);
+  });
+
+  after(async () => {
+    await worker?.stop();
+    await shop?.stop();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  test("a signed demo promise of a listed demo item gives OK", async () => {
+    const result = await runScript([worker.origin, "--key", keyFile, "--demo-items", `${shop.origin}#echo-mini`]);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.match(result.last, /^OK: 1 entries/);
+  });
+
+  test("a signed promise marked demo for an item outside the list gives FAIL unlisted_demo", async () => {
+    // The default list comes from worker/wrangler.toml, which does not name this test shop.
+    const result = await runScript([worker.origin, "--key", keyFile]);
+    assert.equal(result.code, 1);
+    assert.equal(result.last, "FAIL: unlisted_demo at seq 1");
+  });
+});

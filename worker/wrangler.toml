@@ -20,11 +20,18 @@ database_name = "firm-offer-api"
 database_id = "3a407b9a-0b7d-4df4-9435-89a0bd7ab473"
 migrations_dir = "migrations"
 
+# The Cron Trigger of the ledger watchdog (src/watchdog.js). The list stays empty in main:
+# a deploy of this file starts the schedule, and only the author decides when. To start it,
+# set crons = ["17 * * * *"] (each hour at minute 17, UTC) in a separate commit.
+[triggers]
+crons = []
+
 # The secret OTARI_API_KEY is not in this file. Set it with "wrangler secret put OTARI_API_KEY".
 # The secret LEDGER_SIGNING_JWK (a private Ed25519 JWK, kid "l1") signs the ledger checkpoint.
 # Make it with "node scripts/gen-shop-key.mjs --print" and set it with
 # "wrangler secret put LEDGER_SIGNING_JWK". Put its public part in worker/ledger-key.json.
-# Without it, GET /ledger/checkpoint and GET /ledger/key answer 503.
+# Without it, GET /ledger/checkpoint and GET /ledger/key answer 503. The same key signs the
+# A2A Agent Card (worker/src/agent-card.js); without it the card goes out without signatures.
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"
@@ -40,6 +47,14 @@ SPEND_CAP_USD = "20"
 ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"
 # The origins that may record promises in the ledger from a browser: the comparison site only.
 COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
+# The demo items, as "<shop origin>#<item id>", separated by commas. Anyone can repeat the
+# "two buyers, one unit" scenario with them, so the ledger counts their promises and outcomes
+# as demo data. The local origin is for "npm run dev" and the end-to-end tests.
+DEMO_ITEMS = "https://voltaudio-shop.pages.dev#echo-mini,http://127.0.0.1:8791#echo-mini"
 # "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
 # "npm run dev". In production the ledger gets shop keys only over https.
 ALLOW_LOCAL_HTTP_SHOPS = "false"
+# The public origin of the comparison site, which also serves the API (its Pages Functions
+# forward the API routes to this Worker). The Agent Card (worker/src/agent-card.js) uses it
+# for its addresses and for the address of the ledger key. scripts/dev.mjs gives the local one.
+PUBLIC_ORIGIN = "https://firm-offer.pages.dev"

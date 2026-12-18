@@ -106,6 +106,18 @@ async function middle(locator) {
   return box.y + box.height / 2;
 }
 
+// The middle of the first line of text in an element. A row can have more than one line
+// (a long shop name, the open "Signature verified" disclosure, long ledger counts), so the
+// checks of one text line use the first line, not the middle of a stretched cell.
+async function firstLineMiddle(locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rect = [...range.getClientRects()].find((r) => r.height > 0);
+    return rect.y + rect.height / 2;
+  });
+}
+
 async function askSonar(page) {
   await installStubModel(page, { product: "Sonar SX-200" });
   await page.goto("/");
@@ -196,18 +208,34 @@ for (const width of WIDTHS) {
       });
       expect.soft(Math.abs(markMiddle - textMiddle), `the ${state} mark is centered on its word`).toBeLessThanOrEqual(1);
       // The word sits on the same line as the shop name.
-      const nameMiddle = await middle(page.locator(`#results-rows tr[data-state="${state}"] th`));
+      const nameMiddle = await firstLineMiddle(page.locator(`#results-rows tr[data-state="${state}"] th`));
       if (width > 720) expect.soft(Math.abs(textMiddle - nameMiddle), `the ${state} word is on the row's line`).toBeLessThanOrEqual(1);
     }
     if (width > 720) {
-      // The Reserve button does not make its row taller, and it is centered on the text line.
-      const rows = page.locator("#results-rows tr");
-      const heights = await rows.evaluateAll((list) => list.map((tr) => Math.round(tr.getBoundingClientRect().height)));
-      expect.soft(new Set(heights).size, `rows of one line have one height: ${heights}`).toBe(1);
+      // The Reserve button does not make its row taller: the row has the same height
+      // without the button.
+      const [withButton, withoutButton] = await confirmed.evaluate((tr) => {
+        const button = tr.querySelector('[data-action="reserve"]');
+        // Keep the width of the cell, so the other columns do not get the button's width.
+        const td = button.closest("td");
+        td.style.width = `${td.getBoundingClientRect().width}px`;
+        const before = tr.getBoundingClientRect().height;
+        button.style.display = "none";
+        const after = tr.getBoundingClientRect().height;
+        button.style.display = "";
+        td.style.width = "";
+        return [before, after];
+      });
+      expect.soft(withButton, "the Reserve button does not make its row taller").toBe(withoutButton);
+      // The button is centered on the first text line of the row.
+      const nameLine = await firstLineMiddle(confirmed.locator("th"));
       const button = confirmed.locator('[data-action="reserve"]');
-      expect.soft(Math.abs((await middle(button)) - (await middle(confirmed.locator("th")))), "Reserve is centered on the shop name").toBeLessThanOrEqual(1);
+      expect.soft(Math.abs((await middle(button)) - nameLine), "Reserve is centered on the shop name").toBeLessThanOrEqual(1);
       // The countdown sits on the same line as the other cells.
-      expect.soft(Math.abs((await middle(confirmed.locator(".expiry"))) - (await middle(confirmed.locator("th")))), "the countdown is on the row's line").toBeLessThanOrEqual(1);
+      expect.soft(Math.abs((await firstLineMiddle(confirmed.locator(".expiry"))) - nameLine), "the countdown is on the row's line").toBeLessThanOrEqual(1);
+      // The closed "Signature verified" disclosure sits under the countdown, in the note.
+      const expiryBottom = (await confirmed.locator(".expiry").boundingBox()).y + (await confirmed.locator(".expiry").boundingBox()).height;
+      expect.soft((await confirmed.locator("details.trust-badge > summary").boundingBox()).y, "Signature verified is under the countdown").toBeGreaterThanOrEqual(expiryBottom);
     } else {
       // Each row is a compact card with its own border, the last card too. Inside a card
       // the fields have no lines: the state, the price and the date share one line

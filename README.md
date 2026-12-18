@@ -82,7 +82,8 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - The Worker does not trust the browser. Before it writes a record, it gets the shop's public key from the shop's domain and checks the signature again.
 - A second write of the same offer does not make a duplicate. A record with a bad signature gets a refusal.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
-- Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises. `demo` counts the records that the operator added for the demo, and each such promise has `demo: true`.
+- Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises that are not demo data. `demo` counts the demo records, and each such promise has `demo: true`. A demo record is a promise for a demo item (`DEMO_ITEMS` of the Worker) or a record that the operator added.
+- A ledger watchdog runs on a Cron Trigger in the Worker. It finds signed promises that have no outcome after their delivery date ended in every time zone (36 hours after 00:00 UTC of the date). It marks each one `overdue_unknown`: the delivery date passed and nobody reported the outcome. This is not a broken promise. Each mark is a new entry in the hash chain, and a later signed answer of the shop replaces it. `watchdog.last_run_at` in the GET answer is the time of the last run that ended without an error.
 - Agents can read the ledger over MCP: `https://firm-offer.pages.dev/mcp` (Streamable HTTP, no session). The one tool, `get_shop_promises`, takes a shop origin and returns the same record as the GET route.
 - The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
 - `agent-mcp.json` keeps `"available": false` for the agent network, because the network runs in the browser. Its field `ledger_mcp` names the ledger MCP server.
@@ -102,7 +103,7 @@ Code sets the stock outcome of a promise from the shop's signed answer. The oper
 
 The ledger keeps the signed answer but does not publish it, because the answer has the offer code. The public data has the SHA-256 of the signed answer, so the buyer and the shop can compare their copy.
 
-Volta Audio sells "Echo Mini (demo: last unit)" with one unit. Two buyers can get a firm offer for it, because an offer does not hold the item. The first reservation gives `kept`. The second buyer gets a signed refusal, and the ledger records `broken`.
+Volta Audio sells "Echo Mini (demo: last unit)" with one unit. Two buyers can get a firm offer for it, because an offer does not hold the item. The first reservation gives `kept`. The second buyer gets a signed refusal, and the ledger records `broken`. Anyone can repeat this on the live site, so the Worker counts the promises and outcomes of this item as demo data (`DEMO_ITEMS` in `worker/wrangler.toml`). The outcomes still come from the shop's signed answers.
 
 **Limits.** These outcomes are not real statistics:
 
@@ -129,7 +130,7 @@ Anyone can check the ledger with one command:
 node scripts/verify-ledger.mjs https://firm-offer.pages.dev --save checkpoint.json
 ```
 
-The script checks the key against `worker/ledger-key.json` when that file exists, checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
+The script checks the key against `worker/ledger-key.json` when that file exists. It checks that each signed promise with the demo label is for an item in `DEMO_ITEMS` of `worker/wrangler.toml`. It also checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
 
 **Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. No independent witness signs the checkpoints.
 
@@ -161,6 +162,7 @@ The end-to-end tests run on a stub model with recorded answers. Thus they give t
 
 - The three shops, their catalogs and their stock are demo data. They are not real shops.
 - The shops are demo shops, so their "kept" and "broken" outcomes are not the history of real shops. Code sets these outcomes from each shop's signed answer to a reservation (see "Stock outcomes from the shop's signed answer").
+- The promises for the demo item "Echo Mini (demo: last unit)" are signed, and their outcomes come from signed answers, but anyone can repeat that scenario. So the ledger counts them as demo data.
 - The ledger also has records that the operator added before signed outcomes existed (`worker/seed/demo-outcomes.sql`). They have no signature. The page, the ledger API, MCP and A2A mark them as demo data and count them apart.
 - No payment happens. The reservation in the shop's window holds one unit for 15 minutes and then ends.
 

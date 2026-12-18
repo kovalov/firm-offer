@@ -47,9 +47,11 @@ function run(args) {
  * :param options.name: Optional. A Worker name other than the name in wrangler.toml. The
  *   local dev registry finds a Worker by its name, so a test that binds to this Worker
  *   uses a unique name. Then a Worker of "npm run dev" with the same name cannot get the calls.
- * :returns: { origin, persistDir, query(sql), runFile(file), stop() }.
+ * :param options.testScheduled: Optional. When true, the Worker starts with --test-scheduled,
+ *   and trigger(nowMs) runs its scheduled handler with scheduledTime = nowMs.
+ * :returns: { origin, persistDir, log(), query(sql), runFile(file), trigger(nowMs), stop() }.
  */
-export async function startWorker(vars, { migrate = true, name } = {}) {
+export async function startWorker(vars, { migrate = true, name, testScheduled = false } = {}) {
   const persistDir = await mkdtemp(path.join(os.tmpdir(), "firm-offer-api-test-"));
   if (migrate) await run(["d1", "migrations", "apply", "DB", "--local", "--persist-to", persistDir]);
 
@@ -62,6 +64,7 @@ export async function startWorker(vars, { migrate = true, name } = {}) {
       "dev", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspectorPort),
       "--persist-to", persistDir, "--show-interactive-dev-session=false", ...varArgs,
       ...(name ? ["--name", name] : []),
+      ...(testScheduled ? ["--test-scheduled"] : []),
     ],
     { cwd: WORKER_DIR, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -93,6 +96,15 @@ export async function startWorker(vars, { migrate = true, name } = {}) {
     async query(sql) {
       const output = await run(["d1", "execute", "DB", "--local", "--persist-to", persistDir, "--json", "--command", sql]);
       return JSON.parse(output.slice(output.indexOf("[")))[0].results;
+    },
+    /**
+     * Run the scheduled handler once, as the Cron Trigger "17 * * * *" does at the time nowMs.
+     * Return the result of the local route, such as { outcome: "ok", noRetry: false }.
+     */
+    async trigger(nowMs) {
+      if (!testScheduled) throw new Error("Start the Worker with testScheduled: true to use trigger().");
+      const response = await fetch(`${origin}/cdn-cgi/local/scheduled?cron=17+*+*+*+*&format=json&time=${nowMs}`);
+      return response.json();
     },
     /** Run an SQL file on the local D1 database, as "wrangler d1 execute --file" does. */
     async runFile(file) {

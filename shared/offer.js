@@ -30,7 +30,7 @@ class Unconfirmed extends Error {
   }
 }
 
-function encodeBase64url(bytes) {
+export function encodeBase64url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -39,7 +39,7 @@ function encodeBase64url(bytes) {
 /**
  * Decode base64url without padding. Return null for text that is not strict base64url.
  */
-function decodeBase64url(text) {
+export function decodeBase64url(text) {
   if (typeof text !== "string" || !BASE64URL.test(text) || text.length % 4 === 1) return null;
   const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (text.length % 4)) % 4);
   const binary = atob(padded);

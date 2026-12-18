@@ -108,7 +108,7 @@ export async function ensureChain(env) {
         promiseId: row.id,
         shop: row.shop,
         outcome: row.outcome,
-        source: row.outcome_source ?? (row.demo === 1 ? "demo" : "signed_answer"),
+        source: row.outcome_source ?? (row.signature === "" ? "demo" : "signed_answer"),
         answeredAt: row.outcome_at ?? null,
         evidenceSha256: row.outcome_evidence ? await envelopeSha256(JSON.parse(row.outcome_evidence)) : null,
         recordedAt: row.recorded_at,
@@ -129,7 +129,8 @@ export async function ensureChain(env) {
 /**
  * Record a verified promise and its chain entry.
  *
- * :param row: { shop, ref, statement (object), signature, recordedAt }.
+ * :param row: { shop, ref, statement (object), signature, recordedAt, demo }. demo is true for
+ *   a promise of a demo item (DEMO_ITEMS in ledger.js).
  * :returns: { id, duplicate: false }, or { id, duplicate: true } when the shop and ref are already recorded.
  */
 export async function appendPromise(env, row) {
@@ -145,7 +146,7 @@ export async function appendPromise(env, row) {
       statement: JSON.stringify(row.statement),
       signature: row.signature,
       recorded_at: row.recordedAt,
-      demo: 0,
+      demo: row.demo ? 1 : 0,
     };
     const seq = head.seq + 1;
     const body = await promiseBody(seq, stored);
@@ -153,8 +154,8 @@ export async function appendPromise(env, row) {
     try {
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO promises (id, shop, ref, statement, signature, recorded_at, demo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
-        ).bind(next, row.shop, row.ref, stored.statement, row.signature, row.recordedAt),
+          "INSERT INTO promises (id, shop, ref, statement, signature, recorded_at, demo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        ).bind(next, row.shop, row.ref, stored.statement, row.signature, row.recordedAt, stored.demo),
         insertEntry(env, seq, body, hash, row.recordedAt),
       ]);
       return { id: next, duplicate: false };
@@ -167,18 +168,19 @@ export async function appendPromise(env, row) {
 
 /**
  * Decide if a new outcome replaces the current outcome of a promise.
- * - A demo promise gets no new outcome.
- * - The watchdog sets an outcome only where there is none.
+ * - A record that the operator added (no signature) gets no new outcome.
+ * - The watchdog sets an outcome only where there is none, and not on a demo promise.
  * - A signed answer replaces no outcome and an outcome of the watchdog.
  * - A signed "broken" is final. The shop sets answered_at itself, so a signed answer with an
  *   earlier time must not erase a refusal that the shop signed.
  * - A signed "broken" with an earlier answered_at replaces a signed "kept": the answer with
  *   the earliest time decides, also when it comes later.
  */
-function replaces(row, { outcome, source, at }) {
-  if (row.demo === 1) return false;
-  if (row.outcome === null) return true;
+export function replaces(row, { outcome, source, at }) {
+  if (row.signature === "") return false;
+  if (source === "watchdog") return row.outcome === null && row.demo !== 1;
   if (source !== "signed_answer") return false;
+  if (row.outcome === null) return true;
   if (row.outcome_source !== "signed_answer") return true;
   if (row.outcome === "broken") return false;
   return outcome === "broken" && Date.parse(at) < Date.parse(row.outcome_at);
@@ -200,7 +202,7 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
     // The promise must have its entry before its outcome gets one.
     await ensureChain(env);
     const row = await env.DB.prepare(
-      "SELECT id, shop, demo, outcome, outcome_source, outcome_at, outcome_seq FROM promises WHERE id = ?1",
+      "SELECT id, shop, signature, demo, outcome, outcome_source, outcome_at, outcome_seq FROM promises WHERE id = ?1",
     )
       .bind(promiseId)
       .first();
