@@ -54,8 +54,15 @@ export function buildAgentCard(publicOrigin, templateText = TEMPLATE_TEXT) {
 async function signedCard(env) {
   const card = buildAgentCard(env.PUBLIC_ORIGIN);
   if (!env.LEDGER_SIGNING_JWK) return card;
-  const privateJwk = JSON.parse(env.LEDGER_SIGNING_JWK);
-  return signAgentCard(card, privateJwk, { kid: LEDGER_KID, jku: `${env.PUBLIC_ORIGIN}${LEDGER_KEY_PATH}` });
+  try {
+    const privateJwk = JSON.parse(env.LEDGER_SIGNING_JWK);
+    return await signAgentCard(card, privateJwk, { kid: LEDGER_KID, jku: `${env.PUBLIC_ORIGIN}${LEDGER_KEY_PATH}` });
+  } catch (error) {
+    // A bad secret must not take the card away from A2A clients and NANDA. The card goes out
+    // without signatures, and scripts/live-check.mjs reports it. The log has no key data.
+    console.error(`agent-card: LEDGER_SIGNING_JWK cannot sign (${error?.name ?? "Error"}). The card goes out without signatures.`);
+    return card;
+  }
 }
 
 export async function handleAgentCard(request, env) {

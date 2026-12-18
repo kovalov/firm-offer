@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { buildAgentCard } from "../../worker/src/agent-card.js";
+import { buildAgentCard, handleAgentCard } from "../../worker/src/agent-card.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
 
 const PUBLIC_ORIGIN = "https://compare.example";
@@ -48,6 +48,22 @@ describe("Agent Card route of the Worker", () => {
       assert.equal(response.status, 405, method);
       assert.equal(response.headers.get("allow"), "GET, HEAD, OPTIONS", method);
       await response.body?.cancel();
+    }
+  });
+});
+
+describe("handleAgentCard with a bad ledger key", () => {
+  test("a secret that is not a usable Ed25519 JWK gives the card without signatures, not 500", async () => {
+    const bad = ["not json", "{}", JSON.stringify({ kty: "OKP", crv: "Ed25519", x: "AAAA", d: "AAAA" })];
+    for (const secret of bad) {
+      const response = await handleAgentCard(new Request(`${PUBLIC_ORIGIN}/.well-known/agent-card.json`), {
+        PUBLIC_ORIGIN,
+        LEDGER_SIGNING_JWK: secret,
+      });
+      assert.equal(response.status, 200, secret);
+      const card = await response.json();
+      assert.equal(card.signatures, undefined, secret);
+      assert.equal(card.supportedInterfaces[0].url, `${PUBLIC_ORIGIN}/a2a`, secret);
     }
   });
 });
