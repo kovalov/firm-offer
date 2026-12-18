@@ -7,6 +7,8 @@
 // trace event. A buyer who uses the form may not look at the chat, so this module shows
 // the same message under the form. The message goes in as text, never as HTML.
 //
+// A visitor who uses their own key in the settings gets the same notice for a 429 or 413
+// of their own provider. Then the text is the runtime's message about that provider.
 // Other errors, such as a 502 for one shop, do not show the notice: the table already
 // shows that shop as not confirmed, and the other rows can still be confirmed.
 // The notice shows the last refusal of the current message. A new message and a click on

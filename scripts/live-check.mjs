@@ -160,12 +160,15 @@ function checkPartners() {
 }
 
 /**
- * The environment for code from the contest clone: no Cloudflare or model credentials.
- * The live model request of check_site goes to the site's own proxy and needs no key.
+ * The environment for code from the contest clone, without the variables that name Cloudflare,
+ * wrangler, Otari, model or GitHub and npm credentials. This removes environment variables
+ * only: the code runs as the same user, so it can still read files in the home folder, such
+ * as the wrangler login. The live model request of check_site goes to the site's own proxy
+ * and needs no key.
  */
 function cleanEnv() {
   return Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !/^(CLOUDFLARE_|CF_|WRANGLER_|OTARI_|OPENAI_|ANTHROPIC_|CONFORMANCE_)/.test(name)));
+    !/^(CLOUDFLARE_|CF_|WRANGLER_|OTARI_|OPENAI_|ANTHROPIC_|CONFORMANCE_|GH_|GITHUB_|NPM_)/.test(name)));
 }
 
 function spendCapUsd() {
@@ -237,6 +240,10 @@ function checkSpend() {
   }
   const usd = Number(match[1]) / 1e6;
   const SPEND_CAP_USD = spendCapUsd();
+  if (!Number.isFinite(SPEND_CAP_USD)) {
+    record("proxy spend (D1)", false, `USD ${usd.toFixed(4)}, but SPEND_CAP_USD is not found in worker/wrangler.toml.`);
+    return;
+  }
   const level = usd >= SPEND_CAP_USD ? "FAIL" : usd >= SPEND_WARN_USD ? "WARN" : "PASS";
   record("proxy spend (D1)", level !== "FAIL", `USD ${usd.toFixed(4)} of ${SPEND_CAP_USD}. Compare with the Otari dashboard.`, level);
 }
