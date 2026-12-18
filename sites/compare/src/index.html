@@ -42,6 +42,14 @@
           <button type="submit" disabled>Find firm offers</button>
           <p id="model-notice" role="alert" hidden></p>
         </form>
+        <div class="state-legend">
+          <h3 id="state-legend-heading">Each shop gets one of three states</h3>
+          <ul id="state-legend" aria-labelledby="state-legend-heading">
+            <li data-legend-state="confirmed"><span class="state-word">Confirmed</span> The shop signed its stock, price and delivery date, and the page checked the signature.</li>
+            <li data-legend-state="out_of_stock"><span class="state-word">Out of stock</span> The shop signed that it does not have the item.</li>
+            <li data-legend-state="unconfirmed"><span class="state-word">Not confirmed</span> The page has no signed offer that passed the check. Do not count on this shop.</li>
+          </ul>
+        </div>
       </section>
 
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
@@ -51,7 +59,10 @@
         <div id="agent-app">
           <div data-ns-slot="header"></div>
           <div data-ns-slot="chat"></div>
-          <div data-ns-slot="agents"></div>
+          <details id="agents-panel" open>
+            <summary>Agents working for you</summary>
+            <div data-ns-slot="agents"></div>
+          </details>
           <div data-ns-slot="settings"></div>
         </div>
       </section>

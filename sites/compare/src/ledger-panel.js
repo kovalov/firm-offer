@@ -18,6 +18,7 @@
 // change, because the ledger server checks the signature itself (ledger-api.js). "Cancel"
 // sends nothing. Text from a shop goes into the page as text, never as HTML.
 
+import { countText } from "./count-text.js";
 import { readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { formatDate, formatPrice, formatTime } from "./results-table.js";
 
@@ -83,10 +84,10 @@ function recordItem(record) {
 function ledgerText(summary) {
   if (!summary || summary.status === "loading") return "…";
   if (summary.status === "error") return "Not available";
-  let text = `${summary.count} promise(s)`;
+  let text = countText(summary.count, "promise");
   if (summary.kept + summary.broken > 0) text += `: ${summary.kept} kept, ${summary.broken} broken`;
   const demo = summary.demo;
-  if (demo?.count > 0) text += ` · demo data: ${demo.count} promise(s), ${demo.kept} kept, ${demo.broken} broken`;
+  if (demo?.count > 0) text += ` · demo data: ${countText(demo.count, "promise")}, ${demo.kept} kept, ${demo.broken} broken`;
   return text;
 }
 
@@ -246,7 +247,7 @@ export function installLedgerPanel(section, { currentRows }) {
       }
     }
     const parts = [];
-    if (done > 0) parts.push(`${done} promise(s) recorded in the public ledger.`);
+    if (done > 0) parts.push(`${countText(done, "promise")} recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
     parts.push(...outcomes);
     status.textContent = parts.join(" ");
