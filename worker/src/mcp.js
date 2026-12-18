@@ -44,7 +44,9 @@ const PROMISE_SCHEMA = {
     outcome_source: {
       type: ["string", "null"],
       enum: ["signed_answer", "demo", "watchdog", null],
-      description: "signed_answer: the shop's signed answer to a reservation set the outcome. demo: the operator set it.",
+      description:
+        "signed_answer: the shop's signed answer to a reservation set the outcome. demo: the operator set it. " +
+        "watchdog: the delivery date passed and no answer proves the outcome (outcome overdue_unknown).",
     },
   },
 };
@@ -64,6 +66,9 @@ const TOOL = {
     "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
     "It has no buyer data. kept and broken come from the shop's signed answer to a reservation: a reservation in the offer time " +
     "is kept, a signed refusal in the offer time is broken. The delivery date has no outcome. " +
+    "overdue counts the signed promises that have no outcome when their delivery date passed in every time zone: " +
+    "delivery date passed, outcome not reported. The ledger watchdog sets this mark each hour. It is not a broken promise, " +
+    "and a later signed answer of the shop replaces it. watchdog.last_run_at is the time of the last watchdog run, or null. " +
     "demo counts the records that the operator added for the demo, apart from the signed ones.",
   inputSchema: {
     type: "object",
@@ -85,9 +90,14 @@ const TOOL = {
       broken: { type: "integer" },
       overdue: { type: "integer" },
       demo: COUNTS_SCHEMA,
+      watchdog: {
+        type: "object",
+        properties: { last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run, or null before the first run." } },
+        required: ["last_run_at"],
+      },
       promises: { type: "array", items: PROMISE_SCHEMA },
     },
-    required: ["shop", "count", "kept", "broken", "overdue", "demo", "promises"],
+    required: ["shop", "count", "kept", "broken", "overdue", "demo", "watchdog", "promises"],
   },
   annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 };

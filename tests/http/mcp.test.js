@@ -120,6 +120,18 @@ describe("ledger MCP server", () => {
     assert.equal(tool.annotations.readOnlyHint, true);
   });
 
+  test("the tool tells that an overdue promise is not a broken promise and gives the last watchdog run", async () => {
+    const { answer } = await rpc("tools/list", {});
+    const [tool] = answer.result.tools;
+    assert.match(tool.description, /overdue/);
+    assert.match(tool.description, /delivery date passed/);
+    assert.match(tool.description, /not a broken promise/);
+    assert.match(tool.description, /watchdog\.last_run_at/);
+    assert.ok(tool.outputSchema.required.includes("watchdog"));
+    assert.deepEqual(tool.outputSchema.properties.watchdog.required, ["last_run_at"]);
+    assert.match(tool.outputSchema.properties.promises.items.properties.outcome_source.description, /watchdog:/);
+  });
+
   test("tools/call get_shop_promises returns the same record as GET /ledger/promises", async () => {
     const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop: DEMO_VOLTA } });
     const { result } = answer;
@@ -170,6 +182,27 @@ describe("ledger MCP server", () => {
     assert.equal(validate(answer.result.structuredContent), true, JSON.stringify(validate.errors));
     const { answer: demo } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop: DEMO_VOLTA } });
     assert.equal(validate(demo.result.structuredContent), true, JSON.stringify(validate.errors));
+  });
+
+  test("a promise that the watchdog marked matches the outputSchema of the tool", async () => {
+    const shop = "https://outcome-overdue.example";
+    const statement = {
+      v: 1, kind: "offer", ref: "OVERDUE1", shop, item: { id: "sx-200", title: "Sonar SX-200" },
+      price: { amount_minor: 18900, currency: "EUR" }, delivery_date: "2026-12-10",
+      issued_at: "2026-12-08T10:00:00.000Z", expires_at: "2026-12-08T10:30:00.000Z", alternative: null,
+    };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at, outcome, outcome_source) VALUES ('${shop}', 'OVERDUE1', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z', 'overdue_unknown', 'watchdog')`,
+    );
+    await worker.query("INSERT OR REPLACE INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, '2026-12-11T12:17:00.000Z', 1)");
+    const { answer: listed } = await rpc("tools/list", {});
+    const validate = new Ajv2020({ strict: false }).compile(listed.result.tools[0].outputSchema);
+    const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop } });
+    const content = answer.result.structuredContent;
+    assert.equal(content.overdue, 1);
+    assert.deepEqual(content.watchdog, { last_run_at: "2026-12-11T12:17:00.000Z" });
+    assert.equal(content.promises[0].outcome_source, "watchdog");
+    assert.equal(validate(content), true, JSON.stringify(validate.errors));
   });
 
   test("a shop with no records gets count 0", async () => {
