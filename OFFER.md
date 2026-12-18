@@ -114,7 +114,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 
 1. If there is no envelope, or the shop answered `found: false`, the reason is `offer_not_found`.
 2. `statement` MUST be an object, `kid` a string, `signature` strict base64url of 64 bytes. If not, the reason is `bad_signature`.
-3. Read the key file from the expected shop origin. Find the key with the same `kid`, `kty: "OKP"` and `crv: "Ed25519"`, and an `x` of 32 bytes. If there is no such key, the reason is `key_unavailable`.
+3. Read the key file from the expected shop origin. Take the first key with the same `kid`. It MUST have `kty: "OKP"`, `crv: "Ed25519"` and an `x` of 32 bytes. If there is no key with this `kid`, or the first one is of another type, the reason is `key_unavailable`. So a shop MUST give each key its own `kid`.
 4. Check the Ed25519 signature over the canonical text of `statement`. If it fails, the reason is `bad_signature`.
 5. Check the fields of section 1. If a field is wrong, the reason is `bad_signature`: the shop signed a statement that is not a valid offer.
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
@@ -155,7 +155,24 @@ The comparison site keeps an open ledger of promises.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`).
 
-The signed answer of a reservation (draft, not final): a shop signs the answer of a reservation with the same key and the same envelope. The statement has `kind: "reservation"` or `kind: "reservation_refused"`, the `ref` of the offer and the time of the answer. The ledger then sets the outcome of the promise from the shop's own signed answer. This section changes when the ledger code is final.
+### Signed reservation answers (draft)
+
+The format below is agreed with the ledger code that is in progress. It is final when that code is in `main`.
+
+A shop signs its answer to a reservation with the same key and in the same envelope as its offers:
+
+```json
+{ "v": 1, "kind": "reservation", "ref": "<offer ref>", "shop": "<shop origin>", "reservation_id": "<id>", "answered_at": "<time>" }
+{ "v": 1, "kind": "reservation_refused", "ref": "<offer ref>", "shop": "<shop origin>", "reason": "not_found | out_of_stock | expired | duplicate", "answered_at": "<time>" }
+```
+
+The ledger finds the promise by `shop` and `ref` and checks the signature with that shop's key. It sets the stock outcome from the answer:
+
+- `reservation` before `expires_at`: the promise is `kept`.
+- `reservation_refused` before `expires_at`, with a reason other than `duplicate`: the promise is `broken`.
+- When there are two answers, the answer with the earliest `answered_at` decides.
+
+Limits: a shop that does not sign a refusal gets no outcome, not `broken`. Anybody can ask for more offers than a shop has units, and a shop can reserve its own offers. Seeded demo outcomes are counted apart from signed ones.
 
 ## 9. Test vector
 
