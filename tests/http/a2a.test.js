@@ -71,8 +71,8 @@ describe("ledger A2A endpoint", () => {
     const data = message.parts.find((part) => "data" in part);
     assert.equal(
       text.text,
-      `${DEMO_VOLTA}: 0 signed promises in the Firm Offer ledger: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
-        "Demo data, added by the operator and not signed by the shop: 5 promises, 4 kept, 1 broken.",
+      `${DEMO_VOLTA}: 0 signed promises in the Firm Offer ledger, demo data apart: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
+        "Demo data (promises for a demo item, and records that the operator added): 5 promises, 4 kept, 1 broken.",
     );
     assert.equal(data.mediaType, "application/json");
     assert.deepEqual(data.data, await ledger(DEMO_VOLTA));
@@ -210,9 +210,9 @@ describe("ledger A2A endpoint", () => {
     const text = answer.result.message.parts.find((part) => "text" in part);
     assert.equal(
       text.text,
-      `${shop}: 1 signed promises in the Firm Offer ledger: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
+      `${shop}: 1 signed promises in the Firm Offer ledger, demo data apart: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
         "1 overdue: the delivery date passed and nobody reported the outcome. This is not a broken promise. " +
-        "Demo data, added by the operator and not signed by the shop: 0 promises, 0 kept, 0 broken. " +
+        "Demo data (promises for a demo item, and records that the operator added): 0 promises, 0 kept, 0 broken. " +
         "The watchdog last checked the ledger at 2026-12-11T12:17:00.000Z.",
     );
   });

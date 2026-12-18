@@ -11,6 +11,9 @@
 //             finds out if the ledger changed an entry that this checkpoint covers.
 //   --since   A checkpoint that an earlier run saved. The chain must still start with the
 //             entries that it covers.
+//   --demo-items  The demo items, "<shop origin>#<item id>" separated by commas. The default
+//             is DEMO_ITEMS in worker/wrangler.toml. A signed promise that the chain marks as
+//             demo must be for one of these items: the demo label must not hide a real promise.
 //
 // The script:
 //   1. gets the ledger key and compares it with the pinned key;
@@ -39,6 +42,7 @@ import { GENESIS, replayChain, verifyChain, verifyCheckpoint } from "../shared/l
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_BASE = "https://firm-offer.pages.dev";
 const DEFAULT_KEY_FILE = path.join(ROOT, "worker/ledger-key.json");
+const WRANGLER_FILE = path.join(ROOT, "worker/wrangler.toml");
 const PAGE = 500;
 const TIMEOUT_MS = 15_000;
 
@@ -49,10 +53,10 @@ function fail(reason) {
 }
 
 function parseArgs(argv) {
-  const options = { base: DEFAULT_BASE, key: null, save: null, since: null };
+  const options = { base: DEFAULT_BASE, key: null, save: null, since: null, "demo-items": null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--key" || arg === "--save" || arg === "--since") {
+    if (arg === "--key" || arg === "--save" || arg === "--since" || arg === "--demo-items") {
       const value = argv[index + 1];
       if (!value) fail(`usage: ${arg} needs a file`);
       options[arg.slice(2)] = value;
@@ -107,6 +111,15 @@ async function allEntries(base) {
   }
 }
 
+async function demoItems(option) {
+  let text = option;
+  if (text === null) {
+    const toml = await readFile(WRANGLER_FILE, "utf8");
+    text = toml.match(/^DEMO_ITEMS\s*=\s*"([^"]*)"/m)?.[1] ?? "";
+  }
+  return new Set(text.split(",").map((item) => item.trim()).filter(Boolean));
+}
+
 function headAt(entries, size) {
   return size === 0 ? GENESIS : entries[size - 1]?.hash;
 }
@@ -140,6 +153,14 @@ async function main(argv) {
   const chain = await verifyChain(entries);
   if (!chain.ok) fail(`${chain.reason} at seq ${chain.seq}`);
   console.log(`Chain: ${entries.length} entries, each hash computed again.`);
+
+  // A signed promise with the demo label must be for a listed demo item.
+  const listed = await demoItems(options["demo-items"]);
+  for (const { seq, body } of entries) {
+    if (body.type === "promise" && body.demo === true && body.signed_sha256 !== null && !listed.has(`${body.shop}#${body.item?.id}`)) {
+      fail(`unlisted_demo at seq ${seq}`);
+    }
+  }
 
   // 4. The checkpoint names the hash at its size.
   if (size > entries.length || headAt(entries, size) !== head) fail("checkpoint_mismatch");

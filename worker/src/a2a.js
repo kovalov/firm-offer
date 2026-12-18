@@ -92,9 +92,9 @@ function summary(record) {
   const checked = lastRun ? ` The watchdog last checked the ledger at ${lastRun}.` : "";
   const { demo } = record;
   return (
-    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger: ${record.kept} kept and ${record.broken} broken ` +
+    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger, demo data apart: ${record.kept} kept and ${record.broken} broken ` +
     `by the shop's signed answer to a reservation.${overdue} ` +
-    `Demo data, added by the operator and not signed by the shop: ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.` +
+    `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.` +
     checked
   );
 }

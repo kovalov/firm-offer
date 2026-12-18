@@ -24,7 +24,7 @@ const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledg
 const INSTRUCTIONS =
   "Read the public ledger of Firm Offer. Shops sign promises of stock, price and delivery date, " +
   "and the Firm Offer comparison site records them. The stock outcome kept or broken comes from the shop's " +
-  "signed answer to a reservation, never from the operator. Records that the operator added for the demo " +
+  "signed answer to a reservation, never from the operator. Demo records (promises for a demo item, and records that the operator added) " +
   "count apart, in demo, and each such promise has demo: true.";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
@@ -39,7 +39,10 @@ const PROMISE_SCHEMA = {
     issued_at: { type: "string" },
     expires_at: { type: "string" },
     recorded_at: { type: "string" },
-    demo: { type: "boolean", description: "True for a record that the operator added for the demo. It has no shop signature." },
+    demo: {
+      type: "boolean",
+      description: "True for a demo record: a promise for a demo item (its outcome still comes from a signed answer), or a record that the operator added without a shop signature.",
+    },
     outcome: { type: ["string", "null"], enum: ["kept", "broken", "overdue_unknown", null] },
     outcome_source: {
       type: ["string", "null"],
@@ -62,7 +65,7 @@ const TOOL = {
   title: "Promises of one shop",
   description:
     "Get the promises that one shop signed and that the Firm Offer comparison site recorded in its public ledger. " +
-    "The answer has the number of signed promises, how many the shop kept or broke, and the 50 latest promises, newest first. " +
+    "The answer has the number of signed promises that are not demo data, how many the shop kept or broke, and the 50 latest promises, newest first. " +
     "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
     "It has no buyer data. kept and broken come from the shop's signed answer to a reservation: a reservation in the offer time " +
     "is kept, a signed refusal in the offer time is broken. The delivery date has no outcome. " +
@@ -70,7 +73,7 @@ const TOOL = {
     "and they had no outcome (delivery date passed, outcome not reported). The watchdog marks them when it runs, " +
     "so a promise can wait for its mark. It is not a broken promise, and a later signed answer of the shop replaces it. " +
     "watchdog.last_run_at is the time of the last watchdog run that ended without an error, or null. " +
-    "demo counts the records that the operator added for the demo, apart from the signed ones.",
+    "demo counts the demo records (promises for a demo item, and records that the operator added), apart from the others.",
   inputSchema: {
     type: "object",
     properties: {

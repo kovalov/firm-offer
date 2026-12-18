@@ -47,6 +47,10 @@ SPEND_CAP_USD = "20"
 ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"
 # The origins that may record promises in the ledger from a browser: the comparison site only.
 COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
+# The demo items, as "<shop origin>#<item id>", separated by commas. Anyone can repeat the
+# "two buyers, one unit" scenario with them, so the ledger counts their promises and outcomes
+# as demo data. The local origin is for "npm run dev" and the end-to-end tests.
+DEMO_ITEMS = "https://voltaudio-shop.pages.dev#echo-mini,http://127.0.0.1:8791#echo-mini"
 # "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
 # "npm run dev". In production the ledger gets shop keys only over https.
 ALLOW_LOCAL_HTTP_SHOPS = "false"
