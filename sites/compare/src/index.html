@@ -70,6 +70,16 @@
           <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
           <p id="ledger-status" role="status"></p>
           <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. "Kept" and "broken" come from each shop's signed answer to a reservation, not from the operator; they say nothing about the delivery date. Records marked "demo data" were added by the operator. None of this is the history of real shops.</p>
+          <details id="ledger-why" class="ledger-why">
+            <summary>How outcomes are set</summary>
+            <ul>
+              <li>Kept and broken: the code sets them from the shop's signed answer to a reservation, before the offer expires. The operator cannot set them.</li>
+              <li>Open: the promise has no outcome yet.</li>
+              <li>Overdue without an answer: the delivery date passed, and no signed answer came.</li>
+              <li>Demo data: records that the operator added. They are not counted with the signed outcomes.</li>
+              <li>The counts of a shop link to its raw ledger data.</li>
+            </ul>
+          </details>
         </div>
         <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
           <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>

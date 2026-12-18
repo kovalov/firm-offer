@@ -18,7 +18,8 @@
 // change, because the ledger server checks the signature itself (ledger-api.js). "Cancel"
 // sends nothing. Text from a shop goes into the page as text, never as HTML.
 
-import { readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
+import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
+import { reputationText } from "./reputation.js";
 import { formatDate, formatPrice, formatTime } from "./results-table.js";
 
 // What the page says when the ledger refuses a record.
@@ -80,14 +81,18 @@ function recordItem(record) {
   return li;
 }
 
-function ledgerText(summary) {
-  if (!summary || summary.status === "loading") return "…";
-  if (summary.status === "error") return "Not available";
-  let text = `${summary.count} promise(s)`;
-  if (summary.kept + summary.broken > 0) text += `: ${summary.kept} kept, ${summary.broken} broken`;
-  const demo = summary.demo;
-  if (demo?.count > 0) text += ` · demo data: ${demo.count} promise(s), ${demo.kept} kept, ${demo.broken} broken`;
-  return text;
+/**
+ * Make the count of one shop: a link to the shop's raw ledger data (GET /ledger/promises).
+ */
+function countLink(shop, text) {
+  const link = document.createElement("a");
+  link.className = "ledger-count";
+  link.href = `${LEDGER_URL}?shop=${encodeURIComponent(shop)}`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.title = "Raw ledger data of this shop";
+  link.textContent = text;
+  return link;
 }
 
 /**
@@ -137,7 +142,9 @@ export function installLedgerPanel(section, { currentRows }) {
       const target = tr.querySelector('[data-cell="ledger"]');
       if (!target) continue;
       const summary = summaries.get(tr.dataset.shop);
-      target.textContent = ledgerText(summary);
+      const text = reputationText(summary);
+      if (summary?.status === "ok") target.replaceChildren(countLink(tr.dataset.shop, text));
+      else target.textContent = text;
       if (summary?.status === "ok") target.dataset.count = String(summary.count);
       else delete target.dataset.count;
       if (tr.dataset.ref && recorded.has(recordKey(tr.dataset.shop, tr.dataset.ref))) tr.dataset.recorded = "true";
@@ -150,8 +157,8 @@ export function installLedgerPanel(section, { currentRows }) {
     summaries.set(shop, { status: "loading" });
     redraw();
     try {
-      const { count, kept, broken, demo } = await readShopPromises(shop);
-      summaries.set(shop, { status: "ok", count, kept, broken, demo });
+      const { count, kept, broken, overdue, demo } = await readShopPromises(shop);
+      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo });
     } catch (error) {
       console.warn("The ledger did not answer for", shop, error);
       summaries.set(shop, { status: "error" });

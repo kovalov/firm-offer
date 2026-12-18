@@ -119,19 +119,33 @@ button { font: inherit; }
    no container. It opens to the terms that the shop signed and the key that passed the
    check. The details text wraps; a long fingerprint breaks anywhere, so a 375px card does
    not grow wider than the screen. */
-.trust-badge { margin-top: 4px; font-weight: 400; white-space: normal; color: var(--text-2); }
-.trust-badge > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--confirmed); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.trust-badge { display: inline-block; vertical-align: top; margin-left: 12px; font-weight: 400; white-space: normal; color: var(--text-2); }
+.trust-badge > summary { display: inline-flex; vertical-align: top; align-items: center; gap: 4px; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--confirmed); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
 .trust-badge > summary::-webkit-details-marker { display: none; }
-.trust-badge > summary::before { content: "✓" / ""; font-weight: 700; }
 .trust-badge > summary::after { content: "▸" / ""; color: var(--muted); }
 .trust-badge[open] > summary::after { content: "▾" / ""; }
 .trust-badge > summary:hover { text-decoration-color: currentColor; }
 .trust-badge > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.trust-badge dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; max-width: 320px; margin: 8px 0 0; font-size: 12px; line-height: 16px; }
+.trust-badge dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-size: 12px; line-height: 16px; }
 .trust-badge dt { color: var(--muted); }
 .trust-badge dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .trust-badge [data-field="thumbprint"], .trust-badge [data-field="kid"] { font-family: var(--mono); }
+.trust-badge a { color: var(--accent); }
+/* The open disclosure has a fixed width, so the closed one does not widen the column. */
+.trust-badge[open] dl { width: 320px; }
 .trust-badge[data-expired="true"] [data-field="expires_at"] { color: var(--unconfirmed); }
+
+/* The ledger cell: the counts link to the shop's raw ledger data. Under the table, one
+   "How outcomes are set" opens to the rules of the counts. */
+.ledger-count { color: inherit; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.ledger-count:hover { text-decoration-color: currentColor; }
+.ledger-why > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.ledger-why > summary::-webkit-details-marker { display: none; }
+.ledger-why > summary::after { content: "▸" / ""; color: var(--muted); }
+.ledger-why[open] > summary::after { content: "▾" / ""; }
+.ledger-why > summary:hover { text-decoration-color: currentColor; }
+.ledger-why > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ledger-why ul { display: grid; gap: 4px; max-width: 640px; margin: 8px 0 0; padding: 0 0 0 16px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 
 /* The time left on a confirmed offer. */
 /* 20px, as the other cells of the row, so the countdown sits on the row's text line. */
@@ -234,6 +248,9 @@ button { font: inherit; }
   #results-table tbody td::before { content: attr(data-label); color: var(--muted); font-size: 12px; line-height: 20px; font-weight: 500; }
   #results-table tbody td[data-cell="reserve"]:empty { display: none; }
   #results-table tbody tr:not([data-state="confirmed"]) > [data-cell="ledger"] { border-bottom: 0; }
+  /* In a card the disclosure goes under the state word and takes the width of the value column. */
+  .trust-badge { display: block; margin-left: 0; }
+  .trust-badge[open] dl { width: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

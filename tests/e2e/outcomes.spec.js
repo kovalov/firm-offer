@@ -5,6 +5,7 @@
 // a second run.
 
 import { test, expect } from "@playwright/test";
+import { reputationText } from "../../sites/compare/src/reputation.js";
 import { installStubModel } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
@@ -94,8 +95,9 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   expect(after.kept).toBe(before.kept + 1);
   expect(after.broken).toBe(before.broken + 1);
   expect(after.demo).toEqual(before.demo);
-  const text = `${after.count} promise(s): ${after.kept} kept, ${after.broken} broken` +
-    (after.demo.count > 0 ? ` · demo data: ${after.demo.count} promise(s), ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
+  // The cell shows the signed outcomes apart from the demo data (reputation.js).
+  const text = reputationText({ status: "ok", ...after });
+  expect(text).toContain(`${after.kept} kept, ${after.broken} broken`);
   await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
   expect(errors).toEqual([]);
   expect(secondErrors).toEqual([]);
@@ -129,7 +131,7 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
     }),
   );
   const row = await offerRow(page, "Sonar SX-200");
-  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promise(s): 1 kept, 1 broken · demo data: 5 promise(s), 4 kept, 1 broken");
+  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken, 1 open · demo data: 5 promises, 4 kept, 1 broken");
   await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" were added by the operator.');
   expect(errors).toEqual([]);
 });

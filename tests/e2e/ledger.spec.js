@@ -10,6 +10,7 @@
 // unconfirmed row.
 
 import { test, expect } from "@playwright/test";
+import { reputationText } from "../../sites/compare/src/reputation.js";
 import { installStubModel } from "./stub-model.js";
 
 const COMPARE = "http://localhost:8788";
@@ -83,7 +84,7 @@ test('table column "In ledger" shows count from GET /ledger/promises for each sh
   for (const shop of SHOP_ORIGINS) {
     const cell = row(page, shop).locator('[data-cell="ledger"]');
     await expect(cell).toHaveAttribute("data-count", String(before[shop]));
-    await expect(cell).toContainText(`${before[shop]} promise`);
+    await expect(cell.locator(".ledger-count")).toHaveText(reputationText({ status: "ok", ...(await ledgerOf(request, shop)) }));
   }
   expect(errors).toEqual([]);
 });
@@ -217,4 +218,39 @@ test("get_shop_promises is callable from another origin through the bridge", asy
   expect(outcome.catalog).toContain("get_shop_promises");
   expect(outcome.value).toMatchObject({ shop: VOLTA, count: expected.count, kept: expected.kept, broken: expected.broken, demo: expected.demo });
   expect(JSON.stringify(outcome.value)).not.toContain("Kyiv");
+});
+
+test("the ledger cell shows signed and demo outcomes apart", async ({ page, request }) => {
+  const errors = watchConsole(page);
+  await askHalo(page);
+  for (const shop of SHOP_ORIGINS) {
+    const answer = await ledgerOf(request, shop);
+    const text = row(page, shop).locator('[data-cell="ledger"] .ledger-count');
+    await expect(text).toHaveText(reputationText({ status: "ok", ...answer }));
+    await expect(text).not.toContainText("%");
+  }
+  expect(errors).toEqual([]);
+});
+
+test("the counts link to the raw ledger data of the shop, and How outcomes are set opens with the keyboard", async ({ page, request }) => {
+  await askHalo(page);
+  const count = row(page, VOLTA).locator('[data-cell="ledger"] a.ledger-count');
+  await expect(count).toHaveAttribute("href", `${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`);
+
+  const details = page.locator("#ledger-why");
+  await expect(details).not.toHaveAttribute("open", "");
+  const summary = details.locator("summary");
+  await expect(summary).toHaveText("How outcomes are set");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(details).toHaveAttribute("open", "");
+  await expect(details).toContainText("signed answer to a reservation");
+  await expect(details).toContainText("Demo data");
+
+  // Recording the promises reads the counts again, and the text follows the ledger.
+  const before = (await ledgerOf(request, VOLTA)).count;
+  await page.getByRole("button", { name: "Record promises in the ledger" }).click();
+  await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
+  await expect(row(page, VOLTA).locator('[data-cell="ledger"]')).toHaveAttribute("data-count", String(before + 1));
+  await expect(count).toHaveText(reputationText({ status: "ok", ...(await ledgerOf(request, VOLTA)) }));
 });
