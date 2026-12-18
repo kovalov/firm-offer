@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { verifyEnvelope } from "../../shared/offer.js";
+import { verifyAnswer, verifyEnvelope } from "../../shared/offer.js";
 import { newRef, REF_PATTERN } from "../../shared/ref.js";
 import { startShop } from "./harness.mjs";
 
@@ -157,7 +157,12 @@ function client(shop) {
 
 async function expect409(response, reason) {
   assert.equal(response.status, 409, await response.clone().text());
-  assert.deepEqual(await response.json(), { reason });
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ["answer", "reason"]);
+  assert.equal(body.reason, reason);
+  // Each refusal carries the shop's signed answer with the same reason.
+  assert.equal(body.answer.statement.kind, "reservation_refused");
+  assert.equal(body.answer.statement.reason, reason);
 }
 
 function defineShopTests(config) {
@@ -398,7 +403,7 @@ function defineShopTests(config) {
     const response = await reserveAt(now, ref);
     assert.equal(response.status, 201, await response.clone().text());
     const body = await response.json();
-    assert.deepEqual(Object.keys(body), ["reservation_id"]);
+    assert.deepEqual(Object.keys(body).sort(), ["answer", "reservation_id"]);
     assert.match(body.reservation_id, /^[A-Z0-9-]{8,32}$/);
     assert.equal(await stockAt(now, id), before - 1);
   });
@@ -542,6 +547,63 @@ function defineShopTests(config) {
     } finally {
       await plain.stop();
     }
+  });
+
+  test("a reservation returns the shop's signed answer with the reservation id and the request time", async () => {
+    const now = testDay();
+    const { ref } = await offerAt(now, roles.inStock);
+    const response = await reserveAt(now + 1000, ref);
+    assert.equal(response.status, 201, await response.clone().text());
+    const body = await response.json();
+    assert.deepEqual(Object.keys(body).sort(), ["answer", "reservation_id"]);
+    const result = await verifyAnswer(body.answer, { keys: await getKeys(), expectedShop: config.origin });
+    assert.equal(result.state, "answered", JSON.stringify(result));
+    assert.deepEqual(result.statement, {
+      v: 1,
+      kind: "reservation",
+      ref,
+      shop: config.origin,
+      reservation_id: body.reservation_id,
+      answered_at: new Date(now + 1000).toISOString(),
+    });
+  });
+
+  test("each refusal returns a signed answer that the shop's key verifies", async () => {
+    const now = testDay();
+    const keys = await getKeys();
+    const { ref } = await offerAt(now, roles.inStockOther);
+    assert.equal((await reserveAt(now, ref)).status, 201);
+    const { ref: outRef } = await offerAt(now, roles.outWithAlternative);
+    const { ref: oldRef } = await offerAt(now, roles.inStockOther);
+    const unknown = newRef();
+    const cases = [
+      [ref, now + 1000, "duplicate"],
+      [outRef, now + 2000, "out_of_stock"],
+      [oldRef, now + 30 * MINUTE_MS, "expired"],
+      [unknown, now + 3000, "not_found"],
+    ];
+    for (const [caseRef, time, reason] of cases) {
+      const response = await reserveAt(time, caseRef);
+      assert.equal(response.status, 409, reason);
+      const { answer } = await response.json();
+      const result = await verifyAnswer(answer, { keys, expectedShop: config.origin });
+      assert.equal(result.state, "answered", reason);
+      assert.deepEqual(result.statement, {
+        v: 1,
+        kind: "reservation_refused",
+        ref: caseRef,
+        shop: config.origin,
+        reason,
+        answered_at: new Date(time).toISOString(),
+      });
+    }
+  });
+
+  test("a bad reservation request gets no signed answer", async () => {
+    const now = testDay();
+    const response = await postReservation({ ref: "Stage 1 check" }, clockAt(now));
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).answer, undefined);
   });
 
   test("a reservation with an earlier time still counts the holds made after that time", async () => {

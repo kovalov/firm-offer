@@ -4,7 +4,9 @@
 // this origin). The bridge runs reserve_offer only in such a window
 // (runtime/action-transport.js, serveActionBridge). This module shows the offer from the
 // shop's own server in that window. The buyer confirms or cancels there. The request asks
-// for no personal data. The calling page gets back only the reservation id or a reason.
+// for no personal data. The calling page gets back the reservation id or a reason, and the
+// shop's signed answer when the shop server gave one. The page sends that answer to the
+// promise ledger, which sets the stock outcome of the promise from it.
 
 import { BRAND, SHOP_NAME } from "../shop-config.js";
 
@@ -106,8 +108,9 @@ async function postReservation(ref) {
   } catch {
     // Not JSON: the reason stays "unavailable".
   }
-  if (response.status === 201 && typeof body?.reservation_id === "string") return { reservationId: body.reservation_id };
-  if (response.status === 409 && typeof body?.reason === "string" && REASONS[body.reason]) return { reason: body.reason };
+  const answer = body?.answer && typeof body.answer === "object" ? { answer: body.answer } : {};
+  if (response.status === 201 && typeof body?.reservation_id === "string") return { reservationId: body.reservation_id, ...answer };
+  if (response.status === 409 && typeof body?.reason === "string" && REASONS[body.reason]) return { reason: body.reason, ...answer };
   return { reason: "unavailable" };
 }
 
@@ -164,7 +167,13 @@ function showOffer(main, statement, caller) {
           element("h2", "Reserved"),
           element("p", `Your reservation is ${result.reservationId}. This window closes now.`),
         );
-        resolve({ reserved: true, reservation_id: result.reservationId });
+        resolve({ reserved: true, reservation_id: result.reservationId, ...(result.answer ? { answer: result.answer } : {}) });
+      } else if (result.answer) {
+        // The shop signed the refusal. Give it to the page at once: the buyer may close the
+        // window without "Close", and the ledger needs the signed answer. The window still
+        // shows the reason until it closes.
+        showRefusal(main, result.reason);
+        resolve({ ok: false, reason: result.reason, answer: result.answer });
       } else {
         resolve(await showRefusal(main, result.reason));
       }
