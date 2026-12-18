@@ -128,6 +128,36 @@ function noteWithExpiry(filterText, expiresAt) {
   return td;
 }
 
+// The words before "of N signed options" for each label of optionLabel (compare.js). The
+// code sets the label from the checked prices and dates, never from the shop's terms word.
+const OPTION_LABELS = { cheapest: "Cheapest", fastest: "Fastest", chosen: "Chosen from" };
+
+/**
+ * The note of a row that round 2 chose from an option set: why the page chose this offer,
+ * and the price and date of each other signed option of the set.
+ */
+function optionNote(row) {
+  const wrap = document.createElement("span");
+  wrap.className = "option-choice";
+  wrap.append(document.createTextNode(`${OPTION_LABELS[row.optionLabel] ?? OPTION_LABELS.chosen} of ${row.optionCount} signed options. `));
+  const others = (row.options ?? []).filter((option) => option.ref !== row.ref);
+  if (others.length > 0) {
+    const details = document.createElement("details");
+    details.className = "option-list";
+    const summary = document.createElement("summary");
+    summary.textContent = "Other options";
+    const list = document.createElement("ul");
+    for (const option of others) {
+      const item = document.createElement("li");
+      item.textContent = `${formatPrice(option.statement.price)}, delivery by ${formatDate(option.statement.delivery_date)}`;
+      list.append(item);
+    }
+    details.append(summary, list);
+    wrap.append(details);
+  }
+  return wrap;
+}
+
 // A price or delivery cell of a row without an offer. The wide table shows "—". A row card on a
 // phone hides the cell (data-empty), so the card has no empty line.
 function emptyCell(name) {
@@ -160,6 +190,11 @@ function rowElement(row, openBadges = new Set()) {
     // cells stay one line, also in the phone card.
     const note = noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
     if (row.key) note.append(trustBadge(row, { open: openBadges.has(row.ref) }));
+    if (row.optionCount) {
+      tr.dataset.options = String(row.optionCount);
+      tr.dataset.optionLabel = row.optionLabel;
+      note.prepend(optionNote(row));
+    }
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),

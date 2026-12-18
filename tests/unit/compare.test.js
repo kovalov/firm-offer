@@ -788,3 +788,27 @@ test("mergeOptionRows replaces a row without a statement when the options match 
   assert.equal(rows.get(SHOP_A).state, "confirmed");
   assert.deepEqual(kept, []);
 });
+
+test("mergeOptionRows keeps an expired row when the options are for another item or city", () => {
+  const { standard, express, economy } = exampleSet();
+  // expireRow on the page keeps the item and the city of the expired offer on the row.
+  const expired = (fields) => ({ ...unconfirmed(SHOP_A, "expired"), ref: "OLDREFAA", ...fields });
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])]]);
+  const otherItem = new Map([[SHOP_A, expired({ item: { id: "sx-300", title: "Sonar SX-300" }, city: standard.statement.city })]]);
+  const otherCity = new Map([[SHOP_A, expired({ item: standard.statement.item, city: "Odesa" })]]);
+  const same = new Map([[SHOP_A, expired({ item: standard.statement.item, city: standard.statement.city })]]);
+  assert.equal(mergeOptionRows(otherItem, round, NO_LIMITS, new Set()).rows.get(SHOP_A), otherItem.get(SHOP_A));
+  assert.equal(mergeOptionRows(otherCity, round, NO_LIMITS, new Set()).rows.get(SHOP_A), otherCity.get(SHOP_A));
+  assert.equal(mergeOptionRows(same, round, NO_LIMITS, new Set()).rows.get(SHOP_A).state, "confirmed");
+});
+
+test("mergeOptionRows takes the key and the check time of the chosen option", () => {
+  const { standard, express, economy } = exampleSet();
+  const withProof = (item, at) => ({ ...item, key: { kid: "k1", thumbprint: `T-${item.ref}`, url: "u" }, verifiedAt: at });
+  const options = [withProof(express, "2027-01-10T10:00:01.000Z"), withProof(standard, "2027-01-10T10:00:00.000Z"), withProof(economy, "2027-01-10T10:00:02.000Z")];
+  const round = new Map([[SHOP_A, { ...roundRowWithOptions(SHOP_A, options), key: options[1].key, verifiedAt: options[1].verifiedAt }]]);
+  const row = mergeOptionRows(previousRows(), round, NO_LIMITS, new Set()).rows.get(SHOP_A);
+  const chosen = options.find((option) => option.ref === row.ref);
+  assert.deepEqual(row.key, chosen.key);
+  assert.equal(row.verifiedAt, chosen.verifiedAt);
+});

@@ -257,14 +257,20 @@ export function optionLabel(chosen, options) {
 /**
  * Return true when an option belongs to the row of a shop origin.
  * The option must name the same shop. It must also have the same item id and city as the
- * statement of the previous row. A previous row without a statement has no item to compare.
- * setMembers already made the option match the anchor of its set.
+ * statement of the previous row. A previous row without a statement can keep the item and
+ * the city of its old offer in its own item and city fields (an expired row does). Then
+ * the option must match them. A row without a statement and without these fields has
+ * nothing to compare. setMembers already made the option match the anchor of its set.
  */
 function isBoundTo(option, origin, previousRow) {
   const { statement } = option;
   if (statement.shop !== origin) return false;
-  const previous = previousRow?.statement;
-  if (!isPlainObject(previous)) return true;
+  const previous = isPlainObject(previousRow?.statement)
+    ? previousRow.statement
+    : isPlainObject(previousRow) && (Object.hasOwn(previousRow, "item") || Object.hasOwn(previousRow, "city"))
+      ? previousRow
+      : null;
+  if (previous === null) return true;
   return isPlainObject(previous.item) && previous.item.id === statement.item.id && previous.city === statement.city;
 }
 
@@ -317,6 +323,9 @@ export function mergeOptionRows(previous, round, limits, locked) {
       statement: chosen.statement,
       ref: chosen.ref,
       envelope: chosen.envelope,
+      // The proof of the check (trust badge) must be the proof of the chosen offer.
+      ...(Object.hasOwn(chosen, "key") ? { key: chosen.key } : {}),
+      ...(Object.hasOwn(chosen, "verifiedAt") ? { verifiedAt: chosen.verifiedAt } : {}),
       // The row keeps only the set members, so the count and the list agree.
       options,
       optionCount: options.length,
