@@ -83,6 +83,10 @@ function insertEntry(env, seq, body, hash, createdAt) {
  * next call finds what is still missing.
  */
 export async function ensureChain(env) {
+  // Read the head first. When another request adds the same entries after this read, the
+  // batch below fails on the seq of the head, so no promise gets two entries. The unique
+  // index ledger_promise_entry (migration 0003) refuses a second promise entry in any case.
+  const head = await chainHead(env);
   const { results } = await env.DB.prepare(
     `SELECT id, shop, statement, signature, recorded_at, demo, outcome, outcome_source, outcome_at, outcome_evidence
      FROM promises
@@ -90,7 +94,6 @@ export async function ensureChain(env) {
      ORDER BY id`,
   ).all();
   if (results.length === 0) return;
-  const head = await chainHead(env);
   const now = new Date().toISOString();
   const statements = [];
   let { seq, hash } = head;
@@ -193,8 +196,9 @@ function replaces(row, { outcome, source, at }) {
  * :returns: { changed, outcome }: the outcome after the call.
  */
 export async function appendOutcome(env, { promiseId, outcome, source, at = null, evidence = null }) {
-  await ensureChain(env);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    // The promise must have its entry before its outcome gets one.
+    await ensureChain(env);
     const row = await env.DB.prepare(
       "SELECT id, shop, demo, outcome, outcome_source, outcome_at, outcome_seq FROM promises WHERE id = ?1",
     )
@@ -215,13 +219,17 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
       recordedAt,
     });
     const hash = await entryHash(head.hash, body);
+    let results;
     try {
-      // The UPDATE changes the row only when outcome_seq is still as read. The entry is added
-      // only when the row has the new outcome_seq, so a lost race adds no entry.
-      await env.DB.batch([
+      // The UPDATE changes the row only when outcome_seq is still as read and the promise has
+      // its chain entry. The entry is added only when the row has the new outcome_seq, so a
+      // lost race adds no entry.
+      results = await env.DB.batch([
         env.DB.prepare(
           `UPDATE promises SET outcome = ?1, outcome_source = ?2, outcome_at = ?3, outcome_evidence = ?4, outcome_seq = ?5
-           WHERE id = ?6 AND outcome_seq IS ?7`,
+           WHERE id = ?6 AND outcome_seq IS ?7
+             AND EXISTS (SELECT 1 FROM ledger_entries
+                         WHERE json_extract(body, '$.type') = 'promise' AND json_extract(body, '$.promise_id') = ?6)`,
         ).bind(outcome, source, at, evidence ? JSON.stringify(evidence) : null, seq, promiseId, row.outcome_seq),
         env.DB.prepare(
           `INSERT INTO ledger_entries (seq, body, hash, created_at)
@@ -232,8 +240,7 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
       if (!isConflict(error)) throw error;
       continue;
     }
-    const after = await env.DB.prepare("SELECT outcome, outcome_seq FROM promises WHERE id = ?1").bind(promiseId).first();
-    if (after.outcome_seq === seq) {
+    if (results[1].meta.changes === 1) {
       log("ledger_outcome_recorded", { id: promiseId, outcome, source, seq });
       return { changed: true, outcome };
     }

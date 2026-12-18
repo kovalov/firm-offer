@@ -26,7 +26,10 @@
 // "FAIL: <reason>" (exit code 1).
 //
 // What the script cannot find: a change that the operator made before anybody saved a
-// checkpoint, and a promise of a shop that has no entry in the chain.
+// checkpoint, and a promise of a shop that has no entry in the chain. It compares each
+// promise only for the 50 newest promises of a shop (the API gives no more), and the counts
+// for all of them. The reads are not one snapshot: when the comparison fails, the script
+// reads everything again once, because a new record between two reads can cause it.
 
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -177,7 +180,17 @@ async function main(argv) {
   console.log(`OK: ${entries.length} entries, head ${entries.length === size ? head : headAt(entries, entries.length)}`);
 }
 
-main(process.argv.slice(2)).catch((error) => {
+async function run(argv) {
+  try {
+    await main(argv);
+  } catch (error) {
+    if (!(error instanceof Failure) || !error.message.startsWith("api_mismatch")) throw error;
+    console.log(`${error.message}: reading the ledger again once.`);
+    await main(argv);
+  }
+}
+
+run(process.argv.slice(2)).catch((error) => {
   console.log(`FAIL: ${error instanceof Failure ? error.message : `error ${error?.message ?? error}`}`);
   process.exitCode = 1;
 });

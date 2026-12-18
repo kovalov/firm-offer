@@ -232,12 +232,14 @@ async function recordAnswer(request, env) {
   }
   const outcome = outcomeFor(statement, promise);
   if (outcome === null) return json(200, { id: row.id, outcome: row.outcome, changed: false }, cors);
+  // The ledger keeps the answer as the shop signed it, without other fields of the request,
+  // so its hash is the same as the hash of the buyer's and the shop's copy.
   const set = await appendOutcome(env, {
     promiseId: row.id,
     outcome,
     source: "signed_answer",
     at: statement.answered_at,
-    evidence: answer,
+    evidence: { statement, signature: answer.signature, kid: answer.kid },
   });
   return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
 }

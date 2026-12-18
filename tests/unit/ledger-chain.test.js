@@ -127,6 +127,15 @@ test("verifyChain refuses an outcome that does not match its promise", async () 
   assert.equal((await verifyChain(watchdog)).ok, true);
 });
 
+test("verifyChain refuses an unknown entry type and a promise without the right signed hash", async () => {
+  const unknown = await chain([promiseBody(1, 1), { type: "note", seq: 2, promise_id: 1 }]);
+  assert.deepEqual(await verifyChain(unknown), { ok: false, seq: 2, reason: "unknown_type" });
+  const unsigned = await chain([{ ...promiseBody(1, 1), signed_sha256: null }]);
+  assert.deepEqual(await verifyChain(unsigned), { ok: false, seq: 1, reason: "bad_promise" });
+  const demoWithHash = await chain([{ ...promiseBody(1, 1, VOLTA, true), signed_sha256: "a".repeat(64) }]);
+  assert.deepEqual(await verifyChain(demoWithHash), { ok: false, seq: 1, reason: "bad_promise" });
+});
+
 test("verifyChain refuses a second promise entry with the same promise_id", async () => {
   const twice = await chain([promiseBody(1, 1), promiseBody(2, 1)]);
   assert.deepEqual(await verifyChain(twice), { ok: false, seq: 2, reason: "duplicate_promise" });
@@ -196,4 +205,6 @@ test("a signed checkpoint verifies with the ledger key and fails after a change"
   assert.deepEqual(await verifyCheckpoint({ ...envelope, kid: "l2" }, keys), { ok: false, reason: "key_unavailable" });
   const odd = await signCheckpoint({ ...statement, head: "nothex" }, jwk, "l1");
   assert.deepEqual(await verifyCheckpoint(odd, keys), { ok: false, reason: "bad_checkpoint" });
+  const otherLog = await signCheckpoint({ ...statement, log: "another-log" }, jwk, "l1");
+  assert.deepEqual(await verifyCheckpoint(otherLog, keys), { ok: false, reason: "bad_checkpoint" });
 });

@@ -9,7 +9,9 @@ import http from "node:http";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
-import { replayChain, verifyChain, verifyCheckpoint } from "../../shared/ledger-chain.js";
+import { createHash } from "node:crypto";
+import { canonicalJson } from "../../shared/canonical-json.js";
+import { envelopeSha256, replayChain, verifyChain, verifyCheckpoint } from "../../shared/ledger-chain.js";
 import { signAnswer, signStatement } from "../../shared/offer.js";
 import { newRef } from "../../shared/ref.js";
 import { startShop } from "./harness.mjs";
@@ -223,6 +225,25 @@ describe("signed outcomes and the ledger chain", () => {
       { count: replay.count, kept: replay.kept, broken: replay.broken, overdue: replay.overdue, demo: replay.demo },
     );
     for (const promise of body.promises) assert.equal(promise.outcome, replay.outcomes.get(promise.id));
+  });
+
+  test("the evidence hash is the hash of the answer as the shop signed it, without other fields", async () => {
+    const { id, statement } = await recorded();
+    const signed = await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0009" });
+    const response = await post(worker, "/ledger/answers", { answer: { ...signed, note: "x".repeat(500) } });
+    assert.deepEqual(await response.json(), { id, outcome: "kept", changed: true });
+    const entry = (await allEntries(worker)).findLast((item) => item.body.type === "outcome" && item.body.promise_id === id);
+    assert.equal(entry.body.evidence_sha256, await envelopeSha256(signed));
+    const [row] = await worker.query(`SELECT outcome_evidence FROM promises WHERE id = ${id}`);
+    assert.deepEqual(JSON.parse(row.outcome_evidence), signed);
+  });
+
+  test("no published hash is a hash of a stored statement without its signature", async () => {
+    const text = JSON.stringify(await allEntries(worker));
+    for (const row of await worker.query("SELECT statement FROM promises")) {
+      const plain = createHash("sha256").update(canonicalJson(JSON.parse(row.statement))).digest("hex");
+      assert.ok(!text.includes(plain), "the chain does not publish a hash that anyone can find by trial");
+    }
   });
 
   test("no published entry has a ref, a signature or a city", async () => {

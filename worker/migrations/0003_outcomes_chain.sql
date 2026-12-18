@@ -51,3 +51,7 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   hash TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- One promise entry for each promise at most.
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_promise_entry ON ledger_entries (json_extract(body, '$.promise_id'))
+  WHERE json_extract(body, '$.type') = 'promise';

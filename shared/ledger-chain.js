@@ -60,7 +60,8 @@ function outcomeMatches(body, promise) {
  *
  * Return { ok: true, size, head } or { ok: false, seq, reason } for the first bad entry.
  * Reasons: gap (seq is not the next number), seq_mismatch (body.seq is not seq), bad_hash,
- * duplicate_promise (a second promise entry with the same promise_id),
+ * unknown_type, duplicate_promise (a second promise entry with the same promise_id),
+ * bad_promise (a signed promise without the hash of its signed statement, or a demo promise with one),
  * outcome_before_promise (an outcome of a promise that no earlier entry records),
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
  * signed source on a demo promise, or a signed answer without its evidence hash).
@@ -74,10 +75,14 @@ export async function verifyChain(entries) {
     if (seq !== expected) return { ok: false, seq, reason: "gap" };
     if (body?.seq !== seq) return { ok: false, seq, reason: "seq_mismatch" };
     if ((await entryHash(prev, body)) !== hash) return { ok: false, seq, reason: "bad_hash" };
+    if (body.type !== "promise" && body.type !== "outcome") return { ok: false, seq, reason: "unknown_type" };
     if (body.type === "promise") {
       if (promises.has(body.promise_id)) return { ok: false, seq, reason: "duplicate_promise" };
+      // A signed promise has the hash of its signed statement. A demo promise has none.
+      const signed = typeof body.signed_sha256 === "string" && HEX64.test(body.signed_sha256);
+      if (body.demo === true ? body.signed_sha256 !== null : !signed) return { ok: false, seq, reason: "bad_promise" };
       promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true });
-    } else if (body.type !== "outcome" || !promises.has(body.promise_id)) {
+    } else if (!promises.has(body.promise_id)) {
       return { ok: false, seq, reason: "outcome_before_promise" };
     } else if (!outcomeMatches(body, promises.get(body.promise_id))) {
       return { ok: false, seq, reason: "outcome_mismatch" };
@@ -166,6 +171,7 @@ export async function verifyCheckpoint(envelope, keys) {
     const valid =
       statement.v === 1 &&
       statement.kind === "ledger_checkpoint" &&
+      statement.log === "firm-offer-ledger" &&
       Number.isSafeInteger(statement.size) &&
       statement.size >= 0 &&
       typeof statement.head === "string" &&

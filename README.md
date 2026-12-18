@@ -89,7 +89,7 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 
 ### Stock outcomes from the shop's signed answer
 
-Code sets the outcome of a promise. The operator does not.
+Code sets the stock outcome of a promise from the shop's signed answer. The operator runs the ledger, so the operator can still add entries (see the limits below).
 
 1. The buyer reserves a confirmed offer in the shop's own window.
 2. The shop signs its answer with the same Ed25519 key as its offers: `reservation` with the reservation id, or `reservation_refused` with the reason (`out_of_stock`, `expired`, `duplicate`, `not_found`).
@@ -108,8 +108,10 @@ Volta Audio sells "Echo Mini (demo: last unit)" with one unit. Two buyers can ge
 
 - A shop can make `kept` itself: a reservation needs no payment and no identity, so a shop can reserve its own offers.
 - Anyone can cause `broken` at a small cost: take N+1 offers for N units and reserve N of them.
-- A shop that does not sign a refusal gets no `broken`. The outcome stays empty.
+- A shop can avoid `broken`: it can answer `duplicate`, or answer without a signature. The outcome then stays empty.
 - The shop sets the answer time with its own clock.
+- The operator can refuse an answer before it gets into the chain. The buyer still has the signed answer.
+- The public cannot check an evidence hash. Only a person who has the signed answer (the buyer or the shop) can compare it.
 - Only recorded promises with a reservation get an outcome.
 - The outcome is about stock only. The delivery date has no outcome.
 
@@ -127,7 +129,7 @@ Anyone can check the ledger with one command:
 node scripts/verify-ledger.mjs https://firm-offer.pages.dev --save checkpoint.json
 ```
 
-The script checks the key against `worker/ledger-key.json`, checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
+The script checks the key against `worker/ledger-key.json` when that file exists, checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
 
 **Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. No independent witness signs the checkpoints.
 
