@@ -30,7 +30,8 @@ crons = []
 # The secret LEDGER_SIGNING_JWK (a private Ed25519 JWK, kid "l1") signs the ledger checkpoint.
 # Make it with "node scripts/gen-shop-key.mjs --print" and set it with
 # "wrangler secret put LEDGER_SIGNING_JWK". Put its public part in worker/ledger-key.json.
-# Without it, GET /ledger/checkpoint and GET /ledger/key answer 503.
+# Without it, GET /ledger/checkpoint and GET /ledger/key answer 503. The same key signs the
+# A2A Agent Card (worker/src/agent-card.js); without it the card goes out without signatures.
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"
@@ -49,3 +50,7 @@ COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
 # "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
 # "npm run dev". In production the ledger gets shop keys only over https.
 ALLOW_LOCAL_HTTP_SHOPS = "false"
+# The public origin of the comparison site, which also serves the API (its Pages Functions
+# forward the API routes to this Worker). The Agent Card (worker/src/agent-card.js) uses it
+# for its addresses and for the address of the ledger key. scripts/dev.mjs gives the local one.
+PUBLIC_ORIGIN = "https://firm-offer.pages.dev"

@@ -41,8 +41,8 @@ export const LEDGER_PREFIX = "/ledger/";
 const ANSWERS_PATH = "/ledger/answers";
 const ENTRIES_PATH = "/ledger/entries";
 const CHECKPOINT_PATH = "/ledger/checkpoint";
-const KEY_ROUTE = "/ledger/key";
-const LEDGER_KID = "l1";
+export const KEY_ROUTE = "/ledger/key";
+export const LEDGER_KID = "l1";
 const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
 // An answer may come from a shop whose clock is a little ahead of the Worker's clock.
