@@ -7,9 +7,12 @@
 export const OVERDUE_GRACE_MS = 36 * 60 * 60 * 1000;
 
 // D1 permits 50 queries in one Worker invocation on the Free plan (a db.batch() is one
-// query). One appendOutcome call uses 5 to 6 queries and the run uses 2 more, so 6 marks
-// use 38 queries at most.
-export const WATCHDOG_BATCH = 6;
+// query). One attempt of appendOutcome uses 5 to 6 queries, and a run uses 2 more. With no
+// other writer, 3 marks use 20 queries at most. Each mark can make up to 5 attempts when
+// other requests write the chain at the same time. If the retries reach the D1 limit, D1
+// refuses the next query: the run logs the error and stops, each mark made so far stays
+// complete (one transaction each), and the next run continues with the oldest promise.
+export const WATCHDOG_BATCH = 3;
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 

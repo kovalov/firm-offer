@@ -127,6 +127,8 @@ describe("ledger MCP server", () => {
     assert.match(tool.description, /delivery date passed/);
     assert.match(tool.description, /not a broken promise/);
     assert.match(tool.description, /watchdog\.last_run_at/);
+    assert.match(tool.description, /overdue counts the signed promises that the ledger watchdog marked/);
+    assert.doesNotMatch(tool.description, /each hour/);
     assert.ok(tool.outputSchema.required.includes("watchdog"));
     assert.deepEqual(tool.outputSchema.properties.watchdog.required, ["last_run_at"]);
     assert.match(tool.outputSchema.properties.promises.items.properties.outcome_source.description, /watchdog:/);

@@ -16,8 +16,8 @@ test("the grace is 36 hours: the end of the date in UTC-12", () => {
   assert.equal(OVERDUE_GRACE_MS, 36 * 60 * 60 * 1000);
 });
 
-test("a run marks at most 6 promises, below the D1 limit of 50 queries on the Free plan", () => {
-  assert.equal(WATCHDOG_BATCH, 6);
+test("a run marks at most 3 promises", () => {
+  assert.equal(WATCHDOG_BATCH, 3);
 });
 
 test("a date is overdue at 12:00 UTC on the next day and not 1 ms before", () => {

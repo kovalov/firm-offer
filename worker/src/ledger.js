@@ -289,6 +289,20 @@ async function readChain(request, env) {
 }
 
 /**
+ * Return the time of the last watchdog run, or null. The query is apart from the ledger
+ * reads: before migration 0004 the table does not exist, and the ledger must still answer.
+ */
+async function lastWatchdogRun(env) {
+  try {
+    const row = await env.DB.prepare("SELECT last_run_at FROM watchdog_runs WHERE id = 1").first();
+    return row?.last_run_at ?? null;
+  } catch (error) {
+    log("watchdog_runs_unavailable", { message: String(error?.message ?? error) });
+    return null;
+  }
+}
+
+/**
  * Read the counts and the latest promises of one shop. The GET route and the MCP tool
  * get_shop_promises (mcp.js) give the same answer.
  *
@@ -300,7 +314,7 @@ async function readChain(request, env) {
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
-  const [counts, latest, runs] = await env.DB.batch([
+  const [counts, latest] = await env.DB.batch([
     env.DB.prepare(
       `SELECT COALESCE(SUM(demo = 0), 0) AS count,
               COALESCE(SUM(demo = 0 AND outcome = 'kept'), 0) AS kept,
@@ -314,7 +328,6 @@ export async function shopPromises(env, shop) {
     env.DB.prepare(
       `SELECT id, statement, recorded_at, demo, outcome, outcome_source FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
     ).bind(shop),
-    env.DB.prepare("SELECT last_run_at FROM watchdog_runs WHERE id = 1"),
   ]);
   const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken } = counts.results[0];
   const promises = latest.results.map((row) => {
@@ -332,7 +345,7 @@ export async function shopPromises(env, shop) {
       outcome_source: row.outcome_source,
     };
   });
-  const watchdog = { last_run_at: runs.results[0]?.last_run_at ?? null };
+  const watchdog = { last_run_at: await lastWatchdogRun(env) };
   return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, watchdog, promises };
 }
 

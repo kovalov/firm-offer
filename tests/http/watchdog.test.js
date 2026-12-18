@@ -200,6 +200,18 @@ describe("the ledger watchdog", () => {
     await assertChainValid(worker);
   });
 
+  test("does not mark a demo record without an outcome", async () => {
+    const statement = { ...offerFor(DEMO_VOLTA, "2026-12-01"), ref: "DEMWATCH1" };
+    delete statement.city;
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at, demo) VALUES ('${DEMO_VOLTA}', 'DEMWATCH1', '${JSON.stringify(statement)}', '', '2026-11-30T10:00:00.000Z', 1)`,
+    );
+    await worker.trigger(Date.parse("2030-01-01T00:00:00Z"));
+    const [row] = await worker.query("SELECT outcome FROM promises WHERE ref = 'DEMWATCH1'");
+    assert.equal(row.outcome, null);
+    await assertChainValid(worker);
+  });
+
   test("keeps the demo records of the operator", async () => {
     await worker.runFile(SEED_FILE);
     const before = await shopLedger(worker, DEMO_VOLTA);
@@ -234,7 +246,7 @@ describe("the watchdog batch", () => {
     for (const shop of shops) await shop.stop();
   });
 
-  test("marks at most 6 promises in one run, the oldest first, and the rest in the next run", async () => {
+  test("marks at most 3 promises in one run, the oldest first, and the rest in the next runs", async () => {
     const shop = await testShop(worker, shops);
     const ids = [];
     for (let index = 0; index < 7; index += 1) ids.push((await shop.record("2026-12-01")).id);
@@ -242,13 +254,28 @@ describe("the watchdog batch", () => {
 
     await worker.trigger(time);
     let body = await shopLedger(worker, shop.origin);
-    assert.equal(body.overdue, 6);
-    assert.equal(body.promises.find((promise) => promise.id === ids[6]).outcome, null);
+    assert.equal(body.overdue, 3);
+    assert.equal(body.promises.find((promise) => promise.id === ids[2]).outcome, "overdue_unknown");
+    assert.equal(body.promises.find((promise) => promise.id === ids[3]).outcome, null);
 
+    await worker.trigger(time);
     await worker.trigger(time);
     body = await shopLedger(worker, shop.origin);
     assert.equal(body.overdue, 7);
     await assertChainValid(worker);
+  });
+
+  // The same gap as a deploy of the Worker before "wrangler d1 migrations apply" adds 0004.
+  test("without the table watchdog_runs, the ledger still answers and the run still marks", async () => {
+    const shop = await testShop(worker, shops);
+    const { id } = await shop.record("2026-12-01");
+    await worker.query("DROP TABLE watchdog_runs");
+    const response = await fetch(`${worker.origin}/ledger/promises?shop=${encodeURIComponent(shop.origin)}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).watchdog, { last_run_at: null });
+    const result = await worker.trigger(Date.parse("2026-12-10T00:00:00Z"));
+    assert.equal(result.outcome, "ok");
+    assert.equal((await shop.promise(id)).outcome, "overdue_unknown");
   });
 });
 

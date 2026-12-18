@@ -22,9 +22,12 @@ function log(event, fields = {}) {
  *
  * :param env: The Worker environment with DB.
  * :param nowMs: The time of the run as milliseconds since the epoch (controller.scheduledTime).
- * :returns: { scanned, marked }. After an error it logs watchdog_error and returns { scanned: 0, marked: 0 }.
+ * :returns: { scanned, marked }. After an error it logs watchdog_error and returns the marks that it made.
  */
 export async function runWatchdog(env, nowMs) {
+  const runAt = new Date(nowMs).toISOString();
+  let scanned = 0;
+  let marked = 0;
   try {
     const { results } = await env.DB.prepare(
       `SELECT id FROM promises
@@ -33,22 +36,31 @@ export async function runWatchdog(env, nowMs) {
     )
       .bind(overdueCutoffDate(nowMs), WATCHDOG_BATCH)
       .all();
-    let marked = 0;
+    scanned = results.length;
     for (const { id } of results) {
-      const { changed } = await appendOutcome(env, { promiseId: id, outcome: "overdue_unknown", source: "watchdog" });
-      if (changed) marked += 1;
+      // A failed mark stops the run: its retries used queries, and the D1 limit for one
+      // invocation must hold. The next run starts again with the oldest promise.
+      try {
+        const { changed } = await appendOutcome(env, { promiseId: id, outcome: "overdue_unknown", source: "watchdog" });
+        if (changed) marked += 1;
+      } catch (error) {
+        log("watchdog_mark_failed", { id, message: String(error?.message ?? error) });
+        break;
+      }
     }
-    const runAt = new Date(nowMs).toISOString();
+  } catch (error) {
+    log("watchdog_error", { message: String(error?.message ?? error) });
+  }
+  try {
     await env.DB.prepare(
       `INSERT INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, ?1, ?2)
        ON CONFLICT (id) DO UPDATE SET last_run_at = excluded.last_run_at, last_marked = excluded.last_marked`,
     )
       .bind(runAt, marked)
       .run();
-    log("watchdog_run", { run_at: runAt, scanned: results.length, marked });
-    return { scanned: results.length, marked };
   } catch (error) {
     log("watchdog_error", { message: String(error?.message ?? error) });
-    return { scanned: 0, marked: 0 };
   }
+  log("watchdog_run", { run_at: runAt, scanned, marked });
+  return { scanned, marked };
 }
