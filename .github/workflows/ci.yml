@@ -50,8 +50,11 @@ jobs:
       - name: Start the local sites
         run: |
           node scripts/dev.mjs --env test > dev.log 2>&1 &
+          dev=$!
           for attempt in $(seq 1 90); do
             if grep -q "All local origins answer" dev.log; then exit 0; fi
+            # Stop at once when the script ended with an error.
+            if ! kill -0 "$dev" 2>/dev/null; then break; fi
             sleep 2
           done
           cat dev.log

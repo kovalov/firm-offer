@@ -1,33 +1,44 @@
-// The notice under the request form when the model router refuses a call.
+// The notice under the request form when the model proxy of this site refuses a call.
 //
-// The model proxy of this site answers with an HTTP error and a text/plain message for the
-// buyer when the daily allowance of the visitor is used up, when the spend cap of the site
-// is reached, or when the Otari key of the site has no credit. The runtime shows that
-// message in the chat and writes it into the "model_call" trace event. A buyer who uses
-// the form may not look at the chat, so this module shows the same message under the
-// form. The message goes in as text, never as HTML.
+// The model proxy answers 429 with a text/plain message for the buyer when the daily
+// allowance of the visitor is used up, when the spend cap of the site is reached, or when
+// the Otari key of the site has no credit. It answers 413 when the conversation is too
+// long. The runtime shows that message in the chat and writes it into the "model_call"
+// trace event. A buyer who uses the form may not look at the chat, so this module shows
+// the same message under the form. The message goes in as text, never as HTML.
 //
-// The notice shows the last refusal of the current message. A new message hides it.
+// Other errors, such as a 502 for one shop, do not show the notice: the table already
+// shows that shop as not confirmed, and the other rows can still be confirmed.
+// The notice shows the last refusal of the current message. A new message and a click on
+// "New chat" hide it.
+
+// The HTTP statuses of a refusal that stops every request of the buyer.
+const NOTICE_STATUSES = new Set([413, 429]);
 
 /**
- * Show the refusals of the model router in this element.
+ * Show the refusals of the model proxy in this element.
  *
  * :param trace: The runtime trace from boot(). It sends an "event" for each trace event.
  * :param element: The element of the notice. It starts hidden.
+ * :param newChat: The "New chat" button of the runtime chat, or null.
  */
-export function installModelNotice(trace, element) {
+export function installModelNotice(trace, element, newChat) {
+  const hide = () => {
+    element.hidden = true;
+    element.textContent = "";
+  };
+  newChat?.addEventListener("click", hide);
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
     if (detail?.kind === "run" && detail.phase === "start") {
-      element.hidden = true;
-      element.textContent = "";
+      hide();
       return;
     }
-    // Only a call that the router answered with an HTTP error has httpStatus. A network
-    // error or a stopped call does not show a notice here.
+    // Only a call that the router answered with an HTTP error has httpStatus.
     if (detail?.kind !== "model_call" || detail.phase !== "end" || detail.status !== "error") return;
-    if (!(detail.httpStatus >= 400) || !detail.error) return;
-    element.textContent = String(detail.error);
+    if (!NOTICE_STATUSES.has(detail.httpStatus) || !detail.error) return;
+    // Show the element first, so that a screen reader announces the new alert text.
     element.hidden = false;
+    element.textContent = String(detail.error);
   });
 }

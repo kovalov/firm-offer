@@ -106,3 +106,28 @@ test("the notice goes away when the next request starts", async ({ page }) => {
   await expect(page.locator("#model-notice")).toBeHidden();
   await expect(page.locator('#results-rows tr[data-shop="http://127.0.0.1:8791"]')).toHaveAttribute("data-state", "confirmed");
 });
+
+test("the notice goes away when the buyer clicks New chat", async ({ page }) => {
+  await installStubModel(page, { shops: ["volta_audio"] });
+  await refuse(page, () => true);
+  await openPage(page);
+  await sendForm(page);
+  await expect(page.locator("#model-notice")).toBeVisible();
+
+  await page.locator("#ns-newchat").click();
+  await expect(page.locator("#model-notice")).toBeHidden();
+});
+
+test("a 502 for one call does not show the notice", async ({ page }) => {
+  await installStubModel(page, { shops: ["volta_audio"] });
+  await page.route("**/v1/chat/completions", async (route) => {
+    const request = route.request();
+    const tools = (request.postDataJSON()?.tools ?? []).map((tool) => tool.function?.name);
+    if (request.method() !== "POST" || !tools.includes("website_request_offer")) return route.fallback();
+    await route.fulfill({ status: 502, headers: { "access-control-allow-origin": "*" }, contentType: "text/plain; charset=utf-8", body: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings." });
+  });
+  await openPage(page);
+  await sendForm(page);
+  await expect(page.locator('#results-rows tr[data-shop="http://127.0.0.1:8791"]')).toHaveAttribute("data-state", "unconfirmed");
+  await expect(page.locator("#model-notice")).toBeHidden();
+});

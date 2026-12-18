@@ -93,7 +93,7 @@ async function start() {
   const { engine, trace } = booted;
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
-  installModelNotice(trace, document.querySelector("#model-notice"));
+  installModelNotice(trace, document.querySelector("#model-notice"), document.querySelector("#ns-newchat"));
   // Mounting the chat set the runtime's window prompt. The Reserve button needs its own.
   installReserveWindow();
 

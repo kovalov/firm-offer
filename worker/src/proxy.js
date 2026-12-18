@@ -2,7 +2,7 @@
 //
 // The comparison site and the shops call the model through this proxy with no key
 // ("publisher_funded" in agent-manifest.json). The proxy adds the site's Otari key and
-// forwards the call. It keeps three limits, because anyone can call the public URL:
+// forwards the call. It keeps four limits, because anyone can call the public URL:
 //   1. Only the models in ALLOWED_MODELS.
 //   2. DAILY_CALLS_PER_VISITOR calls for each visitor in each UTC day. A visitor is the
 //      SHA-256 of the day and the CF-Connecting-IP address. For IPv6 the proxy uses the

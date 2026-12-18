@@ -133,17 +133,18 @@ describe("model proxy", () => {
   test("a body over 256 KiB returns 413 text/plain with CORS, is not forwarded and uses no daily call", async () => {
     const seen = upstream.requests.length;
     const visitor = newVisitor();
+    const callsNow = async () => (await worker.query("SELECT COALESCE(SUM(calls), 0) AS calls FROM usage"))[0].calls;
+    const before = await callsNow();
     const response = await chat(worker, { visitor, content: "x".repeat(256 * 1024) });
     assertBuyerText(response, 413);
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
     assert.match(await response.text(), /New chat/);
     assert.equal(upstream.requests.length, seen);
-    const rows = await worker.query("SELECT SUM(calls) AS calls FROM usage");
-    const before = rows[0].calls;
+    assert.equal(await callsNow(), before);
     const small = await chat(worker, { visitor });
     assert.equal(small.status, 200);
     await small.text();
-    assert.equal((await worker.query("SELECT SUM(calls) AS calls FROM usage"))[0].calls, before + 1);
+    assert.equal(await callsNow(), before + 1);
   });
 
   test("a body over 256 KiB sent in chunks without Content-Length returns 413", async () => {
@@ -171,7 +172,7 @@ describe("model proxy", () => {
     assert.equal(upstream.requests.length, seen);
   });
 
-  test("a body just under 256 KiB is forwarded", async () => {
+  test("a body of exactly 256 KiB is forwarded", async () => {
     const seen = upstream.requests.length;
     const envelope = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "" }], stream: true }).length;
     const response = await chat(worker, { content: "x".repeat(256 * 1024 - envelope) });

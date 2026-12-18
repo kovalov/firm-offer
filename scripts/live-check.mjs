@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Daily check of the production sites during judging (11.01 to 18.01.2027).
+// Daily check of the production sites during judging (12.01 to 18.01.2027, and 11.01 after
+// the submission).
 //
-// Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--out <folder>]
+// Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--smoke] [--out <folder>]
 //
 // The default run costs nothing. It makes no model call, so it does not use the daily
 // model allowance of the IP address that runs it:
@@ -28,6 +29,10 @@
 //               This makes one real model request through the production proxy: about
 //               USD 0.001, and it uses the daily allowance of this IP address. Only this
 //               mode shows an Otari key without credit (the check then says WARN P2 or FAIL).
+//               A WARN of this check counts as a failure.
+// --smoke       Also run tests/e2e/smoke-prod.spec.js: one full request on the live sites,
+//               about 13 model calls (about USD 0.003). Prod only. When a signing shop gets
+//               an unconfirmed row, the runtime trace goes to <out>/traces (or test-results).
 // --out <folder>  Also write the report as JSON to <folder>/live-check-<UTC time>.json.
 //
 // Exit code: 0 when no check failed, 1 when a check failed, 2 on a bad argument.
@@ -51,23 +56,23 @@ const NETWORKS = {
 };
 const SHOPS = ["volta", "northbeam", "corner"];
 const SPEND_WARN_USD = 15;
-const SPEND_CAP_USD = 20;
 const CHECK_PARTNER = path.join(ROOT, "vendor/agentic-web/skills/agentify-website/scripts/check_partner.mjs");
 const CONTEST_REPO = "https://github.com/cognizant-ai-labs/agentic-web.git";
 
 function parseArgs(argv) {
-  const options = { env: "prod", conformance: null, chrome: null, spend: false, liveModel: false, out: null };
+  const options = { env: "prod", conformance: null, chrome: null, spend: false, liveModel: false, smoke: false, out: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--spend") options.spend = true;
     else if (arg === "--live-model") options.liveModel = true;
+    else if (arg === "--smoke") options.smoke = true;
     else if (arg === "--env") {
       options.env = argv[i + 1];
       if (!CONFIG.environments[options.env]) usage(`Unknown environment: ${options.env}`);
       i += 1;
     } else if (arg === "--conformance" || arg === "--out" || arg === "--chrome") {
       const value = argv[i + 1];
-      if (!value) usage(`${arg} needs a folder.`);
+      if (!value) usage(`${arg} needs a value.`);
       options[arg.slice(2)] = path.resolve(value);
       i += 1;
     } else usage(`Unknown argument: ${arg}`);
@@ -77,7 +82,7 @@ function parseArgs(argv) {
 
 function usage(message) {
   console.error(message);
-  console.error("Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--out <folder>]");
+  console.error("Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--smoke] [--out <folder>]");
   process.exit(2);
 }
 
@@ -154,6 +159,27 @@ function checkPartners() {
   }
 }
 
+/**
+ * The environment for code from the contest clone: no Cloudflare or model credentials.
+ * The live model request of check_site goes to the site's own proxy and needs no key.
+ */
+function cleanEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !/^(CLOUDFLARE_|CF_|WRANGLER_|OTARI_|OPENAI_|ANTHROPIC_|CONFORMANCE_)/.test(name)));
+}
+
+function spendCapUsd() {
+  const toml = readFileSync(path.join(ROOT, "worker/wrangler.toml"), "utf8");
+  return Number(toml.match(/^SPEND_CAP_USD\s*=\s*"([\d.]+)"/m)?.[1]);
+}
+
+function checkSmoke(options) {
+  const env = { ...process.env, ...(options.out ? { SMOKE_TRACE_DIR: path.join(options.out, "traces") } : {}) };
+  const { code, output } = run("npx", ["playwright", "test", "-c", "playwright.prod.config.js"], { cwd: ROOT, env });
+  const summary = output.split("\n").filter((line) => /\d+ (passed|failed)|Trace of the unconfirmed row/.test(line)).map((line) => line.trim());
+  record("smoke-prod.spec.js (one full request)", code === 0, summary.join(" | "));
+}
+
 function contestClone(options) {
   if (options.conformance) return { dir: options.conformance, cleanup: () => {} };
   const parent = mkdtempSync(path.join(os.tmpdir(), "firm-offer-live-check-"));
@@ -171,12 +197,17 @@ function checkSite(dir, url, scriptedOnly) {
   if (scriptedOnly) args.push("--scripted-only");
   if (LOCAL) args.push("--local-site");
   if (CHROME) args.push("--chrome", CHROME);
-  const { code, output } = run(process.execPath, args, { cwd: dir });
+  const { code, output } = run(process.execPath, args, { cwd: dir, env: cleanEnv() });
   const lines = output.split("\n");
   const result = lines.find((line) => line.startsWith("Result:")) ?? "no Result line";
   const notes = lines.filter((line) => /^(WARN|FAIL)\s/.test(line)).map((line) => line.trim().replace(/\s+/g, " "));
   const pass = code === 0 && result.startsWith("Result: PASS");
-  record(`check_site ${scriptedOnly ? "--scripted-only " : ""}${url}`, pass, [result, ...notes].join(" | "));
+  // A WARN is expected on some sites (P4 on a shop with request_offer, S2 and M4 on a local
+  // site), so it gives the level WARN. With the real model request, a WARN means that the
+  // router did not answer: that is the failure this mode looks for.
+  const warned = notes.some((line) => line.startsWith("WARN"));
+  const level = !pass ? "FAIL" : warned ? (scriptedOnly ? "WARN" : "FAIL") : "PASS";
+  record(`check_site ${scriptedOnly ? "--scripted-only " : ""}${url}`, level !== "FAIL", [result, ...notes].join(" | "), level);
   return output;
 }
 
@@ -205,6 +236,7 @@ function checkSpend() {
     return;
   }
   const usd = Number(match[1]) / 1e6;
+  const SPEND_CAP_USD = spendCapUsd();
   const level = usd >= SPEND_CAP_USD ? "FAIL" : usd >= SPEND_WARN_USD ? "WARN" : "PASS";
   record("proxy spend (D1)", level !== "FAIL", `USD ${usd.toFixed(4)} of ${SPEND_CAP_USD}. Compare with the Otari dashboard.`, level);
 }
@@ -221,6 +253,10 @@ await checkProxy();
 checkPartners();
 checkContest(options);
 if (options.spend) checkSpend();
+if (options.smoke) {
+  if (LOCAL) record("smoke-prod.spec.js", false, "--smoke works only with --env prod.");
+  else checkSmoke(options);
+}
 
 const failed = results.filter((result) => result.level === "FAIL");
 const warned = results.filter((result) => result.level === "WARN");
