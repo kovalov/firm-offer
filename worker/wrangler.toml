@@ -29,6 +29,10 @@ ALLOWED_MODELS = "alibaba/qwen3.8-flash"
 DAILY_CALLS_PER_VISITOR = "200"
 SPEND_CAP_USD = "20"
 # The four production sites and the local origins of sites.config.json, separated by commas.
+# The comparison site calls the API on its own origin (its Pages Functions forward to this
+# Worker), so its browser calls need no CORS. Its entries here are for scripts and checks
+# (scripts/live-check.mjs sends it as Origin). A new address of the comparison site must
+# go into ALLOWED_ORIGINS and COMPARE_ORIGINS too.
 ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"
 # The origins that may record promises in the ledger from a browser: the comparison site only.
 COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"

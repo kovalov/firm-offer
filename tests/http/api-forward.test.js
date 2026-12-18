@@ -3,8 +3,8 @@
 // The comparison site (Cloudflare Pages) forwards /a2a, /mcp, /ledger/promises and
 // /v1/chat/completions to the firm-offer-api Worker through the service binding API, so the
 // public addresses of the API are on the comparison site's own origin. The Worker runs in
-// "wrangler dev" (helpers/wrangler-dev.js), and the site runs in "wrangler pages dev", which
-// finds the Worker in the local dev registry by its name.
+// "wrangler dev" (helpers/wrangler-dev.js) under a unique name, and the site runs in
+// "wrangler pages dev", which finds the Worker in the local dev registry by that name.
 //
 // The tests prove that the forward keeps what the Worker needs: the method, the path, the
 // query, the body, the Origin header for CORS, and the CF-Connecting-IP header of the
@@ -31,6 +31,7 @@ describe("API routes of the comparison site", () => {
   before(async () => {
     upstream = await startFakeUpstream();
     const port = await freePort();
+    const name = `firm-offer-api-test-${process.pid}`;
     worker = await startWorker({
       UPSTREAM_BASE_URL: upstream.baseUrl,
       OTARI_API_KEY: "test-server-key",
@@ -40,9 +41,9 @@ describe("API routes of the comparison site", () => {
       SPEND_CAP_USD: "20",
       ALLOWED_ORIGINS: `http://127.0.0.1:${port},${SHOP}`,
       COMPARE_ORIGINS: `http://127.0.0.1:${port}`,
-    });
+    }, { name });
     await worker.runFile(fileURLToPath(SEED_FILE));
-    site = await startCompare({ port, inspectorPort: await freePort() });
+    site = await startCompare({ port, inspectorPort: await freePort(), service: name });
   });
 
   after(async () => {
@@ -123,6 +124,25 @@ describe("API routes of the comparison site", () => {
 
     const rows = await worker.query("SELECT calls FROM usage ORDER BY calls");
     assert.deepEqual(rows.map((row) => row.calls), [1, 2]);
+  });
+
+  test("a model request over 256 KiB gets the Worker's 413 through the forward", async () => {
+    const response = await fetch(`${site.origin}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.9", Origin: SHOP },
+      body: JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "x".repeat(300 * 1024) }], stream: true }),
+    });
+    assert.equal(response.status, 413);
+    assert.match(response.headers.get("content-type"), /^text\/plain/);
+    await response.text();
+  });
+
+  test("an unknown path under /v1/ or /ledger/ gets the Worker's JSON 404, not the HTML page", async () => {
+    for (const pathname of ["/v1/models", "/ledger/other"]) {
+      const response = await fetch(`${site.origin}${pathname}`);
+      assert.equal(response.status, 404, pathname);
+      assert.deepEqual(await response.json(), { error: "not_found" }, pathname);
+    }
   });
 
   test("the static files of the site stay static", async () => {

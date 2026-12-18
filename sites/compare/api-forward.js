@@ -6,13 +6,23 @@
 // model proxy reaches the visitor as a stream. The Worker reads only the path of the URL,
 // so the host of the comparison site in the URL does not change its answer.
 //
-// The forward removes the Cookie header. The runtime keeps the visitor's own model key in a
-// cookie on this origin (runtime/byok.js, Path=/), and the browser sends it with each request
-// to this origin. The Worker uses no cookies, so the key must not go to it.
+// The forward removes the Cookie header in every environment. On local hosts (localhost,
+// 127.0.0.1, ::1) the runtime also keeps the visitor's own model key in a cookie
+// (runtime/byok.js, Path=/), and a browser can send that cookie to this origin. The Worker
+// uses no cookies, so no cookie must go to it.
+//
+// Without the binding API (for example after a deploy from another folder than
+// sites/compare), the forward answers 503 in plain text, which the runtime shows as it is.
 //
 // The functions in functions/ use this handler only for the API paths of the Worker.
 
 export function onRequest({ request, env }) {
+  if (!env.API) {
+    return new Response("The API of this site is not available. Try again later.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
   const headers = new Headers(request.headers);
   headers.delete("Cookie");
   return env.API.fetch(new Request(request, { headers }));

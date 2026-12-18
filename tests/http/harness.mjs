@@ -154,8 +154,10 @@ export async function startShop(site, { inspectorPort, port, testClock = false }
  *
  * :param inspectorPort: A free port for the wrangler inspector.
  * :param port: A free port for the site.
+ * :param service: Optional. The name of the Worker for the binding API, in place of the name
+ *   in wrangler.toml. Give the unique name of the test Worker (startWorker option "name").
  */
-export async function startCompare({ inspectorPort, port }) {
+export async function startCompare({ inspectorPort, port, service }) {
   const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
   const siteDir = path.join(ROOT, config.sites.compare.dir);
   const origin = `http://127.0.0.1:${port}`;
@@ -165,7 +167,7 @@ export async function startCompare({ inspectorPort, port }) {
   const args = [
     "pages", "dev", "dist",
     "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspectorPort),
-    ...(await serviceArgs(siteDir)),
+    ...(service ? ["--service", `API=${service}`] : await serviceArgs(siteDir)),
     "--show-interactive-dev-session=false",
   ];
   let log = "";

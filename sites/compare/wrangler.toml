@@ -3,9 +3,14 @@
 # the service binding API. So the public addresses of the API are on this site's origin:
 # /a2a, /mcp, /ledger/promises and /v1/chat/completions.
 #
-# This file is the configuration of the Pages project. Deploy from this folder:
+# This file is the configuration of the Pages project: after the first deploy with it, the
+# dashboard settings of the project are locked. Build for production first, then deploy
+# from this folder:
+#   npm run build -- --env prod
 #   cd sites/compare && npx wrangler pages deploy --branch main
-# A deploy from another folder does not upload functions/.
+# A deploy from another folder does not upload functions/. A deploy without the prod build
+# publishes local origins (the HTTP tests and "npm run dev" build dist/ for local origins).
+# The file has no [env.preview], so preview deployments also bind the production Worker.
 # scripts/dev.mjs gives the service binding to "wrangler pages dev" with --service
 # (scripts/pages-site.mjs), and the Worker must run in "wrangler dev" at the same time.
 name = "firm-offer"

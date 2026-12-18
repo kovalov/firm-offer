@@ -1,9 +1,10 @@
 // Unit tests for sites/compare/api-forward.js: the forward of the API routes of the
 // comparison site to the firm-offer-api Worker.
 //
-// The runtime keeps the visitor's own model key in a cookie on the comparison site's origin
-// (vendor/.../runtime/byok.js, Path=/). The API routes are on the same origin, so the
-// browser sends that cookie with each API request. The forward must not give it to the Worker.
+// On local hosts (localhost, 127.0.0.1, ::1) the runtime also keeps the visitor's own model
+// key in a cookie (vendor/.../runtime/byok.js, Path=/). The API routes are on the comparison
+// site's origin, so a browser can send that cookie with an API request. The forward removes
+// the Cookie header in every environment, so the Worker never gets it.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -51,4 +52,12 @@ test("the forward does not give the visitor's cookies to the Worker", async () =
   await onRequest({ request, env: { API } });
   assert.equal(seen[0].headers.get("cookie"), null);
   assert.equal(seen[0].headers.get("origin"), "https://firm-offer.pages.dev");
+});
+
+test("without the service binding the forward answers 503 in plain text", async () => {
+  const response = await onRequest({ request: new Request("https://firm-offer.pages.dev/mcp", { method: "POST" }), env: {} });
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get("content-type"), /^text\/plain/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.match(await response.text(), /not available/);
 });
