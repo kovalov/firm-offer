@@ -13,6 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { guardExplanation } from "./shared/explain-guard.js";
@@ -127,6 +128,13 @@ async function start() {
   const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
   // The "In ledger" column and the button that records the confirmed promises.
   const ledger = installLedgerPanel(results, { currentRows: () => shownRows });
+  // The results come first after the answer (results-layout.js).
+  const layout = installResultsLayout({
+    layout: document.querySelector(".layout"),
+    results,
+    assistant: document.querySelector("#assistant"),
+    agentsPanel: document.querySelector("#agents-panel"),
+  });
 
   function stateKey(refs) {
     const events = gate.runtimeEvents();
@@ -237,6 +245,7 @@ async function start() {
       message += 1;
       shownKey = null;
       ledger.newMessage();
+      layout.working();
       answer = null;
       stopBubbleWait();
       showExplanation(results, null);
@@ -256,8 +265,9 @@ async function start() {
       resolveAndShow(runRefs)
         .then((rows) => {
           // Explain only a message that asked shops, under the table of that message.
-          if (ended !== message || rows.size === 0 || !answer) return;
-          explain(answer);
+          if (ended !== message || rows.size === 0) return;
+          layout.answered();
+          if (answer) explain(answer);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }

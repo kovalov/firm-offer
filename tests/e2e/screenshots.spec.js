@@ -18,7 +18,9 @@ const SHOPS = [
 const WIDTHS = [375, 1280];
 const SHOTS = "tests/e2e/screenshots";
 
-test.use({ deviceScaleFactor: 2 });
+// The page scrolls to the results at the end of a message. Without motion the scroll is
+// instant, so the boxes do not move between two measurements.
+test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
 
 function watchConsole(page) {
   const errors = [];
