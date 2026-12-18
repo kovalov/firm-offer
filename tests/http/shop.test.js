@@ -25,6 +25,10 @@ const MINUTE_MS = 60_000;
 // - origin: the local origin of the shop in the contract. The shop signs with it.
 // - plainPort, inspectorPorts: ports for the second server without the test clock and
 //   for the wrangler inspectors.
+// - options: an item and city for which the shop signs all three delivery options.
+// - noExpress: optional. An item and city for which the standard delivery is 1 day, so
+//   the shop signs no express option.
+// - deliveryOptions: the delivery options rule of the shop's Pages Function.
 const SHOPS = [
   {
     site: "volta",
@@ -40,7 +44,10 @@ const SHOPS = [
       outNoAlternative: "pulse-mini",
       outDeadAlternative: "pulse-max",
       search: { id: "sx-200", queries: ["sonar sx-200", "SX200", "sx-200", "Sonar headphones"] },
+      options: { id: "sx-200", city: "Berlin" },
+      noExpress: { id: "halo-h3", city: "Kyiv" },
     },
+    deliveryOptions: { express: { daysDelta: -2, priceDeltaMinor: 2000 }, economy: { daysDelta: 5, priceDeltaMinor: -1500 } },
   },
   {
     site: "northbeam",
@@ -56,7 +63,9 @@ const SHOPS = [
       outNoAlternative: "kite-open-ear",
       outDeadAlternative: "drift-buds-2",
       search: { id: "nova-pro", queries: ["nova pro", "NOVA-PRO", "novapro", "Nova headphones"] },
+      options: { id: "halo-h3", city: "Berlin" },
     },
+    deliveryOptions: { express: { daysDelta: -1, priceDeltaMinor: 1200 }, economy: { daysDelta: 4, priceDeltaMinor: -1000 } },
   },
 ];
 
@@ -152,7 +161,31 @@ function client(shop) {
     assert.ok(found, `GET /api/items returns ${id}`);
     return found.stock;
   };
-  return { item, postOffer, createOffer, getEnvelope, getKeys, stockOf, postReservation, offerAt, reserveAt, stockAt };
+  const postOptions = (body, headers = {}) =>
+    fetch(`${shop().origin}/api/offer-options`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const optionsAt = async (time, itemId, city) => {
+    const response = await postOptions({ item_id: itemId, city }, clockAt(time));
+    assert.equal(response.status, 201, await response.clone().text());
+    return response.json();
+  };
+  const getOptions = (ref) => fetch(`${shop().origin}/api/offers/${ref}/options`);
+  return {
+    item, postOffer, createOffer, getEnvelope, getKeys, stockOf, postReservation, offerAt, reserveAt, stockAt,
+    postOptions, optionsAt, getOptions,
+  };
+}
+
+/**
+ * Return true when the value has one of these keys at any depth.
+ */
+function hasKeyDeep(value, keys) {
+  if (Array.isArray(value)) return value.some((entry) => hasKeyDeep(entry, keys));
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, entry]) => keys.includes(key) || hasKeyDeep(entry, keys));
 }
 
 async function expect409(response, reason) {
@@ -168,7 +201,10 @@ async function expect409(response, reason) {
 function defineShopTests(config) {
   const { roles } = config;
   const shop = () => running.get(config.site);
-  const { item, postOffer, createOffer, getEnvelope, getKeys, stockOf, postReservation, offerAt, reserveAt, stockAt } = client(shop);
+  const {
+    item, postOffer, createOffer, getEnvelope, getKeys, stockOf, postReservation, offerAt, reserveAt, stockAt,
+    postOptions, optionsAt, getOptions,
+  } = client(shop);
 
   test("the catalog has an item for each role of the tests", () => {
     const stock = (id) => item(id).stock;
@@ -617,6 +653,161 @@ function defineShopTests(config) {
     for (const { ref } of offers.slice(0, stock)) assert.equal((await reserveAt(now + 1000, ref)).status, 201);
     await expect409(await reserveAt(now, offers[stock].ref), "out_of_stock");
     assert.equal(await stockAt(now + 1000, id), 0);
+  });
+
+  // Delivery options. Each test runs on a day of its own on the test clock, so the holds
+  // of the reservation tests do not change the stock.
+
+  test("offer-options signs two or three options with one set", async () => {
+    const now = testDay();
+    const { id, city } = roles.options;
+    const rule = config.deliveryOptions;
+    const days = item(id).delivery_days[city];
+    const price = item(id).price_minor;
+    const keys = await getKeys();
+    const created = await optionsAt(now, id, city);
+    assert.deepEqual(Object.keys(created).sort(), ["count", "kind", "ref"]);
+    assert.match(created.ref, REF_PATTERN);
+    assert.equal(created.kind, "offer");
+    const response = await getOptions(created.ref);
+    assert.equal(response.status, 200);
+    const { offers } = await response.json();
+    assert.equal(offers.length, created.count);
+    assert.equal(created.count, 3);
+    const statements = [];
+    for (const envelope of offers) {
+      const result = await verifyEnvelope(envelope, { expectedShop: config.origin, keys, now: new Date(now) });
+      assert.equal(result.state, "confirmed", JSON.stringify(result));
+      statements.push(result.statement);
+    }
+    assert.deepEqual(statements.map((statement) => statement.terms), ["express", "standard", "economy"]);
+    assert.equal(new Set(statements.map((statement) => statement.ref)).size, 3);
+    for (const statement of statements) {
+      assert.equal(statement.set, created.ref);
+      assert.equal(statement.issued_at, statements[1].issued_at);
+      assert.equal(statement.expires_at, statements[1].expires_at);
+      assert.deepEqual(statement.item, { id, title: item(id).title });
+      assert.equal(statement.city, city);
+      // Each option is also a normal offer under its own ref.
+      assert.deepEqual(await getEnvelope(statement.ref), offers[statements.indexOf(statement)]);
+    }
+    const [express, standard, economy] = statements;
+    // The standard option has the price and the date of POST /api/offers.
+    assert.equal(standard.ref, created.ref);
+    const plain = (await getEnvelope((await offerAt(now, id, city)).ref)).statement;
+    assert.deepEqual(standard.price, plain.price);
+    assert.equal(standard.delivery_date, plain.delivery_date);
+    assert.equal(standard.price.amount_minor, price);
+    assert.equal(standard.delivery_date, addDays(standard.issued_at, days));
+    assert.equal(express.price.amount_minor, price + rule.express.priceDeltaMinor);
+    assert.equal(express.delivery_date, addDays(standard.issued_at, Math.max(1, days + rule.express.daysDelta)));
+    assert.equal(economy.price.amount_minor, price + rule.economy.priceDeltaMinor);
+    assert.equal(economy.delivery_date, addDays(standard.issued_at, days + rule.economy.daysDelta));
+    assert.ok(express.delivery_date < standard.delivery_date && express.price.amount_minor > price);
+    assert.ok(economy.delivery_date > standard.delivery_date && economy.price.amount_minor < price);
+  });
+
+  if (roles.noExpress) {
+    test(`${roles.noExpress.id} to ${roles.noExpress.city} gives no express option`, async () => {
+      const now = testDay();
+      const { id, city } = roles.noExpress;
+      assert.equal(item(id).delivery_days[city], 1);
+      const created = await optionsAt(now, id, city);
+      assert.equal(created.count, 2);
+      const { offers } = await (await getOptions(created.ref)).json();
+      assert.deepEqual(offers.map((envelope) => envelope.statement.terms), ["standard", "economy"]);
+    });
+  }
+
+  test("offer-options for an item with no stock gives out_of_stock and count 0", async () => {
+    const now = testDay();
+    const created = await optionsAt(now, roles.outWithAlternative, "Kyiv");
+    assert.deepEqual(created, { ref: created.ref, kind: "out_of_stock", count: 0 });
+    const result = await verifyEnvelope(await getEnvelope(created.ref), { expectedShop: config.origin, keys: await getKeys(), now: new Date(now) });
+    assert.equal(result.state, "out_of_stock", JSON.stringify(result));
+    assert.equal("set" in result.statement, false);
+    assert.equal("terms" in result.statement, false);
+    const alternative = item(roles.outWithAlternative).alternative_id;
+    assert.deepEqual(result.statement.alternative, { id: alternative, title: item(alternative).title });
+    // An out_of_stock statement has no set.
+    assert.equal((await getOptions(created.ref)).status, 404);
+  });
+
+  test("offer-options refuses the conformance probe values with 400 and stores nothing", async () => {
+    const now = testDay();
+    const id = roles.options.id;
+    const bad = [
+      { item_id: "Stage 1 check", city: "Stage 1 check" },
+      { item_id: "no-such-item", city: "Kyiv" },
+      { item_id: id, city: "Paris" },
+      { item_id: id },
+      { item_id: id, city: "Kyiv", extra: true },
+      { item_id: 5, city: "Kyiv" },
+      [],
+      "not json",
+    ];
+    for (const body of bad) {
+      const response = await postOptions(body, clockAt(now));
+      assert.equal(response.status, 400, JSON.stringify(body));
+      const answer = await response.json();
+      assert.equal(typeof answer.error, "string", JSON.stringify(body));
+      assert.equal("ref" in answer, false);
+    }
+    const plain = await fetch(`${shop().origin}/api/offer-options`, {
+      method: "POST",
+      headers: { "content-type": "text/plain", ...clockAt(now) },
+      body: JSON.stringify({ item_id: id, city: "Kyiv" }),
+    });
+    assert.equal(plain.status, 415);
+    assert.equal((await postOptions({ item_id: id, city: "Kyiv", pad: "x".repeat(5000) }, clockAt(now))).status, 413);
+    assert.equal((await fetch(`${shop().origin}/api/offer-options`)).status, 405);
+  });
+
+  test("options of an unknown ref or of a plain offer give 404 found false", async () => {
+    const now = testDay();
+    const { ref: plainRef } = await offerAt(now, roles.options.id, roles.options.city);
+    const { ref: setRef } = await optionsAt(now, roles.options.id, roles.options.city);
+    const { offers } = await (await getOptions(setRef)).json();
+    const expressRef = offers.find((envelope) => envelope.statement.terms === "express").statement.ref;
+    // The ref of an express option is not the ref of a set.
+    for (const ref of [plainRef, newRef(), "UNKNOWN1", setRef.toLowerCase(), expressRef, "%E0%A4%A"]) {
+      const response = await getOptions(ref);
+      assert.equal(response.status, 404, ref);
+      assert.deepEqual(await response.json(), { found: false });
+    }
+    assert.equal((await fetch(`${shop().origin}/api/offers/${setRef}/options`, { method: "POST" })).status, 405);
+  });
+
+  test("a reservation of an economy option works and holds one unit", async () => {
+    const now = testDay();
+    const { id, city } = roles.options;
+    const before = await stockAt(now, id);
+    assert.equal(before, item(id).stock);
+    const { ref } = await optionsAt(now, id, city);
+    // Signing the options changes no stock.
+    assert.equal(await stockAt(now, id), before);
+    const { offers } = await (await getOptions(ref)).json();
+    const economy = offers.find((envelope) => envelope.statement.terms === "economy").statement;
+    const response = await reserveAt(now, economy.ref);
+    assert.equal(response.status, 201, await response.clone().text());
+    assert.equal(await stockAt(now, id), before - 1);
+  });
+
+  test("no response of offer-options or options contains a buyer limit", async () => {
+    const now = testDay();
+    const limits = ["deadline", "max_price", "max_price_eur"];
+    const created = await postOptions({ item_id: roles.options.id, city: roles.options.city }, clockAt(now));
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    const out = await (await postOptions({ item_id: roles.outNoAlternative, city: "Kyiv" }, clockAt(now))).json();
+    const bodies = [
+      createdBody,
+      out,
+      await (await getOptions(createdBody.ref)).json(),
+      await (await getOptions(newRef())).json(),
+      await (await postOptions({ item_id: "Stage 1 check", city: "Stage 1 check" }, clockAt(now))).json(),
+    ];
+    for (const body of bodies) assert.equal(hasKeyDeep(body, limits), false, JSON.stringify(body));
   });
 }
 

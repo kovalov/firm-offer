@@ -11,7 +11,7 @@
 // Business endpoints send no CORS headers: only the shop's own bridge, on the same
 // origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
 
-import { signAnswer, signStatement } from "../shared/offer.js";
+import { OFFER_TERMS, signAnswer, signStatement } from "../shared/offer.js";
 import { newRef, REF_PATTERN } from "../shared/ref.js";
 
 export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
@@ -221,22 +221,33 @@ async function buildStatement(env, row, city, ref, now) {
 }
 
 /**
+ * Read and check the body { item_id, city } of an offer request, and read the item row
+ * with its available stock. Return { row, city }, or { refusal: Response } for a bad
+ * request.
+ */
+async function readOfferRequest(request, env, now) {
+  const body = await readJsonBody(request, ["item_id", "city"]);
+  if (body.refusal) return body;
+  if (!CITIES.includes(body.city)) return { refusal: error(400, "unknown_city") };
+  const row = await env.DB.prepare(
+    `SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock, delivery_days, alternative_id FROM items WHERE id = ?2`,
+  )
+    .bind(holdStart(env, now), body.item_id)
+    .first();
+  if (!row) return { refusal: error(400, "unknown_item") };
+  return { row, city: body.city };
+}
+
+/**
  * POST /api/offers { item_id, city }
  *
  * Sign an offer for the live stock and store it. Return 201 { ref, kind }.
  * The request changes no stock. A bad request returns 400 and stores nothing.
  */
 export async function handleCreateOffer(request, env, now = new Date()) {
-  const body = await readJsonBody(request, ["item_id", "city"]);
-  if (body.refusal) return body.refusal;
-  const offerRequest = { itemId: body.item_id, city: body.city };
-  if (!CITIES.includes(offerRequest.city)) return error(400, "unknown_city");
-  const row = await env.DB.prepare(
-    `SELECT id, title, price_minor, ${AVAILABLE_STOCK} AS stock, delivery_days, alternative_id FROM items WHERE id = ?2`,
-  )
-    .bind(holdStart(env, now), offerRequest.itemId)
-    .first();
-  if (!row) return error(400, "unknown_item");
+  const offerRequest = await readOfferRequest(request, env, now);
+  if (offerRequest.refusal) return offerRequest.refusal;
+  const { row } = offerRequest;
 
   const jwk = readPrivateJwk(env);
   for (let attempt = 0; attempt < REF_ATTEMPTS; attempt += 1) {
@@ -250,6 +261,110 @@ export async function handleCreateOffer(request, env, now = new Date()) {
     if (result.meta.changes === 1) return json({ ref, kind: statement.kind }, 201);
   }
   throw new Error(`No free offer ref after ${REF_ATTEMPTS} attempts.`);
+}
+
+/**
+ * Check the delivery options rule of the shop. Express must be faster and more expensive
+ * than standard. Economy must be slower and cheaper. A bad rule is a setup fault.
+ */
+function checkOptionsRule(rule) {
+  const whole = (value) => Number.isSafeInteger(value);
+  const express = rule?.express;
+  const economy = rule?.economy;
+  const valid =
+    whole(express?.daysDelta) && express.daysDelta < 0 && whole(express.priceDeltaMinor) && express.priceDeltaMinor > 0 &&
+    whole(economy?.daysDelta) && economy.daysDelta > 0 && whole(economy.priceDeltaMinor) && economy.priceDeltaMinor < 0;
+  if (!valid) throw new SetupError("The delivery options rule is missing or is not valid.");
+  return rule;
+}
+
+/**
+ * Return a number of distinct new refs.
+ */
+function distinctRefs(count) {
+  const refs = new Set();
+  while (refs.size < count) refs.add(newRef());
+  return [...refs];
+}
+
+/**
+ * Make the options of a set from the standard offer. The standard offer has its own ref
+ * as the set. Express is signed only when it is faster than standard. Economy is signed
+ * only when its price stays above 0.
+ */
+function optionStatements(standard, row, refs, rule) {
+  const days = JSON.parse(row.delivery_days)[standard.city];
+  const issued = new Date(standard.issued_at);
+  const amount = standard.price.amount_minor;
+  const option = (ref, terms, optionDays, optionAmount) => ({
+    ...standard,
+    ref,
+    price: { ...standard.price, amount_minor: optionAmount },
+    delivery_date: deliveryDate(issued, optionDays),
+    set: standard.ref,
+    terms,
+  });
+  const options = [];
+  const expressDays = Math.max(1, days + rule.express.daysDelta);
+  if (expressDays < days) options.push(option(refs[1], "express", expressDays, amount + rule.express.priceDeltaMinor));
+  options.push(option(standard.ref, "standard", days, amount));
+  const economyAmount = amount + rule.economy.priceDeltaMinor;
+  if (economyAmount > 0) options.push(option(refs[2], "economy", days + rule.economy.daysDelta, economyAmount));
+  return options;
+}
+
+/**
+ * POST /api/offer-options { item_id, city }
+ *
+ * Sign a set of delivery options for the live stock and store them. Return
+ * 201 { ref, kind, count }: ref is the standard option, which is also the set id, and
+ * count is the number of signed options (2 or 3). An item with no available stock gives
+ * one out_of_stock statement without a set, and count 0. The request changes no stock.
+ * A bad request returns 400 and stores nothing.
+ */
+export async function handleCreateOptions(request, env, now, rule) {
+  checkOptionsRule(rule);
+  const offerRequest = await readOfferRequest(request, env, now);
+  if (offerRequest.refusal) return offerRequest.refusal;
+  const { row, city } = offerRequest;
+
+  const jwk = readPrivateJwk(env);
+  for (let attempt = 0; attempt < REF_ATTEMPTS; attempt += 1) {
+    const refs = distinctRefs(3);
+    const standard = await buildStatement(env, row, city, refs[0], now);
+    const statements = standard.kind === "offer" ? optionStatements(standard, row, refs, rule) : [standard];
+    const envelopes = await Promise.all(statements.map((statement) => signStatement(statement, jwk, KEY_ID)));
+    const insert = env.DB.prepare("INSERT INTO offers (ref, envelope, created_at) VALUES (?, ?, ?)");
+    try {
+      // One batch is one transaction. If a ref is taken, no option of the set is stored.
+      await env.DB.batch(
+        envelopes.map((envelope) => insert.bind(envelope.statement.ref, JSON.stringify(envelope), standard.issued_at)),
+      );
+    } catch (failure) {
+      if (/UNIQUE constraint failed/.test(String(failure?.message))) continue;
+      throw failure;
+    }
+    const count = standard.kind === "offer" ? statements.length : 0;
+    return json({ ref: standard.ref, kind: standard.kind, count }, 201);
+  }
+  throw new Error(`No free offer refs after ${REF_ATTEMPTS} attempts.`);
+}
+
+/**
+ * GET /api/offers/:ref/options
+ *
+ * Return 200 { offers: [envelope, ...] } with the options of the set in the order
+ * express, standard, economy. Return 404 { found: false } when no set has this ref.
+ */
+export async function handleGetOptions(env, ref) {
+  if (typeof ref !== "string" || !REF_PATTERN.test(ref)) return json({ found: false }, 404);
+  const { results } = await env.DB.prepare("SELECT envelope FROM offers WHERE json_extract(envelope, '$.statement.set') = ?")
+    .bind(ref)
+    .all();
+  if (results.length === 0) return json({ found: false }, 404);
+  const offers = results.map((row) => JSON.parse(row.envelope));
+  offers.sort((a, b) => OFFER_TERMS.indexOf(a.statement.terms) - OFFER_TERMS.indexOf(b.statement.terms));
+  return json({ offers });
 }
 
 /**
@@ -352,16 +467,30 @@ function serverError(failure) {
 
 /**
  * Route a request under /api/ to its handler. An unexpected failure gives 500 JSON.
+ *
+ * deliveryOptions is the shop's rule for a set of delivery options:
+ * { express: { daysDelta, priceDeltaMinor }, economy: { daysDelta, priceDeltaMinor } }.
  */
-export async function routeApi(request, env) {
+export async function routeApi(request, env, { deliveryOptions } = {}) {
   try {
-    return await dispatchApi(request, env);
+    return await dispatchApi(request, env, deliveryOptions);
   } catch (failure) {
     return serverError(failure);
   }
 }
 
-async function dispatchApi(request, env) {
+/**
+ * Decode the ref in a path. Return null for bad percent-encoding.
+ */
+function decodeRef(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+}
+
+async function dispatchApi(request, env, deliveryOptions) {
   const { pathname } = new URL(request.url);
   const now = requestTime(request, env);
   if (pathname === "/api/items") {
@@ -370,19 +499,23 @@ async function dispatchApi(request, env) {
   if (pathname === "/api/offers") {
     return request.method === "POST" ? handleCreateOffer(request, env, now) : error(405, "method_not_allowed");
   }
+  if (pathname === "/api/offer-options") {
+    return request.method === "POST" ? handleCreateOptions(request, env, now, deliveryOptions) : error(405, "method_not_allowed");
+  }
   if (pathname === "/api/reservations") {
     return request.method === "POST" ? handleReserve(request, env, now) : error(405, "method_not_allowed");
   }
   const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
   if (match) {
     if (request.method !== "GET") return error(405, "method_not_allowed");
-    let ref;
-    try {
-      ref = decodeURIComponent(match[1]);
-    } catch {
-      return json({ found: false }, 404);
-    }
-    return handleGetOffer(env, ref);
+    const ref = decodeRef(match[1]);
+    return ref === null ? json({ found: false }, 404) : handleGetOffer(env, ref);
+  }
+  const optionsMatch = pathname.match(/^\/api\/offers\/([^/]+)\/options$/);
+  if (optionsMatch) {
+    if (request.method !== "GET") return error(405, "method_not_allowed");
+    const ref = decodeRef(optionsMatch[1]);
+    return ref === null ? json({ found: false }, 404) : handleGetOptions(env, ref);
   }
   return error(404, "not_found");
 }
