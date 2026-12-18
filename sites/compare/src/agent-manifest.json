@@ -31,6 +31,20 @@
     "deny_origins": [],
     "note": "Calls only the shops in allowed_peers, after the visitor agrees on a card."
   },
+  "agent_mcp": {
+    "protocol": "firm-offer-agent-mcp/v1",
+    "network": "firm_offer_desk",
+    "front_man": "firm_offer_assistant",
+    "available": false,
+    "reason": "The agent network runs in the visitor's browser, so it has no MCP facade. The promise ledger has its own MCP server: see ledger_mcp.",
+    "ledger_mcp": {
+      "url": "{{origin:api}}/mcp",
+      "transport": "streamable-http",
+      "tools": [
+        "get_shop_promises"
+      ]
+    }
+  },
   "theme": {
     "primary": "#1f47b8"
   },

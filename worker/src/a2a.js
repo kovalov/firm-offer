@@ -1,0 +1,187 @@
+// The A2A endpoint of the promise ledger: /a2a (Task 24, step 2).
+//
+// The Agent Card of the comparison site (sites/compare/src/.well-known/agent-card.json)
+// names this endpoint as its JSON-RPC interface of A2A 1.0. The agent has one skill: it
+// reads the ledger of one shop, as GET /ledger/promises?shop= and the MCP tool
+// get_shop_promises do. No model takes part.
+//
+// SendMessage takes the shop from a data part ({ "shop": "<URL>" }) or from the first URL in
+// a text part, and keeps only the origin of the URL. The answer is a Message, never a Task:
+// the agent keeps no tasks. So GetTask, CancelTask and SubscribeToTask give TaskNotFoundError,
+// and ListTasks gives an empty list. The card declares no streaming, no push notifications
+// and no extended card, so those methods give their A2A errors.
+//
+// A2A 1.0 says that a request without A2A-Version uses version 0.3. This endpoint serves only
+// 1.0, so such a request gets VersionNotSupportedError.
+
+import { readLimited } from "./body.js";
+import { shopPromises } from "./ledger.js";
+
+export const A2A_PATH = "/a2a";
+
+const VERSION = "1.0";
+const MAX_BODY_BYTES = 8 * 1024;
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>()]+/i;
+const CORS = { "Access-Control-Allow-Origin": "*" };
+
+// JSON-RPC codes of A2A 1.0, section 5.4 and 9.5 of the specification.
+const ERRORS = {
+  parse: [-32700, "Invalid JSON payload"],
+  invalidRequest: [-32600, "Request payload validation error"],
+  methodNotFound: [-32601, "Method not found"],
+  invalidParams: [-32602, "Invalid parameters"],
+  internal: [-32603, "Internal error"],
+  taskNotFound: [-32001, "Task not found"],
+  pushNotSupported: [-32003, "Push notifications are not supported"],
+  unsupported: [-32004, "This operation is not supported"],
+  extendedCardNotConfigured: [-32007, "The extended Agent Card is not configured"],
+  versionNotSupported: [-32009, "Protocol version not supported"],
+};
+
+function log(event, fields = {}) {
+  console.log(JSON.stringify({ event, ...fields }));
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function reply(status, body) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...CORS } });
+}
+
+function rpcResult(id, result) {
+  return reply(200, { jsonrpc: "2.0", id, result });
+}
+
+function rpcError(id, [code, message], { status = 200, detail } = {}) {
+  return reply(status, { jsonrpc: "2.0", id, error: { code, message: detail ? `${message}: ${detail}` : message } });
+}
+
+/** Return the shop origin that a user message names, or null. */
+function shopIn(parts) {
+  for (const part of parts) {
+    const candidate = isPlainObject(part.data) && typeof part.data.shop === "string" ? part.data.shop : null;
+    const text = candidate ?? (typeof part.text === "string" ? part.text.match(URL_IN_TEXT)?.[0] : null);
+    if (!text) continue;
+    try {
+      return new URL(text).origin;
+    } catch {
+      // The text looked like a URL, but it is not one. Try the next part.
+    }
+  }
+  return null;
+}
+
+function agentMessage(request, parts) {
+  const message = { role: "ROLE_AGENT", messageId: crypto.randomUUID(), parts };
+  if (typeof request.contextId === "string" && request.contextId !== "") message.contextId = request.contextId;
+  return { message };
+}
+
+function summary(record) {
+  return (
+    `${record.shop}: ${record.count} promises in the Firm Offer ledger, ${record.kept} kept, ${record.broken} broken. ` +
+    "The kept and broken outcomes are demo data."
+  );
+}
+
+async function sendMessage(id, params, env) {
+  const message = isPlainObject(params) ? params.message : null;
+  const valid =
+    isPlainObject(message) &&
+    message.role === "ROLE_USER" &&
+    typeof message.messageId === "string" &&
+    message.messageId !== "" &&
+    Array.isArray(message.parts) &&
+    message.parts.length > 0 &&
+    message.parts.every(isPlainObject);
+  if (!valid) return rpcError(id, ERRORS.invalidParams, { detail: "params.message must be a user message with a messageId and parts" });
+
+  const shop = shopIn(message.parts);
+  const record = shop ? await shopPromises(env, shop) : null;
+  if (!record) {
+    return rpcResult(id, agentMessage(message, [{ text: "Send a shop origin, such as https://voltaudio-shop.pages.dev, and I give its promises from the ledger." }]));
+  }
+  return rpcResult(id, agentMessage(message, [{ text: summary(record) }, { data: record, mediaType: "application/json" }]));
+}
+
+function handleMessage({ id, method, params }, env) {
+  switch (method) {
+    case "SendMessage":
+      return sendMessage(id, params, env);
+    case "GetTask":
+    case "CancelTask":
+    case "SubscribeToTask":
+      return rpcError(id, ERRORS.taskNotFound);
+    case "ListTasks":
+      return rpcResult(id, { tasks: [], nextPageToken: "", pageSize: 0, totalSize: 0 });
+    case "SendStreamingMessage":
+      return rpcError(id, ERRORS.unsupported);
+    case "CreateTaskPushNotificationConfig":
+    case "GetTaskPushNotificationConfig":
+    case "ListTaskPushNotificationConfigs":
+    case "DeleteTaskPushNotificationConfig":
+      return rpcError(id, ERRORS.pushNotSupported);
+    case "GetExtendedAgentCard":
+      return rpcError(id, ERRORS.extendedCardNotConfigured);
+    default:
+      return rpcError(id, ERRORS.methodNotFound, { detail: String(method) });
+  }
+}
+
+async function handlePost(request, env) {
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!/^application\/(a2a\+)?json\s*(;|$)/i.test(type)) return reply(415, { error: "unsupported_media_type" });
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) return reply(413, { error: "payload_too_large" });
+  const text = await readLimited(request.body, MAX_BODY_BYTES);
+  if (text === null) return reply(413, { error: "payload_too_large" });
+
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    return rpcError(null, ERRORS.parse, { status: 400 });
+  }
+  const isRequest =
+    isPlainObject(message) &&
+    message.jsonrpc === "2.0" &&
+    typeof message.method === "string" &&
+    (typeof message.id === "string" || Number.isInteger(message.id));
+  if (!isRequest) return rpcError(null, ERRORS.invalidRequest, { status: 400 });
+
+  // The version comes from the A2A-Version header or from the query string. Empty means 0.3.
+  const asked = request.headers.get("A2A-Version") ?? new URL(request.url).searchParams.get("A2A-Version") ?? "";
+  if (asked.trim() !== VERSION) {
+    return rpcError(message.id, ERRORS.versionNotSupported, { detail: `${asked.trim() || "0.3"}, supported: ${VERSION}` });
+  }
+  return handleMessage(message, env);
+}
+
+/**
+ * Handle OPTIONS and POST on A2A_PATH. Other methods get 405.
+ *
+ * :param request: The incoming request.
+ * :param env: The Worker environment with DB.
+ * :returns: The reply.
+ */
+export async function handleA2a(request, env) {
+  try {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS,
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, A2A-Version, A2A-Extensions",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+    if (request.method === "POST") return await handlePost(request, env);
+    return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST, OPTIONS" } });
+  } catch (error) {
+    log("a2a_error", { method: request.method, message: String(error?.message ?? error) });
+    return rpcError(null, ERRORS.internal, { status: 503 });
+  }
+}

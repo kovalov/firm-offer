@@ -10,6 +10,7 @@
 // - A notification or a response from the client gets 202 and no body.
 // The ledger is public and the server uses no credentials, so every origin gets CORS *.
 
+import { readLimited } from "./body.js";
 import { shopPromises } from "./ledger.js";
 
 export const MCP_PATH = "/mcp";
@@ -91,33 +92,6 @@ function rpcResult(id, result) {
 
 function rpcError(id, code, message, status = 200) {
   return reply(status, { jsonrpc: "2.0", id, error: { code, message } });
-}
-
-/**
- * Read a body as text. Return null when it has more than maxBytes bytes.
- */
-async function readLimited(body, maxBytes) {
-  if (!body) return "";
-  const reader = body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
 }
 
 function toolText(isError, text, structuredContent) {

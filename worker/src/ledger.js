@@ -19,6 +19,7 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { verifyEnvelope } from "../../shared/offer.js";
+import { readLimited } from "./body.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 
@@ -60,33 +61,6 @@ function writeCors(request, env) {
 }
 
 const READ_CORS = { "Access-Control-Allow-Origin": "*" };
-
-/**
- * Read a body as text. Return null when it has more than maxBytes bytes.
- */
-async function readLimited(body, maxBytes) {
-  if (!body) return "";
-  const reader = body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
 
 /**
  * Return the origin when the text is a bare origin, such as https://shop.example.
