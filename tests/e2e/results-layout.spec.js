@@ -98,8 +98,8 @@ for (const width of WIDTHS) {
     });
     await expect(page.locator("#results-rows tr")).toHaveCount(3);
     await expect(page.locator("#results-status")).toHaveText("3 shops checked.");
-    // The page scrolls until the results start at the top of the screen.
-    await expect.poll(() => page.evaluate(() => Math.round(document.querySelector("#results").getBoundingClientRect().top)), { timeout: 5_000 }).toBe(0);
+    // The page scrolls until the results start 16 px under the top of the screen.
+    await expect.poll(() => page.evaluate(() => Math.round(document.querySelector("#results").getBoundingClientRect().top)), { timeout: 5_000 }).toBe(16);
     await page.screenshot({ path: `${SHOTS}/results-layout-answered-${width}.png` });
 
     expect(await top(page.locator("#results")), "the results are above the chat").toBeLessThan(await top(page.locator("#assistant")));
@@ -117,9 +117,25 @@ for (const width of WIDTHS) {
     }
     await page.locator("#assistant").screenshot({ path: `${SHOTS}/results-layout-chat-folded-${width}.png` });
 
-    // A new request: the chat comes first again while the assistant works.
+    // A message in the chat that asks no shop keeps the table, and the table stays first.
+    await page.locator("#ns-input").fill("Thanks");
+    await page.locator("#ns-send").click();
+    await expect(page.locator("#ns-msgs .ns-msg.bot").last()).toHaveText("You are welcome.");
+    await expect(page.locator("#ns-send")).toHaveText("Send");
+    await expect(page.locator("#results-rows tr")).toHaveCount(3);
+    await expect.poll(async () => (await top(page.locator("#results"))) < (await top(page.locator("#assistant"))), { timeout: 5_000 }).toBe(true);
+    await expect(page.locator("#agents-panel")).not.toHaveAttribute("open", "");
+
+    // A new request: the chat comes first again while the assistant works. The consent cards
+    // of the first request stay folded.
     await page.locator("#request-form").scrollIntoViewIfNeeded();
-    await askFromForm(page, { product: "Halo H3", duringRun: expectWorkingLayout });
+    await askFromForm(page, {
+      product: "Halo H3",
+      duringRun: async () => {
+        await expectWorkingLayout(page);
+        for (const card of (await cards.all()).slice(0, 3)) await expect.soft(card.locator(".ns-consent-sub")).toBeHidden();
+      },
+    });
     await expect(page.locator("#results-heading")).toContainText("Halo H3");
     expect(await top(page.locator("#results"))).toBeLessThan(await top(page.locator("#assistant")));
   });

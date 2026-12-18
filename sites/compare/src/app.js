@@ -265,7 +265,12 @@ async function start() {
       resolveAndShow(runRefs)
         .then((rows) => {
           // Explain only a message that asked shops, under the table of that message.
-          if (ended !== message || rows.size === 0) return;
+          if (ended !== message) return;
+          // A message without rows keeps the shown table, and the table comes first again.
+          if (rows.size === 0) {
+            if (!results.hidden) layout.answered({ scroll: false });
+            return;
+          }
           layout.answered();
           if (answer) explain(answer);
         })

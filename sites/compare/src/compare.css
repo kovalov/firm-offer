@@ -190,14 +190,16 @@ button { font: inherit; }
 #agents-panel > summary { padding: 8px 12px; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
 #agents-panel .ns-agents > h3 { display: none; }
 
-/* After the answer the results come first, above the form and the chat. */
+/* After the answer the results come first, above the form and the chat. The page scrolls to
+   them and keeps 16px above the card. */
 .layout[data-phase="answered"] #results { order: -1; }
-/* Each answered consent card becomes one line: the question and the decision. The cards stay
-   in the chat as the record of what the buyer allowed. The window card of a reservation keeps
+#results { scroll-margin-top: 16px; }
+/* Each answered consent card becomes short: the question and the decision. The cards stay in
+   the chat as the record of what the buyer allowed. The window card of a reservation keeps
    its look. */
-.layout[data-phase="answered"] #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.layout[data-phase="answered"] #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) :is(.ns-consent-sub, .ns-consent-req) { display: none; }
-.layout[data-phase="answered"] #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-title { margin: 0; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) :is(.ns-consent-sub, .ns-consent-req) { display: none; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-title { margin: 0; }
 
 .site-footer { padding-top: 40px; padding-bottom: 40px; color: var(--muted); font-size: 14px; line-height: 20px; }
 .site-footer p { margin: 0; }
