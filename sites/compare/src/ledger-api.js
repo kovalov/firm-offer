@@ -3,14 +3,18 @@
 // module. It has no page code, so the bridge frame can load it.
 //
 // GET /ledger/promises?shop=<origin> is open to every origin. It gives
-// { shop, count, kept, broken, demo: true, promises }. A promise has no ref, no signature
-// and no city.
+// { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }. count,
+// kept, broken and overdue count the signed promises; demo counts the records that the
+// operator added for the demo. A promise has no ref, no signature and no city.
+// POST /ledger/answers { answer } is open to the comparison site only. It takes the shop's
+// signed answer to a reservation and sets the stock outcome of the recorded promise.
 // POST /ledger/promises { envelope } is open to the comparison site only. The Worker gets
 // the shop's key from the shop's origin and checks the signature itself. The signed
 // statement holds the buyer's delivery city, because the shop signed the offer for that
 // city. The Worker does not keep the city and does not publish it.
 
 export const LEDGER_URL = new URL("/ledger/promises", "{{origin:api}}").href;
+export const ANSWERS_URL = new URL("/ledger/answers", "{{origin:api}}").href;
 
 /**
  * Return the origin in this text, or null when the text is not a bare origin such as
@@ -30,7 +34,7 @@ export function bareOrigin(text) {
 
 /**
  * Read the ledger summary of one shop.
- * Return { shop, count, kept, broken, demo, promises }. Throw an Error when the ledger
+ * Return { shop, count, kept, broken, overdue, demo, promises }. Throw an Error when the ledger
  * does not answer or answers with an error.
  */
 export async function readShopPromises(shopOrigin) {
@@ -70,4 +74,32 @@ export async function recordEnvelope(envelope) {
     return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true };
   }
   return { recorded: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
+}
+
+/**
+ * Send the shop's signed answer to a reservation to the ledger.
+ * Return { sent: true, outcome, changed } or { sent: false, reason }. The reason is the error
+ * of the ledger, such as "promise_not_found", or "ledger_unreachable".
+ */
+export async function recordAnswer(answer) {
+  let response;
+  try {
+    response = await fetch(ANSWERS_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ answer }),
+      cache: "no-store",
+      credentials: "omit",
+    });
+  } catch {
+    return { sent: false, reason: "ledger_unreachable" };
+  }
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (response.status === 200) return { sent: true, outcome: body?.outcome ?? null, changed: body?.changed === true };
+  return { sent: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
 }

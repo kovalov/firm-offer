@@ -1,8 +1,14 @@
 // The public promise ledger on the Firm Offer page (Task 15).
 //
-// The "In ledger" column shows, for each shop in the table, the number of its promises in
-// the ledger (GET /ledger/promises of the API Worker). The kept and broken outcomes are
-// demo data, and the page says so.
+// The "In ledger" column shows, for each shop in the table, the number of its signed
+// promises in the ledger (GET /ledger/promises of the API Worker), how many the shop kept
+// or broke by its signed answer to a reservation, and apart from them the demo records that
+// the operator added.
+//
+// After a reservation, the shop's signed answer goes to the ledger (POST /ledger/answers),
+// which sets the stock outcome of the promise. The answer belongs to a promise that the
+// buyer recorded with the Record button. When the buyer reserves first, the page keeps the
+// answer and sends it right after the promise is recorded. An answer has no buyer data.
 //
 // The buyer records promises with the page's own button, never through an agent: so no
 // model carries the numbers of a record. The button opens a dialog that lists each record
@@ -12,7 +18,7 @@
 // change, because the ledger server checks the signature itself (ledger-api.js). "Cancel"
 // sends nothing. Text from a shop goes into the page as text, never as HTML.
 
-import { readShopPromises, recordEnvelope } from "./ledger-api.js";
+import { readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { formatDate, formatPrice, formatTime } from "./results-table.js";
 
 // What the page says when the ledger refuses a record.
@@ -23,6 +29,12 @@ const REFUSALS = {
   wrong_shop: "the offer is signed for another shop",
   out_of_stock: "the offer is not a promise of stock",
   ledger_unreachable: "the ledger did not answer",
+};
+
+// What the page says about the outcome that a signed answer gave.
+const OUTCOMES = {
+  kept: "kept: the shop held the item for you",
+  broken: "broken: the shop refused the reservation while its offer was valid",
 };
 
 function recordKey(shop, ref) {
@@ -71,9 +83,11 @@ function recordItem(record) {
 function ledgerText(summary) {
   if (!summary || summary.status === "loading") return "…";
   if (summary.status === "error") return "Not available";
-  const text = `${summary.count} promise(s)`;
-  if (summary.kept + summary.broken === 0) return text;
-  return `${text}: ${summary.kept} kept, ${summary.broken} broken`;
+  let text = `${summary.count} promise(s)`;
+  if (summary.kept + summary.broken > 0) text += `: ${summary.kept} kept, ${summary.broken} broken`;
+  const demo = summary.demo;
+  if (demo?.count > 0) text += ` · demo data: ${demo.count} promise(s), ${demo.kept} kept, ${demo.broken} broken`;
+  return text;
 }
 
 /**
@@ -83,8 +97,9 @@ function ledgerText(summary) {
  *   #ledger-dialog, #ledger-dialog-list, #ledger-confirm and #ledger-cancel.
  * currentRows: a function that returns the rows that the table shows now: Map
  *   shopOrigin -> RowResult of offer-resolver.js.
- * Return { newMessage, tableChanged }. Call newMessage() when a new message starts, so the
- * next table reads the counts again. Call tableChanged() after each new table.
+ * Return { newMessage, tableChanged, answered }. Call newMessage() when a new message starts,
+ * so the next table reads the counts again. Call tableChanged() after each new table. Call
+ * answered(shopOrigin, ref, answer) with the shop's signed answer after a reservation.
  */
 export function installLedgerPanel(section, { currentRows }) {
   const body = section.querySelector("#results-rows");
@@ -95,10 +110,12 @@ export function installLedgerPanel(section, { currentRows }) {
   const confirm = section.querySelector("#ledger-confirm");
   const cancel = section.querySelector("#ledger-cancel");
 
-  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken }.
+  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, demo }.
   const summaries = new Map();
   // The promises that this page recorded, by recordKey(shop, ref).
   const recorded = new Set();
+  // The signed answers of reservations whose promise is not recorded yet, by recordKey.
+  const pendingAnswers = new Map();
   // The records that the open dialog shows. "Record" sends exactly these.
   let shown = [];
   let busy = false;
@@ -133,8 +150,8 @@ export function installLedgerPanel(section, { currentRows }) {
     summaries.set(shop, { status: "loading" });
     redraw();
     try {
-      const { count, kept, broken } = await readShopPromises(shop);
-      summaries.set(shop, { status: "ok", count, kept, broken });
+      const { count, kept, broken, demo } = await readShopPromises(shop);
+      summaries.set(shop, { status: "ok", count, kept, broken, demo });
     } catch (error) {
       console.warn("The ledger did not answer for", shop, error);
       summaries.set(shop, { status: "error" });
@@ -158,6 +175,31 @@ export function installLedgerPanel(section, { currentRows }) {
   function newMessage() {
     stale = true;
     status.textContent = "";
+  }
+
+  /**
+   * Send one signed answer and return the sentence that says what it did.
+   */
+  async function sendAnswer(answer) {
+    const result = await recordAnswer(answer);
+    if (!result.sent) return `The ledger did not take the shop's signed answer: ${REFUSALS[result.reason] ?? result.reason}.`;
+    if (result.changed && OUTCOMES[result.outcome]) return `The shop's signed answer set the stock outcome in the ledger: ${OUTCOMES[result.outcome]}.`;
+    return "The shop's signed answer did not change the outcome in the ledger.";
+  }
+
+  /**
+   * Take the shop's signed answer to a reservation of the offer shop + ref. Send it now when
+   * the promise is recorded, or keep it until the buyer records the promise.
+   */
+  async function answered(shop, ref, answer) {
+    const key = recordKey(shop, ref);
+    if (!recorded.has(key)) {
+      pendingAnswers.set(key, answer);
+      status.textContent = "Record the promise to send the shop's signed answer to the ledger.";
+      return;
+    }
+    status.textContent = await sendAnswer(answer);
+    await load(shop);
   }
 
   button.addEventListener("click", () => {
@@ -185,13 +227,20 @@ export function installLedgerPanel(section, { currentRows }) {
     status.textContent = "Recording the promises…";
     redraw();
     const refused = [];
+    const outcomes = [];
     let done = 0;
     for (const record of records) {
       const { statement } = record.envelope;
       const result = await recordEnvelope(record.envelope);
       if (result.recorded) {
         done += 1;
-        recorded.add(recordKey(statement.shop, statement.ref));
+        const key = recordKey(statement.shop, statement.ref);
+        recorded.add(key);
+        if (pendingAnswers.has(key)) {
+          const answer = pendingAnswers.get(key);
+          pendingAnswers.delete(key);
+          outcomes.push(await sendAnswer(answer));
+        }
       } else {
         refused.push(`${record.shopName}: ${REFUSALS[result.reason] ?? "the ledger refused the record"}`);
       }
@@ -199,10 +248,11 @@ export function installLedgerPanel(section, { currentRows }) {
     const parts = [];
     if (done > 0) parts.push(`${done} promise(s) recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
+    parts.push(...outcomes);
     status.textContent = parts.join(" ");
     busy = false;
     await Promise.all([...new Set(records.map((record) => record.envelope.statement.shop))].map(load));
   });
 
-  return { newMessage, tableChanged };
+  return { newMessage, tableChanged, answered };
 }

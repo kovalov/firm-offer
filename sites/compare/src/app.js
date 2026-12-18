@@ -284,6 +284,8 @@ async function start() {
       reservations.set(ref, result.reserved
         ? { status: "reserved", reservation_id: result.reservation_id }
         : { status: result.reason === "cancelled" ? "cancelled" : result.reason });
+      // The shop's signed answer goes to the ledger with the promise (ledger-panel.js).
+      if (result.answer) ledger.answered(row.shop.origin, ref, result.answer);
     }).finally(() => {
       reserving = false;
       redrawReserve();

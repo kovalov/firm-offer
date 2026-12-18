@@ -1,0 +1,118 @@
+// End-to-end tests of the signed stock outcomes, with the scripted model (stub-model.js).
+// "npm run dev -- --env test" must run. Volta Audio has one unit of "Echo Mini (demo: last
+// unit)". The first test holds that unit for 15 minutes, and the second test holds one unit
+// of Halo H3, so one dev server takes one run of this file in 15 minutes. Restart dev before
+// a second run.
+
+import { test, expect } from "@playwright/test";
+import { installStubModel } from "./stub-model.js";
+
+const VOLTA = "http://127.0.0.1:8791";
+const API = "http://localhost:8788";
+
+function watchConsole(page) {
+  const errors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(String(error)));
+  return errors;
+}
+
+async function ledgerOf(request) {
+  const response = await request.get(`${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`);
+  expect(response.status()).toBe(200);
+  return response.json();
+}
+
+// Ask Volta Audio for a firm offer of this product on a page of its own. Return the row.
+async function offerRow(page, product) {
+  await installStubModel(page, { shops: ["volta_audio"], product });
+  await page.goto("/");
+  await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+  await page.getByLabel("Product").fill(product);
+  await page.getByLabel("Delivery city").selectOption("Kyiv");
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" })
+    .getByRole("button", { name: "Allow", exact: true }).click();
+  const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+  return row;
+}
+
+async function record(page) {
+  await page.locator("#ledger-record").click();
+  await page.locator("#ledger-confirm").click();
+}
+
+// Click Reserve and Confirm in the shop's window. Return when the window closed.
+async function reserve(page, row, { closeWithBrowser = false } = {}) {
+  const popupEvent = page.waitForEvent("popup");
+  await row.getByRole("button", { name: "Reserve" }).click();
+  const popup = await popupEvent;
+  await popup.getByRole("button", { name: "Confirm reservation" }).click();
+  if (closeWithBrowser) {
+    // Wait for the shop's answer, then close the window with the browser, not with "Close".
+    await Promise.race([popup.waitForEvent("close"), popup.getByRole("alert").waitFor()]);
+    if (!popup.isClosed()) await popup.close();
+  }
+  if (!popup.isClosed()) await popup.waitForEvent("close");
+}
+
+test("two buyers, one unit: the ledger shows one kept and one broken, apart from demo data", async ({ page, context }) => {
+  const errors = watchConsole(page);
+  const before = await ledgerOf(page.request);
+  const second = await context.newPage();
+  const secondErrors = watchConsole(second);
+
+  // Both buyers get a firm offer for the last unit: an offer does not hold the item.
+  const firstRow = await offerRow(page, "Echo Mini");
+  const secondRow = await offerRow(second, "Echo Mini");
+  await expect(firstRow.locator('[data-cell="price"]')).toContainText("79");
+  await record(page);
+  await expect(page.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+  await record(second);
+  await expect(second.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+
+  // The first buyer reserves the unit: the shop signs a reservation, and the ledger sets kept.
+  await reserve(page, firstRow);
+  await expect(firstRow).toHaveAttribute("data-reserved", /^RSV-/);
+  await expect(page.locator("#ledger-status")).toHaveText(
+    "The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
+  );
+
+  // The second buyer gets the shop's signed refusal and closes the window with the browser.
+  await reserve(second, secondRow, { closeWithBrowser: true });
+  await expect(secondRow.locator(".reserve-note")).toHaveAttribute("data-status", "out_of_stock");
+  await expect(second.locator("#ledger-status")).toHaveText(
+    "The shop's signed answer set the stock outcome in the ledger: broken: the shop refused the reservation while its offer was valid.",
+  );
+
+  const after = await ledgerOf(page.request);
+  expect(after.count).toBe(before.count + 2);
+  expect(after.kept).toBe(before.kept + 1);
+  expect(after.broken).toBe(before.broken + 1);
+  expect(after.demo).toEqual(before.demo);
+  const text = `${after.count} promise(s): ${after.kept} kept, ${after.broken} broken` +
+    (after.demo.count > 0 ? ` · demo data: ${after.demo.count} promise(s), ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
+  await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
+  expect(errors).toEqual([]);
+  expect(secondErrors).toEqual([]);
+});
+
+test("a buyer who reserves first and records later still sends the signed answer", async ({ page }) => {
+  const errors = watchConsole(page);
+  const before = await ledgerOf(page.request);
+  const row = await offerRow(page, "Halo H3");
+  await reserve(page, row);
+  await expect(row).toHaveAttribute("data-reserved", /^RSV-/);
+  await expect(page.locator("#ledger-status")).toHaveText("Record the promise to send the shop's signed answer to the ledger.");
+  await record(page);
+  await expect(page.locator("#ledger-status")).toHaveText(
+    "1 promise(s) recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
+  );
+  const after = await ledgerOf(page.request);
+  expect(after.kept).toBe(before.kept + 1);
+  expect(errors).toEqual([]);
+});
