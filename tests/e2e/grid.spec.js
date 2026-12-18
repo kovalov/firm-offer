@@ -22,6 +22,9 @@ const SHOPS = [
   { key: "corner", origin: "http://127.0.0.1:8793" },
 ];
 const WIDTHS = [375, 1280];
+// The page scrolls to the results at the end of a message. Without motion the scroll is
+// instant, so the boxes do not move between two measurements.
+test.use({ reducedMotion: "reduce" });
 
 /**
  * Find each visible element (outside the runtime chat) with a size that is off the grid.
@@ -206,12 +209,15 @@ for (const width of WIDTHS) {
       // The countdown sits on the same line as the other cells.
       expect.soft(Math.abs((await middle(confirmed.locator(".expiry"))) - (await middle(confirmed.locator("th")))), "the countdown is on the row's line").toBeLessThanOrEqual(1);
     } else {
-      // Each row card has a line under each cell, except the last visible cell. The last card too.
-      const lines = await page.locator("#results-rows tr").evaluateAll((list) => list.map((tr) => {
+      // Each row is a compact card with its own border, the last card too. Inside a card
+      // the fields have no lines: the state, the price and the date share one line
+      // (results-layout.spec.js).
+      const cards = await page.locator("#results-rows tr").evaluateAll((list) => list.map((tr) => {
         const cells = [...tr.children].filter((c) => getComputedStyle(c).display !== "none");
-        return cells.slice(0, -1).every((c) => parseFloat(getComputedStyle(c).borderBottomWidth) === 1);
+        const border = parseFloat(getComputedStyle(tr).borderTopWidth) === 1 && parseFloat(getComputedStyle(tr).borderBottomWidth) === 1;
+        return border && cells.every((c) => parseFloat(getComputedStyle(c).borderBottomWidth) === 0);
       }));
-      expect.soft(lines, "each card has its lines").toEqual([true, true, true]);
+      expect.soft(cards, "each card has its border and no inner lines").toEqual([true, true, true]);
     }
 
     await page.getByRole("button", { name: "Record promises in the ledger" }).click();

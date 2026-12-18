@@ -71,9 +71,9 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   const secondRow = await offerRow(second, "Echo Mini");
   await expect(firstRow.locator('[data-cell="price"]')).toContainText("79");
   await record(page);
-  await expect(page.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+  await expect(page.locator("#ledger-status")).toHaveText("1 promise recorded in the public ledger.");
   await record(second);
-  await expect(second.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+  await expect(second.locator("#ledger-status")).toHaveText("1 promise recorded in the public ledger.");
 
   // The first buyer reserves the unit: the shop signs a reservation, and the ledger sets kept.
   await reserve(page, firstRow);
@@ -94,8 +94,9 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   expect(after.kept).toBe(before.kept + 1);
   expect(after.broken).toBe(before.broken + 1);
   expect(after.demo).toEqual(before.demo);
-  const text = `${after.count} promise(s): ${after.kept} kept, ${after.broken} broken` +
-    (after.demo.count > 0 ? ` · demo data: ${after.demo.count} promise(s), ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
+  const promises = (n) => `${n} ${n === 1 ? "promise" : "promises"}`;
+  const text = `${promises(after.count)}: ${after.kept} kept, ${after.broken} broken` +
+    (after.demo.count > 0 ? ` · demo data: ${promises(after.demo.count)}, ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
   await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
   expect(errors).toEqual([]);
   expect(secondErrors).toEqual([]);
@@ -110,7 +111,7 @@ test("a buyer who reserves first and records later still sends the signed answer
   await expect(page.locator("#ledger-status")).toHaveText("Record the promise to send the shop's signed answer to the ledger.");
   await record(page);
   await expect(page.locator("#ledger-status")).toHaveText(
-    "1 promise(s) recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
+    "1 promise recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
   );
   const after = await ledgerOf(page.request);
   expect(after.kept).toBe(before.kept + 1);
@@ -129,7 +130,7 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
     }),
   );
   const row = await offerRow(page, "Sonar SX-200");
-  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promise(s): 1 kept, 1 broken · demo data: 5 promise(s), 4 kept, 1 broken");
+  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken · demo data: 5 promises, 4 kept, 1 broken");
   await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" were added by the operator.');
   expect(errors).toEqual([]);
 });
