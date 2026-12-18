@@ -258,7 +258,8 @@ export function optionLabel(chosen, options) {
  * For each previous row:
  * 1. If its origin is in locked, the row stays. The buyer reserved it or wrote it to the ledger.
  * 2. If the round row is confirmed and has one usable option or more, the picked option
- *    replaces the statement, ref and envelope. The row also gets optionCount and optionLabel.
+ *    replaces the statement, ref and envelope. The row keeps only the usable options.
+ *    It also gets optionCount and optionLabel.
  *    Other fields of the round row stay.
  * 3. Else the row stays and its origin goes into kept.
  * Origins that only the round has get no row. An out_of_stock round row never replaces a
@@ -295,6 +296,8 @@ export function mergeOptionRows(previous, round, limits, locked) {
       statement: chosen.statement,
       ref: chosen.ref,
       envelope: chosen.envelope,
+      // The row keeps only the usable options, so the count and the list agree.
+      options,
       optionCount: options.length,
       optionLabel: optionLabel(chosen, options),
     });

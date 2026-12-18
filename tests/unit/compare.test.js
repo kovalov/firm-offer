@@ -482,7 +482,8 @@ test("setMembers drops a member of another set, item, city or shop, an unconfirm
   const notConfirmed = { ...option("UNCONF01", "economy", 13000, addDays(DAY, 7)), state: "unconfirmed", reason: "bad_signature" };
   const notOffer = option("NOTOFFER", "economy", 13000, addDays(DAY, 7), { statement: { kind: "out_of_stock" } });
   const wrongRef = option("WRONGREF", "economy", 13000, addDays(DAY, 7), { statement: { ref: "OTHERREF" } });
-  const duplicate = option("EXPR3SAA", "express", 9900, addDays(DAY, 1));
+  // The duplicate has other terms. Thus only the ref check drops it.
+  const duplicate = option("EXPR3SAA", "economy", 9900, addDays(DAY, 1));
 
   const members = setMembers(standard, [
     otherSet,
@@ -642,7 +643,7 @@ test("mergeOptionRows replaces a row with the picked option and its count", () =
   assert.equal(row.optionCount, 3);
   assert.equal(row.optionLabel, "fastest");
   assert.equal(row.badge, "kept");
-  assert.equal(row.options, roundRow.options);
+  assert.deepEqual(row.options, roundRow.options);
   // A shop that only the round has gets no row.
   assert.ok(!rows.has(SHOP_C));
   assert.deepEqual(kept, [SHOP_B]);
@@ -713,4 +714,19 @@ test("property: with no limits pickOption gives the lowest price", async () => {
     }),
     { numRuns: NUM_RUNS },
   );
+});
+
+test("mergeOptionRows never picks an unusable option and counts only the usable options", () => {
+  const { standard, express } = exampleSet();
+  const cheapInUsd = option("USDPRICE", "economy", 100, addDays(DAY, 1), {
+    statement: { price: { amount_minor: 100, currency: "USD" } },
+  });
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, cheapInUsd])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  const row = rows.get(SHOP_A);
+  assert.equal(row.ref, standard.ref);
+  assert.equal(row.optionCount, 2);
+  assert.deepEqual(row.options, [express, standard]);
+  assert.ok(!kept.includes(SHOP_A));
 });
