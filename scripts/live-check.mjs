@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+// Daily check of the production sites during judging (12.01 to 18.01.2027, and 11.01 after
+// the submission).
+//
+// Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--smoke] [--out <folder>]
+//
+// The default run costs nothing. It makes no model call, so it does not use the daily
+// model allowance of the IP address that runs it:
+//   1. Each of the four sites, its agent-manifest.json and its links.json answer 200.
+//   2. The ledger answers 200 with JSON for each shop.
+//   3. The model proxy answers a CORS preflight from the comparison site, and refuses a
+//      model that it does not pay for with 400 text/plain. The proxy checks the model before
+//      it counts a call or reads the spend, so these two requests are free.
+//   4. check_partner.mjs (the pinned runtime copy): the comparison site can call each shop.
+//   5. The contest check (conformance/check_site.mjs) with --scripted-only on the four
+//      sites. The check comes from a new clone of cognizant-ai-labs/agentic-web main, as the
+//      judges run it. The report names the commit of that clone.
+//
+// --env <name>  The environment of sites.config.json. The default is prod. With test or local,
+//               check_site gets --local-site, so the script can be tried on "npm run dev".
+// --conformance <folder>  Use this clone of agentic-web, and do not make a new clone.
+// --chrome <path>  Give check_site this Chrome or Chromium. Without it, check_site looks for
+//               an installed Chrome.
+// --spend       Read the spend of the proxy from the production D1 database with
+//               "npx wrangler d1 execute --remote" (personal Cloudflare account). It warns
+//               at SPEND_WARN_USD. This number can be lower than the real spend: the Otari
+//               dashboard has the true number.
+// --live-model  Also run the contest check without --scripted-only on the comparison site.
+//               This makes one real model request through the production proxy: about
+//               USD 0.001, and it uses the daily allowance of this IP address. Only this
+//               mode shows an Otari key without credit (the check then says WARN P2 or FAIL).
+//               A WARN of this check counts as a failure.
+// --smoke       Also run tests/e2e/smoke-prod.spec.js: one full request on the live sites,
+//               about 13 model calls (about USD 0.003). Prod only. When a signing shop gets
+//               an unconfirmed row, the runtime trace goes to <out>/traces (or test-results).
+// --out <folder>  Also write the report as JSON to <folder>/live-check-<UTC time>.json.
+//
+// Exit code: 0 when no check failed, 1 when a check failed, 2 on a bad argument.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CONFIG = JSON.parse(readFileSync(path.join(ROOT, "sites.config.json"), "utf8"));
+let PROD = CONFIG.environments.prod;
+let LOCAL = false;
+let CHROME = null;
+const NETWORKS = {
+  compare: "firm_offer_desk",
+  volta: "volta_audio",
+  northbeam: "northbeam_electronics",
+  corner: "corner_gadget",
+};
+const SHOPS = ["volta", "northbeam", "corner"];
+const SPEND_WARN_USD = 15;
+const CHECK_PARTNER = path.join(ROOT, "vendor/agentic-web/skills/agentify-website/scripts/check_partner.mjs");
+const CONTEST_REPO = "https://github.com/cognizant-ai-labs/agentic-web.git";
+
+function parseArgs(argv) {
+  const options = { env: "prod", conformance: null, chrome: null, spend: false, liveModel: false, smoke: false, out: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--spend") options.spend = true;
+    else if (arg === "--live-model") options.liveModel = true;
+    else if (arg === "--smoke") options.smoke = true;
+    else if (arg === "--env") {
+      options.env = argv[i + 1];
+      if (!CONFIG.environments[options.env]) usage(`Unknown environment: ${options.env}`);
+      i += 1;
+    } else if (arg === "--conformance" || arg === "--out" || arg === "--chrome") {
+      const value = argv[i + 1];
+      if (!value) usage(`${arg} needs a value.`);
+      options[arg.slice(2)] = path.resolve(value);
+      i += 1;
+    } else usage(`Unknown argument: ${arg}`);
+  }
+  return options;
+}
+
+function usage(message) {
+  console.error(message);
+  console.error("Usage: node scripts/live-check.mjs [--env prod|test] [--conformance <folder>] [--chrome <path>] [--spend] [--live-model] [--smoke] [--out <folder>]");
+  process.exit(2);
+}
+
+const results = [];
+
+function record(name, ok, detail, level = ok ? "PASS" : "FAIL") {
+  results.push({ name, level, detail });
+  console.log(`${level.padEnd(4)}  ${name}${detail ? `  ${detail}` : ""}`);
+}
+
+async function request(url, init = {}) {
+  try {
+    const response = await fetch(url, { ...init, redirect: "follow", signal: AbortSignal.timeout(20_000) });
+    const text = await response.text();
+    return { status: response.status, headers: response.headers, text };
+  } catch (error) {
+    return { status: 0, headers: new Headers(), text: String(error.cause ?? error) };
+  }
+}
+
+async function checkFiles() {
+  for (const site of ["compare", ...SHOPS]) {
+    for (const file of ["", "agent-manifest.json", "links.json"]) {
+      const url = `${PROD[site]}/${file}`;
+      const reply = await request(url);
+      record(`GET ${url}`, reply.status === 200, `HTTP ${reply.status}`);
+    }
+  }
+}
+
+async function checkLedger() {
+  for (const shop of SHOPS) {
+    const url = `${PROD.api}/ledger/promises?shop=${encodeURIComponent(PROD[shop])}`;
+    const reply = await request(url);
+    let json = false;
+    try {
+      JSON.parse(reply.text);
+      json = true;
+    } catch {}
+    record(`GET ledger for ${shop}`, reply.status === 200 && json, `HTTP ${reply.status}${json ? ", JSON" : ", not JSON"}`);
+  }
+}
+
+async function checkProxy() {
+  const url = `${PROD.api}/v1/chat/completions`;
+  const preflight = await request(url, {
+    method: "OPTIONS",
+    headers: { Origin: PROD.compare, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" },
+  });
+  const allowed = preflight.headers.get("access-control-allow-origin") === PROD.compare;
+  record("proxy CORS preflight", preflight.status === 204 && allowed, `HTTP ${preflight.status}, allow-origin ${preflight.headers.get("access-control-allow-origin") ?? "none"}`);
+
+  // A model that the proxy does not pay for. The proxy refuses it before it counts the call.
+  const refused = await request(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: PROD.compare },
+    body: JSON.stringify({ model: "live-check/no-such-model", stream: true, messages: [] }),
+  });
+  const plain = (refused.headers.get("content-type") ?? "").startsWith("text/plain");
+  record("proxy refuses an unknown model with 400 text/plain", refused.status === 400 && plain, `HTTP ${refused.status}`);
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: "utf8", timeout: 600_000, ...options });
+  return { code: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+}
+
+function checkPartners() {
+  for (const shop of SHOPS) {
+    const target = `${PROD[shop]}/${NETWORKS[shop]}`;
+    const { code, output } = run(process.execPath, [CHECK_PARTNER, target, "--origin", PROD.compare]);
+    const line = output.trim().split("\n").at(-1) ?? "";
+    record(`check_partner ${shop}`, code === 0, line);
+  }
+}
+
+/**
+ * The environment for code from the contest clone, without the variables that name Cloudflare,
+ * wrangler, Otari, model or GitHub and npm credentials. This removes environment variables
+ * only: the code runs as the same user, so it can still read files in the home folder, such
+ * as the wrangler login. The live model request of check_site goes to the site's own proxy
+ * and needs no key.
+ */
+function cleanEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !/^(CLOUDFLARE_|CF_|WRANGLER_|OTARI_|OPENAI_|ANTHROPIC_|CONFORMANCE_|GH_|GITHUB_|NPM_)/.test(name)));
+}
+
+function spendCapUsd() {
+  const toml = readFileSync(path.join(ROOT, "worker/wrangler.toml"), "utf8");
+  return Number(toml.match(/^SPEND_CAP_USD\s*=\s*"([\d.]+)"/m)?.[1]);
+}
+
+function checkSmoke(options) {
+  const env = { ...process.env, ...(options.out ? { SMOKE_TRACE_DIR: path.join(options.out, "traces") } : {}) };
+  const { code, output } = run("npx", ["playwright", "test", "-c", "playwright.prod.config.js"], { cwd: ROOT, env });
+  const summary = output.split("\n").filter((line) => /\d+ (passed|failed)|Trace of the unconfirmed row/.test(line)).map((line) => line.trim());
+  record("smoke-prod.spec.js (one full request)", code === 0, summary.join(" | "));
+}
+
+function contestClone(options) {
+  if (options.conformance) return { dir: options.conformance, cleanup: () => {} };
+  const parent = mkdtempSync(path.join(os.tmpdir(), "firm-offer-live-check-"));
+  const dir = path.join(parent, "agentic-web");
+  const { code, output } = run("git", ["clone", "--quiet", "--depth", "1", CONTEST_REPO, dir]);
+  if (code !== 0) {
+    record("clone agentic-web main", false, output.trim().split("\n").at(-1));
+    return null;
+  }
+  return { dir, cleanup: () => rmSync(parent, { recursive: true, force: true }) };
+}
+
+function checkSite(dir, url, scriptedOnly) {
+  const args = [path.join(dir, "conformance/check_site.mjs"), url];
+  if (scriptedOnly) args.push("--scripted-only");
+  if (LOCAL) args.push("--local-site");
+  if (CHROME) args.push("--chrome", CHROME);
+  const { code, output } = run(process.execPath, args, { cwd: dir, env: cleanEnv() });
+  const lines = output.split("\n");
+  const result = lines.find((line) => line.startsWith("Result:")) ?? "no Result line";
+  const notes = lines.filter((line) => /^(WARN|FAIL)\s/.test(line)).map((line) => line.trim().replace(/\s+/g, " "));
+  const pass = code === 0 && result.startsWith("Result: PASS");
+  // A WARN is expected on some sites (P4 on a shop with request_offer, S2 and M4 on a local
+  // site), so it gives the level WARN. With the real model request, a WARN means that the
+  // router did not answer: that is the failure this mode looks for.
+  const warned = notes.some((line) => line.startsWith("WARN"));
+  const level = !pass ? "FAIL" : warned ? (scriptedOnly ? "WARN" : "FAIL") : "PASS";
+  record(`check_site ${scriptedOnly ? "--scripted-only " : ""}${url}`, level !== "FAIL", [result, ...notes].join(" | "), level);
+  return output;
+}
+
+function checkContest(options) {
+  const clone = contestClone(options);
+  if (!clone) return;
+  try {
+    const commit = run("git", ["-C", clone.dir, "rev-parse", "HEAD"]).output.trim();
+    record("agentic-web commit for check_site", true, commit, "INFO");
+    for (const site of ["compare", ...SHOPS]) checkSite(clone.dir, `${PROD[site]}/`, true);
+    if (options.liveModel) checkSite(clone.dir, `${PROD.compare}/`, false);
+  } finally {
+    clone.cleanup();
+  }
+}
+
+function checkSpend() {
+  const { code, output } = run(
+    "npx",
+    ["wrangler", "d1", "execute", "DB", "--remote", "--json", "--command", "SELECT total_micro_usd FROM spend WHERE id = 1"],
+    { cwd: path.join(ROOT, "worker") },
+  );
+  const match = output.match(/"total_micro_usd"\s*:\s*(\d+)/);
+  if (code !== 0 || !match) {
+    record("proxy spend (D1)", false, `wrangler exit ${code}: ${output.trim().split("\n").at(-1)}`);
+    return;
+  }
+  const usd = Number(match[1]) / 1e6;
+  const SPEND_CAP_USD = spendCapUsd();
+  if (!Number.isFinite(SPEND_CAP_USD)) {
+    record("proxy spend (D1)", false, `USD ${usd.toFixed(4)}, but SPEND_CAP_USD is not found in worker/wrangler.toml.`);
+    return;
+  }
+  const level = usd >= SPEND_CAP_USD ? "FAIL" : usd >= SPEND_WARN_USD ? "WARN" : "PASS";
+  record("proxy spend (D1)", level !== "FAIL", `USD ${usd.toFixed(4)} of ${SPEND_CAP_USD}. Compare with the Otari dashboard.`, level);
+}
+
+const options = parseArgs(process.argv.slice(2));
+PROD = CONFIG.environments[options.env];
+LOCAL = options.env !== "prod";
+CHROME = options.chrome;
+const started = new Date();
+console.log(`Firm Offer live check (${options.env}), ${started.toISOString()}${options.liveModel ? ", with one real model request" : ", no model calls"}`);
+await checkFiles();
+await checkLedger();
+await checkProxy();
+checkPartners();
+checkContest(options);
+if (options.spend) checkSpend();
+if (options.smoke) {
+  if (LOCAL) record("smoke-prod.spec.js", false, "--smoke works only with --env prod.");
+  else checkSmoke(options);
+}
+
+const failed = results.filter((result) => result.level === "FAIL");
+const warned = results.filter((result) => result.level === "WARN");
+console.log(`\n${failed.length === 0 ? "OK" : "FAILED"}: ${results.length} checks, ${failed.length} failed, ${warned.length} warnings.`);
+if (options.out) {
+  if (!existsSync(options.out)) mkdirSync(options.out, { recursive: true });
+  const file = path.join(options.out, `live-check-${started.toISOString().replace(/[:.]/g, "-")}.json`);
+  writeFileSync(file, JSON.stringify({ started: started.toISOString(), options, results }, null, 2));
+  console.log(`Report: ${file}`);
+}
+process.exit(failed.length === 0 ? 0 : 1);

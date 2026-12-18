@@ -24,7 +24,9 @@ migrations_dir = "migrations"
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"
-DAILY_CALLS_PER_VISITOR = "400"
+# One full request on the comparison site makes about 13 model calls (session 10: 129 calls
+# for 10 requests), so 200 calls are about 15 full requests for each IP address in each day.
+DAILY_CALLS_PER_VISITOR = "200"
 SPEND_CAP_USD = "20"
 # The four production sites and the local origins of sites.config.json, separated by commas.
 ALLOWED_ORIGINS = "https://firm-offer.pages.dev,https://voltaudio-shop.pages.dev,https://northbeam-electronics.pages.dev,https://cornergadget-shop.pages.dev,http://localhost:8788,http://127.0.0.1:8791,http://127.0.0.1:8792,http://127.0.0.1:8793"

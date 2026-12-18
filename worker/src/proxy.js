@@ -2,13 +2,16 @@
 //
 // The comparison site and the shops call the model through this proxy with no key
 // ("publisher_funded" in agent-manifest.json). The proxy adds the site's Otari key and
-// forwards the call. It keeps three limits, because anyone can call the public URL:
+// forwards the call. It keeps four limits, because anyone can call the public URL:
 //   1. Only the models in ALLOWED_MODELS.
 //   2. DAILY_CALLS_PER_VISITOR calls for each visitor in each UTC day. A visitor is the
 //      SHA-256 of the day and the CF-Connecting-IP address. For IPv6 the proxy uses the
 //      /64 prefix, because one client can change addresses inside its /64.
 //   3. SPEND_CAP_USD for all visitors together. The cost of each call is usage.cost_usd
 //      from the last chunk of the stream that the router sends.
+//   4. The size of one call: a body over MAX_BODY_BYTES gets 413, and the proxy sets
+//      max_tokens to MAX_TOKENS. Without these two limits one call from a script can cost
+//      as much as the whole context of the model, and the daily limit does not help.
 // A refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows that text
 // to the buyer as it is. Every reply has the CORS header for an origin in ALLOWED_ORIGINS.
 // The proxy does not refuse other origins: scripts can call it anyway, and the contest
@@ -26,7 +29,14 @@ const MESSAGES = {
   spendCap: "The free model allowance of this site is used up. To continue, add your own key in ⚙ AI model settings.",
   upstreamDown: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
   serviceError: "The model service of this site has a problem. Try again later, or add your own key in ⚙ AI model settings.",
+  tooLarge: "This conversation is too long for the free model of this site. Click New chat and send your request again.",
 };
+
+// The largest request body that the proxy forwards. The longest prompt of the probe was
+// about 7,000 tokens (about 28 KiB), so a normal conversation stays far below this limit.
+export const MAX_BODY_BYTES = 256 * 1024;
+// The max_tokens of each forwarded call. The longest reply of the probe was 1,592 tokens.
+export const MAX_TOKENS = 4096;
 
 // The request fields that the runtime sends (runtime/llm.js). The proxy forwards only
 // these, so a script cannot add fields such as n that make one call cost more.
@@ -84,6 +94,36 @@ async function visitorHash(day, ip) {
   const bytes = new TextEncoder().encode(`${day}|${visitorKey(ip)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Read the request body as text. Stop and return null when the body is larger than
+ * MAX_BODY_BYTES. The proxy does not trust Content-Length: a chunked body has none.
+ */
+async function readBody(request) {
+  const declared = Number(request.headers.get("Content-Length"));
+  if (declared > MAX_BODY_BYTES) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 async function spendMicros(env) {
@@ -173,9 +213,14 @@ async function proxy(request, env, cors) {
     return textReply(405, "Use POST.", { ...cors, Allow: "POST, OPTIONS" });
   }
 
+  const text = await readBody(request);
+  if (text === null) {
+    log("refused_body_too_large");
+    return textReply(413, MESSAGES.tooLarge, cors);
+  }
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(text);
   } catch {
     return textReply(400, MESSAGES.badJson, cors);
   }
@@ -206,6 +251,7 @@ async function proxy(request, env, cors) {
   for (const field of FORWARDED_FIELDS) {
     if (field in body) forwarded[field] = body[field];
   }
+  forwarded.max_tokens = MAX_TOKENS;
   let upstream;
   try {
     upstream = await fetch(`${env.UPSTREAM_BASE_URL}/chat/completions`, {

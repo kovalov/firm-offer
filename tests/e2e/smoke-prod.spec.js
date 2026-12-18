@@ -1,8 +1,11 @@
 // Smoke test on the production sites with the live model (Task 20). It sends one full
 // request from a new browser profile and allows each shop on its consent card.
 // Run it only on purpose: "npx playwright test -c playwright.prod.config.js". Each run
-// makes about 13 model calls through the production proxy.
+// makes about 13 model calls through the production proxy. When a signing shop gets an
+// unconfirmed row, the test writes the runtime trace to SMOKE_TRACE_DIR (or test-results).
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 
 const SHOPS = {
@@ -11,6 +14,8 @@ const SHOPS = {
   "https://cornergadget-shop.pages.dev": "Corner Gadget",
 };
 const STATES = ["confirmed", "out_of_stock", "unconfirmed"];
+// The shops that sign their offers. Corner Gadget does not sign, so its row is always unconfirmed.
+const SIGNING = ["https://voltaudio-shop.pages.dev", "https://northbeam-electronics.pages.dev"];
 
 test("one full request on the live sites gives a table with three rows and a clean console", async ({ page }) => {
   const errors = [];
@@ -39,6 +44,29 @@ test("one full request on the live sites gives a table with three rows and a cle
   await expect(rows).toHaveCount(3);
   const shown = await rows.evaluateAll((list) => list.map((tr) => ({ shop: tr.dataset.shop, state: tr.dataset.state, reason: tr.dataset.reason ?? null })));
   test.info().annotations.push({ type: "rows", description: JSON.stringify(shown) });
+  // A signing shop without a confirmed or out_of_stock row: keep the runtime trace, so the
+  // next failure comes with the tool calls and the text of each agent. The fields are the
+  // same as in the Northbeam diagnosis.
+  if (shown.some((row) => SIGNING.includes(row.shop) && row.state === "unconfirmed")) {
+    const trace = await page.evaluate(() => window.__nsweb.trace.events
+      .filter((e) => (e.kind === "tool" && e.phase === "end")
+        || (e.kind === "agent" && e.phase !== "update")
+        || (e.kind === "model_call" && e.phase === "end")
+        || ["agent_result", "composition_skip", "composition_limit", "consent", "remote_call", "error"].includes(e.kind)
+        || (e.kind === "remote" && e.phase !== "update"))
+      .map((e) => ({
+        seq: e.seq, kind: e.kind, phase: e.phase, origin: e.origin, agent: e.agent, network: e.network,
+        tool: e.tool, args: e.args, result: e.resultPreview, status: e.status, error: e.error, httpStatus: e.httpStatus,
+        text: e.text, peer: e.peerOrigin, decision: e.decision,
+      })));
+    // Playwright clears test-results at the next run. SMOKE_TRACE_DIR keeps the file.
+    const dir = process.env.SMOKE_TRACE_DIR;
+    if (dir) mkdirSync(dir, { recursive: true });
+    const file = dir ? path.join(dir, `trace-unconfirmed-${new Date().toISOString().replace(/[:.]/g, "-")}.json`) : test.info().outputPath("trace-unconfirmed.json");
+    writeFileSync(file, JSON.stringify({ rows: shown, trace }, null, 2));
+    await test.info().attach("trace-unconfirmed.json", { path: file, contentType: "application/json" });
+    console.log(`Trace of the unconfirmed row: ${file}`);
+  }
   expect(shown.map((row) => row.shop).sort()).toEqual(Object.keys(SHOPS).sort());
   for (const row of shown) expect(STATES).toContain(row.state);
   expect(await page.locator("#agent-app").textContent()).not.toContain("Skipped");
