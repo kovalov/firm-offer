@@ -6,6 +6,8 @@
 import { countText } from "./count-text.js";
 import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
+import { formatDate, formatPrice, formatTime } from "./format.js";
+import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
@@ -49,22 +51,9 @@ export function reasonText(reason) {
   return REASONS[reason] ?? "The offer could not be checked.";
 }
 
-/**
- * Format a price in minor units, such as 18900 EUR, as "€189.00".
- */
-export function formatPrice({ amount_minor, currency }) {
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount_minor / 100);
-}
-
-export function formatDate(isoDate) {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
-    .format(new Date(Date.UTC(year, month - 1, day)));
-}
-
-export function formatTime(isoTime) {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(isoTime));
-}
+// The formatters live in format.js. The page modules import them from there; this module
+// gives them again for the code that imports them from here.
+export { formatDate, formatPrice, formatTime } from "./format.js";
 
 // The column names. On a narrow screen each row becomes a card, and each cell shows its
 // column name from data-label (compare.css).
@@ -103,6 +92,7 @@ export function expiryText(expiresAt, now = Date.now()) {
 }
 
 function updateCountdowns(root, onExpire) {
+  for (const details of root.querySelectorAll("details.trust-badge")) markBadgeExpiry(details);
   const spans = [...root.querySelectorAll(".expiry[data-expires-at]")];
   const expired = [];
   for (const span of spans) {
@@ -144,7 +134,8 @@ function emptyCell(name) {
   return cell("—", { "data-cell": name, "data-empty": "true" });
 }
 
-function rowElement(row) {
+// openBadges: the refs of the rows whose "Signature verified" disclosure is open.
+function rowElement(row, openBadges = new Set()) {
   const tr = document.createElement("tr");
   tr.dataset.shop = row.shop;
   tr.dataset.state = row.state;
@@ -165,10 +156,14 @@ function rowElement(row) {
   if (row.state === "confirmed") {
     const { statement } = row;
     tr.dataset.ref = row.ref;
+    // "Signature verified" goes in the note, under the countdown: the state, price and date
+    // cells stay one line, also in the phone card.
+    const note = noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
+    if (row.key) note.append(trustBadge(row, { open: openBadges.has(row.ref) }));
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
-      noteWithExpiry(FILTERS[row.filterReason], statement.expires_at),
+      note,
     );
   } else if (row.state === "out_of_stock") {
     tr.dataset.ref = row.ref;
@@ -257,7 +252,9 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   const parts = [request.product, `delivery to ${request.city}`];
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
-  body.replaceChildren(...rows.map(rowElement));
+  // A new table keeps each "Signature verified" disclosure open that was open before.
+  const openBadges = new Set([...body.querySelectorAll("details.trust-badge[open]")].map((details) => details.dataset.ref));
+  body.replaceChildren(...rows.map((row) => rowElement(row, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${countText(rows.length, "shop")} checked.`;

@@ -5,6 +5,7 @@
 // a second run.
 
 import { test, expect } from "@playwright/test";
+import { reputationText } from "../../sites/compare/src/reputation.js";
 import { installStubModel } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
@@ -93,9 +94,9 @@ test("two buyers, one unit: the demo item gets one kept and one broken, counted 
   // Echo Mini is a demo item (DEMO_ITEMS of the Worker): its promises and outcomes count as demo data.
   expect({ count: after.count, kept: after.kept, broken: after.broken }).toEqual({ count: before.count, kept: before.kept, broken: before.broken });
   expect(after.demo).toEqual({ count: before.demo.count + 2, kept: before.demo.kept + 1, broken: before.demo.broken + 1 });
-  const promises = (n) => `${n} ${n === 1 ? "promise" : "promises"}`;
-  const text = promises(after.count) + (after.kept + after.broken > 0 ? `: ${after.kept} kept, ${after.broken} broken` : "") +
-    (after.demo.count > 0 ? ` · demo data: ${promises(after.demo.count)}, ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
+  // The cell shows the signed outcomes apart from the demo data (reputation.js).
+  const text = reputationText({ status: "ok", ...after });
+  expect(text).toContain(`· demo data: ${after.demo.count} promises, ${after.demo.kept} kept, ${after.demo.broken} broken`);
   await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
   expect(errors).toEqual([]);
   expect(secondErrors).toEqual([]);
@@ -129,7 +130,7 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
     }),
   );
   const row = await offerRow(page, "Sonar SX-200");
-  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken · demo data: 5 promises, 4 kept, 1 broken");
+  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken, 1 open · demo data: 5 promises, 4 kept, 1 broken");
   await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added.');
   expect(errors).toEqual([]);
 });
@@ -137,8 +138,8 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
 test("the ledger cell shows overdue promises apart from kept and broken", async ({ page }) => {
   const errors = watchConsole(page);
   const answers = [
-    [{ count: 5, kept: 1, broken: 1, overdue: 2 }, "5 promises: 1 kept, 1 broken, 2 overdue (no reported outcome)"],
-    [{ count: 2, kept: 0, broken: 0, overdue: 2 }, "2 promises: 2 overdue (no reported outcome)"],
+    [{ count: 5, kept: 1, broken: 1, overdue: 2 }, "5 promises: 1 kept, 1 broken, 1 open, 2 overdue (no reported outcome)"],
+    [{ count: 2, kept: 0, broken: 0, overdue: 2 }, "2 promises: 0 kept, 0 broken, 0 open, 2 overdue (no reported outcome)"],
   ];
   let counts;
   await page.route(`${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`, (route) =>
