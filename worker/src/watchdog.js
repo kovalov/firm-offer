@@ -20,14 +20,20 @@ function log(event, fields = {}) {
 /**
  * Run the watchdog once.
  *
+ * A mark that fails does not stop the run: the next promise can still get its mark, so one
+ * promise that always fails cannot block the others. The run writes its time to
+ * watchdog_runs only when it ended without an error. So last_run_at in the ledger answer
+ * is the time of the last good run, and a watchdog that fails does not look healthy.
+ *
  * :param env: The Worker environment with DB.
  * :param nowMs: The time of the run as milliseconds since the epoch (controller.scheduledTime).
- * :returns: { scanned, marked }. After an error it logs watchdog_error and returns the marks that it made.
+ * :returns: { scanned, marked, failed }.
  */
 export async function runWatchdog(env, nowMs) {
   const runAt = new Date(nowMs).toISOString();
   let scanned = 0;
   let marked = 0;
+  let failed = 0;
   try {
     const { results } = await env.DB.prepare(
       `SELECT id FROM promises
@@ -38,29 +44,26 @@ export async function runWatchdog(env, nowMs) {
       .all();
     scanned = results.length;
     for (const { id } of results) {
-      // A failed mark stops the run: its retries used queries, and the D1 limit for one
-      // invocation must hold. The next run starts again with the oldest promise.
       try {
         const { changed } = await appendOutcome(env, { promiseId: id, outcome: "overdue_unknown", source: "watchdog" });
         if (changed) marked += 1;
       } catch (error) {
+        failed += 1;
         log("watchdog_mark_failed", { id, message: String(error?.message ?? error) });
-        break;
       }
     }
+    if (failed === 0) {
+      await env.DB.prepare(
+        `INSERT INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, ?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET last_run_at = excluded.last_run_at, last_marked = excluded.last_marked`,
+      )
+        .bind(runAt, marked)
+        .run();
+    }
   } catch (error) {
+    failed += 1;
     log("watchdog_error", { message: String(error?.message ?? error) });
   }
-  try {
-    await env.DB.prepare(
-      `INSERT INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, ?1, ?2)
-       ON CONFLICT (id) DO UPDATE SET last_run_at = excluded.last_run_at, last_marked = excluded.last_marked`,
-    )
-      .bind(runAt, marked)
-      .run();
-  } catch (error) {
-    log("watchdog_error", { message: String(error?.message ?? error) });
-  }
-  log("watchdog_run", { run_at: runAt, scanned, marked });
-  return { scanned, marked };
+  log("watchdog_run", { run_at: runAt, scanned, marked, failed });
+  return { scanned, marked, failed };
 }

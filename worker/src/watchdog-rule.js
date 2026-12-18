@@ -10,8 +10,8 @@ export const OVERDUE_GRACE_MS = 36 * 60 * 60 * 1000;
 // query). One attempt of appendOutcome uses 5 to 6 queries, and a run uses 2 more. With no
 // other writer, 3 marks use 20 queries at most. Each mark can make up to 5 attempts when
 // other requests write the chain at the same time. If the retries reach the D1 limit, D1
-// refuses the next query: the run logs the error and stops, each mark made so far stays
-// complete (one transaction each), and the next run continues with the oldest promise.
+// refuses the next queries: the run logs the errors and does not write its time, each mark
+// made so far stays complete (one transaction each), and the next run continues.
 export const WATCHDOG_BATCH = 3;
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;

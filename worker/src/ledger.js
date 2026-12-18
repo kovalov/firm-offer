@@ -310,7 +310,8 @@ async function lastWatchdogRun(env) {
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
  * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
  *   promises }, or null when shop is not a bare origin. Each promise has demo and outcome_source.
- *   watchdog.last_run_at is the time of the last watchdog run (watchdog.js), or null before the first run.
+ *   watchdog.last_run_at is the time of the last watchdog run that ended without an error (watchdog.js),
+ *   or null.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;

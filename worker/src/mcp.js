@@ -69,7 +69,7 @@ const TOOL = {
     "overdue counts the signed promises that the ledger watchdog marked: their delivery date passed in every time zone " +
     "and they had no outcome (delivery date passed, outcome not reported). The watchdog marks them when it runs, " +
     "so a promise can wait for its mark. It is not a broken promise, and a later signed answer of the shop replaces it. " +
-    "watchdog.last_run_at is the time of the last watchdog run, or null. " +
+    "watchdog.last_run_at is the time of the last watchdog run that ended without an error, or null. " +
     "demo counts the records that the operator added for the demo, apart from the signed ones.",
   inputSchema: {
     type: "object",
@@ -93,7 +93,7 @@ const TOOL = {
       demo: COUNTS_SCHEMA,
       watchdog: {
         type: "object",
-        properties: { last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run, or null before the first run." } },
+        properties: { last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run that ended without an error, or null." } },
         required: ["last_run_at"],
       },
       promises: { type: "array", items: PROMISE_SCHEMA },

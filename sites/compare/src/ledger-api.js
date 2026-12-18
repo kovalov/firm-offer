@@ -6,7 +6,8 @@
 // { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
 // promises }. count, kept, broken and overdue count the signed promises; demo counts the
 // records that the operator added for the demo. overdue counts the promises that the ledger
-// watchdog marked (the delivery date passed and nobody reported the outcome): it is not broken. A promise has no ref, no signature and no city.
+// watchdog marked (the delivery date passed and nobody reported the outcome): it is not
+// broken. A promise has no ref, no signature and no city.
 // POST /ledger/answers { answer } is open to the comparison site only. It takes the shop's
 // signed answer to a reservation and sets the stock outcome of the recorded promise.
 // POST /ledger/promises { envelope } is open to the comparison site only. The Worker gets

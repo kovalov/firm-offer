@@ -297,4 +297,12 @@ describe("the watchdog without the database tables", () => {
     const response = await fetch(`${worker.origin}/not-a-route`);
     assert.equal(response.status, 404);
   });
+
+  test("a run that fails does not write the time of the last run", async () => {
+    // Only the table watchdog_runs exists: the SELECT on promises fails.
+    await worker.query("CREATE TABLE watchdog_runs (id INTEGER PRIMARY KEY CHECK (id = 1), last_run_at TEXT NOT NULL, last_marked INTEGER NOT NULL)");
+    const result = await worker.trigger(Date.parse("2026-12-20T00:00:00Z"));
+    assert.equal(result.outcome, "ok");
+    assert.deepEqual(await worker.query("SELECT * FROM watchdog_runs"), []);
+  });
 });
