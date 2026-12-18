@@ -122,7 +122,7 @@ test("closing the popup before the bridge answers gives the Reserve button back 
   expect(await availableStock(request)).toBe(before);
 });
 
-test("the shop window shows the reason when the offer is already reserved", async ({ page, request }) => {
+test("a signed refusal reaches the page at once and the row shows the reason", async ({ page, request }) => {
   const row = await confirmedRow(page);
   const ref = await row.getAttribute("data-ref");
   // Someone reserves the same offer first, directly at the shop.
@@ -130,15 +130,13 @@ test("the shop window shows the reason when the offer is already reserved", asyn
   expect(first.status()).toBe(201);
   const before = await availableStock(request);
   const popup = await openReserveWindow(page, row);
-  await popup.getByRole("button", { name: "Confirm reservation" }).click();
-  const refusal = popup.locator('.reserve-refusal[data-reason="duplicate"]');
-  await expect(refusal).toContainText("This offer is already reserved.");
-  // The window stays open until the buyer closes it.
-  expect(popup.isClosed()).toBe(false);
   const closed = popup.waitForEvent("close");
-  await refusal.getByRole("button", { name: "Close" }).click();
+  await popup.getByRole("button", { name: "Confirm reservation" }).click();
+  // The shop signed the refusal, so the window gives it to the page without waiting for
+  // "Close": the ledger needs the signed answer also when the buyer closes the window.
   await closed;
   await expect(row.locator(".reserve-note")).toHaveAttribute("data-status", "duplicate");
+  await expect(row.locator(".reserve-note")).toHaveText("This offer is already reserved.");
   expect(await availableStock(request)).toBe(before);
 });
 

@@ -4,7 +4,8 @@
 // shop's bridge. The runtime runs a write only in a top-level window on the shop's
 // origin (runtime/action-transport.js, serveActionBridge), so the page opens the shop's
 // bridge page in a popup. The buyer confirms or cancels in that window. The page gets
-// back only the reservation id or a reason. No agent and no model takes part.
+// back the reservation id or a reason, and the shop's signed answer when the shop gave one
+// (the ledger sets the stock outcome from it). No agent and no model takes part.
 //
 // The runtime chat normally asks with its own card before a partner window opens
 // (setActionWindowPrompt in runtime/ui.js). That card would add a second click and keep
@@ -53,8 +54,9 @@ export function installReserveWindow() {
  * Reserve the offer with this ref at this shop. Call it in the click handler, without
  * an await before it, so the browser lets the page open the window.
  *
- * Return { reserved: true, reservation_id }, { ok: false, reason } from the shop, or
- * { ok: false, reason: "popup_blocked" | "window_closed" | "failed" } from the page.
+ * Return { reserved: true, reservation_id, answer? }, { ok: false, reason, answer? } from the
+ * shop, or { ok: false, reason: "popup_blocked" | "window_closed" | "failed" } from the page.
+ * answer is the shop's signed answer envelope. A shop build without it gives no answer.
  */
 export async function reserveOffer(shop, ref) {
   const url = new URL(BRIDGE_PATH, shop.origin).href;
@@ -76,8 +78,11 @@ export async function reserveOffer(shop, ref) {
       requestId: crypto.randomUUID(),
       slyData: {},
     });
-    if (result?.reserved === true && typeof result.reservation_id === "string") return result;
-    if (result?.ok === false && typeof result.reason === "string") return { ok: false, reason: result.reason };
+    const answer = result?.answer !== null && typeof result?.answer === "object" ? { answer: result.answer } : {};
+    if (result?.reserved === true && typeof result.reservation_id === "string") {
+      return { reserved: true, reservation_id: result.reservation_id, ...answer };
+    }
+    if (result?.ok === false && typeof result.reason === "string") return { ok: false, reason: result.reason, ...answer };
     return { ok: false, reason: "failed" };
   } catch (error) {
     const message = String(error?.message ?? error);
