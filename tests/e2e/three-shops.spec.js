@@ -275,3 +275,48 @@ test("the explanation under the table and in the chat never shows a number that 
   await expect(explanation).toHaveText("Two shops made firm offers. The table shows the prices and the delivery dates.");
   await expect(answerBubble(page)).toHaveText("Two shops made firm offers. The table shows the prices and the delivery dates.");
 });
+
+test("an offer that expires turns its row to Not confirmed with the reason, without Reserve, and Record skips it", async ({ page }) => {
+  const errors = watchConsole(page);
+  await ask(page, { beforeGoto: () => page.clock.install({ time: new Date() }) });
+  const volta = row(page, VOLTA);
+  await expect(volta).toHaveAttribute("data-state", "confirmed");
+  await expect(volta.getByRole("button", { name: "Reserve" })).toHaveCount(1);
+  const record = page.getByRole("button", { name: "Record promises in the ledger" });
+  await expect(record).toBeEnabled();
+
+  // The offer is valid for 30 minutes.
+  await page.clock.fastForward(31 * 60_000);
+
+  await expect(volta).toHaveAttribute("data-state", "unconfirmed");
+  await expect(volta).toHaveAttribute("data-reason", "expired");
+  await expect(volta.locator(".state-word")).toHaveText("Not confirmed");
+  await expect(volta.locator('[data-cell="note"]')).toHaveText("The offer expired. Ask for new offers.");
+  await expect(volta.locator('[data-cell="price"]')).toHaveText("—");
+  await expect(volta.locator('[data-cell="delivery"]')).toHaveText("—");
+  await expect(volta.getByRole("button", { name: "Reserve" })).toHaveCount(0);
+  await expect(record).toBeDisabled();
+  // The other rows stay as they were.
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-state", "out_of_stock");
+  await expect(row(page, CORNER)).toHaveAttribute("data-reason", "no_offer_ref");
+  expect(errors).toEqual([]);
+});
+
+test("Markdown links in the explanation become links to the shop origins, and other links become text", async ({ page }) => {
+  // The form of the answer on the live site on 18.12.2026, with the local shop origins.
+  const answer =
+    "Volta Audio has a firm offer, and the page checked its signature. " +
+    `Shops: [Volta Audio](${VOLTA}) · [Northbeam Electronics](${NORTHBEAM}) · [Corner Gadget](${CORNER}) · [Deal](https://evil.example/pay)`;
+  await ask(page, { script: { answer } });
+  const explanation = page.locator("#results-explanation");
+  await expect(explanation).toHaveAttribute("data-replaced", "false");
+  await expect(explanation).toHaveText(
+    "Volta Audio has a firm offer, and the page checked its signature. Shops: Volta Audio · Northbeam Electronics · Corner Gadget · Deal",
+  );
+  const links = explanation.locator("a");
+  await expect(links).toHaveCount(3);
+  for (const origin of SHOP_ORIGINS) {
+    await expect(explanation.getByRole("link", { name: NAMES[origin] })).toHaveAttribute("href", origin);
+  }
+  await expect(explanation.locator('a[href*="evil"]')).toHaveCount(0);
+});

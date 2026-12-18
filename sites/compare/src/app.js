@@ -107,6 +107,9 @@ async function start() {
   let shownKey = null;
   let shownRows = new Map();
   let shownRanked = [];
+  // The request and the limits of the table that the page shows now.
+  let shownRequest = null;
+  let shownLimits = { deadline: null, maxPriceMinor: null };
   // The text of the main agent's answer in this message.
   let answer = null;
   // Stops a wait for the answer bubble of the last message (replaceAnswerBubble).
@@ -138,21 +141,41 @@ async function start() {
     const started = message;
     const rows = await resolveRefs(refs, SHOPS, gate);
     if (rows.size > 0 && started === message) {
-      const shown = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
-      // A page limit that rankRows refuses is a fault of this page: show the rows without it.
-      try {
-        shownRanked = rankResults(rows, { deadline: shown.deadline, maxPriceMinor: shown.maxPriceMinor });
-      } catch (error) {
-        console.warn("The comparison rule refused the limits", error);
-        shownRanked = rankResults(rows, { deadline: null, maxPriceMinor: null });
-      }
-      renderResults(results, shownRanked, shown);
-      redrawReserve();
+      shownRequest = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
+      shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
       shownKey = key;
-      shownRows = rows;
-      ledger.tableChanged();
+      showTable(rows);
     }
     return rows;
+  }
+
+  // Order and draw these rows with the limits of the shown request.
+  function showTable(rows) {
+    // A page limit that rankRows refuses is a fault of this page: show the rows without it.
+    try {
+      shownRanked = rankResults(rows, shownLimits);
+    } catch (error) {
+      console.warn("The comparison rule refused the limits", error);
+      shownLimits = { deadline: null, maxPriceMinor: null };
+      shownRanked = rankResults(rows, shownLimits);
+    }
+    shownRows = rows;
+    renderResults(results, shownRanked, shownRequest, { onExpire: expireRow });
+    redrawReserve();
+    ledger.tableChanged();
+  }
+
+  // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
+  // "expired", so it has no Reserve button and "Record" skips it. A row with an open or a
+  // finished reservation stays: the shop holds the item for that reservation.
+  function expireRow(shop) {
+    const row = shownRows.get(shop);
+    if (row?.state !== "confirmed") return;
+    if (!(Date.parse(row.statement?.expires_at) <= Date.now())) return;
+    const status = reservations.get(row.ref)?.status;
+    if (status === "pending" || status === "reserved") return;
+    // The same shape as an "unconfirmed" row of resolveRefs: no statement, so no price.
+    showTable(new Map(shownRows).set(shop, { shop: row.shop, state: "unconfirmed", reason: "expired" }));
   }
 
   async function check(refs) {

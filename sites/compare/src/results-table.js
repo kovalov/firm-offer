@@ -4,12 +4,13 @@
 // comparison rule (shared/compare.js, rankRows) with the buyer's private limits.
 
 import { rankRows } from "./shared/compare.js";
+import { linkParts } from "./shared/explain-links.js";
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
   offer_not_found: "The page found no offer for the code of this shop.",
   bad_signature: "The signed offer of the shop did not pass the check.",
-  expired: "The offer expired.",
+  expired: "The offer expired. Ask for new offers.",
   wrong_shop: "The offer is signed for another shop.",
   key_unavailable: "The public key of the shop is not available.",
   shop_unreachable: "The shop did not answer.",
@@ -85,8 +86,10 @@ function cell(text, attributes = {}) {
 }
 
 // The time that is left on each confirmed offer. One timer for the page: each new table
-// stops the timer of the table before it. The countdown changes only the text. The state
-// of the row stays as the code checked it.
+// stops the timer of the table before it. The countdown changes the text. When an offer
+// expires, the timer calls onExpire with the shop origin of the row on each tick. The page
+// then changes the row to "unconfirmed" with the reason "expired", except a row with an
+// open or finished reservation.
 let countdownTimer = null;
 
 export function expiryText(expiresAt, now = Date.now()) {
@@ -98,19 +101,27 @@ export function expiryText(expiresAt, now = Date.now()) {
   return `Valid for ${minutes > 0 ? `${minutes} min ` : ""}${seconds} s, until ${until}.`;
 }
 
-function updateCountdowns(root) {
-  const spans = root.querySelectorAll(".expiry[data-expires-at]");
+function updateCountdowns(root, onExpire) {
+  const spans = [...root.querySelectorAll(".expiry[data-expires-at]")];
+  const expired = [];
   for (const span of spans) {
     span.textContent = expiryText(span.dataset.expiresAt);
-    span.dataset.expired = String(Date.parse(span.dataset.expiresAt) <= Date.now());
+    const isExpired = Date.parse(span.dataset.expiresAt) <= Date.now();
+    span.dataset.expired = String(isExpired);
+    const shop = span.closest("tr[data-shop]")?.dataset.shop;
+    if (isExpired && shop) expired.push(shop);
   }
+  // onExpire can draw a new table, so call it after the loop.
+  for (const shop of expired) onExpire?.(shop);
   return spans.length;
 }
 
-function startCountdowns(root) {
+function startCountdowns(root, onExpire) {
   clearInterval(countdownTimer);
   countdownTimer = null;
-  if (updateCountdowns(root) > 0) countdownTimer = setInterval(() => updateCountdowns(root), 1000);
+  if (updateCountdowns(root, onExpire) > 0 && countdownTimer === null) {
+    countdownTimer = setInterval(() => updateCountdowns(root, onExpire), 1000);
+  }
 }
 
 // The note of a confirmed row: why it is outside the buyer's limits, if it is, and the
@@ -226,8 +237,9 @@ export function rankResults(rows, limits) {
  * (the tbody of #results-table) and #results-explanation.
  * rows: the ranked rows (rankResults), in the order to show.
  * request: { product, city, deadline } as the buyer typed them.
+ * onExpire: optional, called with a shop origin when the offer of a confirmed row expired.
  */
-export function renderResults(section, rows, request) {
+export function renderResults(section, rows, request, { onExpire } = {}) {
   const heading = section.querySelector("#results-heading");
   const status = section.querySelector("#results-status");
   const table = section.querySelector("#results-table");
@@ -236,7 +248,7 @@ export function renderResults(section, rows, request) {
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
   body.replaceChildren(...rows.map(rowElement));
-  startCountdowns(body);
+  startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${rows.length} shop(s) checked.`;
   section.hidden = false;
@@ -248,7 +260,20 @@ export function renderResults(section, rows, request) {
  */
 export function showExplanation(section, guarded) {
   const target = section.querySelector("#results-explanation");
-  target.textContent = guarded?.text ?? "";
+  // A Markdown link of the model becomes a link only to a shop origin of this table
+  // (explain-links.js). Every part goes into the page as text, never as HTML.
+  const origins = [...section.querySelectorAll("#results-rows tr[data-shop]")].map((tr) => tr.dataset.shop);
+  target.replaceChildren(
+    ...linkParts(guarded?.text ?? "", origins).map((part) => {
+      if (!part.href) return document.createTextNode(part.text);
+      const link = document.createElement("a");
+      link.href = part.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = part.text;
+      return link;
+    }),
+  );
   target.dataset.replaced = String(guarded?.replaced ?? false);
   target.hidden = !guarded?.text;
 }

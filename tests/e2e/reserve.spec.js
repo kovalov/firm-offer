@@ -1,7 +1,7 @@
 // End-to-end tests of the Reserve button (Task 7) with the scripted model (stub-model.js).
 // "npm run dev -- --env test" must run. The reservation runs in a window on the shop's
-// origin. Two tests hold one unit of Sonar SX-200 (stock 4) for 15 minutes, so one dev
-// server takes two runs of this file in 15 minutes. Restart dev before a third run.
+// origin. Three tests hold one unit of Sonar SX-200 (stock 4) for 15 minutes, so one dev
+// server takes one run of this file in 15 minutes. Restart dev before a second run.
 
 import { test, expect } from "@playwright/test";
 import { installStubModel } from "./stub-model.js";
@@ -179,4 +179,21 @@ test("the bridge refuses reserve_offer in a hidden frame", async ({ page }) => {
     }
   }, VOLTA);
   expect(outcome.error).toBe("This action requires its own confirmation window.");
+});
+
+test("a reserved row stays reserved after its offer expires", async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  const row = await confirmedRow(page);
+  const popup = await openReserveWindow(page, row);
+  const closed = popup.waitForEvent("close");
+  await popup.getByRole("button", { name: "Confirm reservation" }).click();
+  await closed;
+  await expect(row).toHaveAttribute("data-reserved", /^RSV-[A-Z0-9]{8}$/);
+  const id = await row.getAttribute("data-reserved");
+
+  await page.clock.fastForward(31 * 60_000);
+
+  await expect(row).toHaveAttribute("data-state", "confirmed");
+  await expect(row).toHaveAttribute("data-reserved", id);
+  await expect(row.locator('[data-cell="reserve"]')).toHaveText(`Reserved: ${id}`);
 });
