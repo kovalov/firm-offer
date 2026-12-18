@@ -2,12 +2,14 @@
 //
 // An MCP client, such as an agent in a chat app, reads the ledger with one tool:
 // get_shop_promises. The tool gives the same record as GET /ledger/promises?shop=.
-// The server uses the Streamable HTTP transport of the MCP revisions 2025-03-26, 2025-06-18
-// and 2025-11-25, without sessions:
+// The server uses the Streamable HTTP transport of the MCP revisions 2025-06-18 and
+// 2025-11-25, without sessions:
 // - Each POST holds one JSON-RPC message. The answer is one JSON body, never an event stream.
 // - The server sends no Mcp-Session-Id. GET (an event stream) and DELETE (the end of a
 //   session) get 405.
 // - A notification or a response from the client gets 202 and no body.
+// - A JSON-RPC batch gets 400. Revision 2025-03-26 requires batches, so the server does not
+//   offer that revision.
 // The ledger is public and the server uses no credentials, so every origin gets CORS *.
 
 import { readLimited } from "./body.js";
@@ -16,15 +18,15 @@ import { shopPromises } from "./ledger.js";
 export const MCP_PATH = "/mcp";
 
 // The first version is the one that the server sends when it does not know the client's version.
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18"];
 const MAX_BODY_BYTES = 8 * 1024;
 const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledger", version: "1.0.0" };
 const INSTRUCTIONS =
   "Read the public ledger of Firm Offer. Shops sign promises of stock, price and delivery date, " +
-  "and the comparison site https://firm-offer.pages.dev records them. The kept and broken " +
+  "and the Firm Offer comparison site records them. The kept and broken " +
   "outcomes are demo data, and each answer says so with demo: true.";
 
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Mcp-Session-Id" };
+const CORS = { "Access-Control-Allow-Origin": "*" };
 
 const PROMISE_SCHEMA = {
   type: "object",
@@ -158,6 +160,10 @@ async function handlePost(request, env) {
   // A JSON-RPC batch (an array) is not part of MCP since 2025-06-18. This server accepts one message per POST.
   if (!isPlainObject(message) || message.jsonrpc !== "2.0") {
     return rpcError(null, -32600, "Send one JSON-RPC 2.0 message per request.", 400);
+  }
+  // MCP does not allow a null id. A message with a method and an id null is not a notification.
+  if ("id" in message && message.id === null && typeof message.method === "string") {
+    return rpcError(null, -32600, "The id of a request must not be null.", 400);
   }
   const isRequest = typeof message.method === "string" && (typeof message.id === "string" || Number.isInteger(message.id));
   if (!isRequest) {

@@ -75,10 +75,23 @@ describe("ledger MCP server", () => {
   });
 
   test("each supported protocol version is returned as the client sends it", async () => {
-    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+    for (const version of ["2025-06-18", "2025-11-25"]) {
       const { answer } = await rpc("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "test", version: "1" } });
       assert.equal(answer.result.protocolVersion, version);
     }
+  });
+
+  test("2025-03-26 is not offered, because this server does not accept the JSON-RPC batches that it requires", async () => {
+    const { answer } = await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    assert.equal(answer.result.protocolVersion, "2025-11-25");
+    const response = await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "2025-03-26" });
+    assert.equal(response.status, 400);
+  });
+
+  test("a request with id null returns 400 with an invalid request error, not 202", async () => {
+    const response = await post({ jsonrpc: "2.0", id: null, method: "tools/list" });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, -32600);
   });
 
   test("a notification gets 202 and no body", async () => {

@@ -135,14 +135,26 @@ describe("ledger A2A endpoint", () => {
   test("the task methods answer as for an agent that keeps no tasks", async () => {
     assert.equal((await rpc("GetTask", { id: "t-1" })).answer.error.code, -32001);
     assert.equal((await rpc("CancelTask", { id: "t-1" })).answer.error.code, -32001);
-    assert.equal((await rpc("SubscribeToTask", { id: "t-1" })).answer.error.code, -32001);
     assert.deepEqual((await rpc("ListTasks", {})).answer.result.tasks, []);
   });
 
-  test("streaming, push notifications and the extended card return their A2A errors", async () => {
+  test("the capabilities that the card declares false return UnsupportedOperationError -32004 (A2A 1.0, 3.3.4)", async () => {
     assert.equal((await rpc("SendStreamingMessage", userMessage([{ text: DEMO_VOLTA }]))).answer.error.code, -32004);
+    assert.equal((await rpc("SubscribeToTask", { id: "t-1" })).answer.error.code, -32004);
+    assert.equal((await rpc("GetExtendedAgentCard", {})).answer.error.code, -32004);
+  });
+
+  test("push notification methods return PushNotificationNotSupportedError -32003", async () => {
     assert.equal((await rpc("CreateTaskPushNotificationConfig", {})).answer.error.code, -32003);
-    assert.equal((await rpc("GetExtendedAgentCard", {})).answer.error.code, -32007);
+  });
+
+  test("punctuation right after the URL in a sentence is not part of the shop origin", async () => {
+    const expected = await ledger(DEMO_VOLTA);
+    for (const text of [`Check ${DEMO_VOLTA}.`, `Is ${DEMO_VOLTA}, reliable?`, `${DEMO_VOLTA}!`, `(${DEMO_VOLTA})`, `"${DEMO_VOLTA}"`]) {
+      const { answer } = await rpc("SendMessage", userMessage([{ text }]));
+      const data = answer.result.message.parts.find((part) => "data" in part);
+      assert.deepEqual(data?.data, expected, text);
+    }
   });
 
   test("an unknown method returns -32601, and a body that is not JSON returns -32700", async () => {

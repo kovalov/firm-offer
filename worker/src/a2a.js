@@ -7,9 +7,11 @@
 //
 // SendMessage takes the shop from a data part ({ "shop": "<URL>" }) or from the first URL in
 // a text part, and keeps only the origin of the URL. The answer is a Message, never a Task:
-// the agent keeps no tasks. So GetTask, CancelTask and SubscribeToTask give TaskNotFoundError,
-// and ListTasks gives an empty list. The card declares no streaming, no push notifications
-// and no extended card, so those methods give their A2A errors.
+// the agent keeps no tasks. So GetTask and CancelTask give TaskNotFoundError, and ListTasks
+// gives an empty list. The card declares no streaming and no extended card, so
+// SendStreamingMessage, SubscribeToTask and GetExtendedAgentCard give
+// UnsupportedOperationError (A2A 1.0, section 3.3.4). The push notification methods give
+// PushNotificationNotSupportedError.
 //
 // A2A 1.0 says that a request without A2A-Version uses version 0.3. This endpoint serves only
 // 1.0, so such a request gets VersionNotSupportedError.
@@ -21,7 +23,10 @@ export const A2A_PATH = "/a2a";
 
 const VERSION = "1.0";
 const MAX_BODY_BYTES = 8 * 1024;
-const URL_IN_TEXT = /https?:\/\/[^\s"'<>()]+/i;
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}]+/i;
+// A sentence can end right after a URL, as in "Check https://shop.example." These characters
+// at the end of a URL in text are punctuation, not part of the URL.
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
 // JSON-RPC codes of A2A 1.0, section 5.4 and 9.5 of the specification.
@@ -34,7 +39,6 @@ const ERRORS = {
   taskNotFound: [-32001, "Task not found"],
   pushNotSupported: [-32003, "Push notifications are not supported"],
   unsupported: [-32004, "This operation is not supported"],
-  extendedCardNotConfigured: [-32007, "The extended Agent Card is not configured"],
   versionNotSupported: [-32009, "Protocol version not supported"],
 };
 
@@ -62,7 +66,7 @@ function rpcError(id, [code, message], { status = 200, detail } = {}) {
 function shopIn(parts) {
   for (const part of parts) {
     const candidate = isPlainObject(part.data) && typeof part.data.shop === "string" ? part.data.shop : null;
-    const text = candidate ?? (typeof part.text === "string" ? part.text.match(URL_IN_TEXT)?.[0] : null);
+    const text = candidate ?? (typeof part.text === "string" ? part.text.match(URL_IN_TEXT)?.[0].replace(TRAILING_PUNCTUATION, "") : null);
     if (!text) continue;
     try {
       return new URL(text).origin;
@@ -112,19 +116,18 @@ function handleMessage({ id, method, params }, env) {
       return sendMessage(id, params, env);
     case "GetTask":
     case "CancelTask":
-    case "SubscribeToTask":
       return rpcError(id, ERRORS.taskNotFound);
     case "ListTasks":
       return rpcResult(id, { tasks: [], nextPageToken: "", pageSize: 0, totalSize: 0 });
     case "SendStreamingMessage":
+    case "SubscribeToTask":
+    case "GetExtendedAgentCard":
       return rpcError(id, ERRORS.unsupported);
     case "CreateTaskPushNotificationConfig":
     case "GetTaskPushNotificationConfig":
     case "ListTaskPushNotificationConfigs":
     case "DeleteTaskPushNotificationConfig":
       return rpcError(id, ERRORS.pushNotSupported);
-    case "GetExtendedAgentCard":
-      return rpcError(id, ERRORS.extendedCardNotConfigured);
     default:
       return rpcError(id, ERRORS.methodNotFound, { detail: String(method) });
   }
