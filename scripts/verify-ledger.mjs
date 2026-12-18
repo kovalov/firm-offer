@@ -83,11 +83,15 @@ async function exists(file) {
   }
 }
 
-function sameKey(a, b) {
-  const first = a?.keys?.[0];
-  const second = b?.keys?.[0];
-  return Boolean(first && second && first.kid === second.kid && first.x === second.x && first.crv === second.crv);
+// The served key set must have exactly the pinned keys: the same kid, curve and x for each.
+function sameKeys(served, pinned) {
+  const text = (set) =>
+    JSON.stringify((Array.isArray(set?.keys) ? set.keys : []).map((key) => [key?.kid, key?.kty, key?.crv, key?.x]).sort());
+  return Array.isArray(pinned?.keys) && pinned.keys.length > 0 && text(served) === text(pinned);
 }
+
+// The fields of a promise in GET /ledger/promises that the chain entry of the promise also has.
+const PROMISE_FIELDS = ["item", "price", "delivery_date", "issued_at", "expires_at", "recorded_at", "demo"];
 
 async function allEntries(base) {
   const entries = [];
@@ -108,12 +112,14 @@ async function main(argv) {
   const options = parseArgs(argv);
   const { base } = options;
 
-  // 1. The key.
-  const keys = await getJson(base, "/ledger/key");
+  // 1. The key. With a pinned key, every signature check below uses the pinned key.
+  const served = await getJson(base, "/ledger/key");
+  let keys = served;
   const keyFile = options.key ?? ((await exists(DEFAULT_KEY_FILE)) ? DEFAULT_KEY_FILE : null);
   if (keyFile) {
     const pinned = JSON.parse(await readFile(keyFile, "utf8"));
-    if (!sameKey(keys, pinned)) fail("key_mismatch");
+    if (!sameKeys(served, pinned)) fail("key_mismatch");
+    keys = pinned;
     console.log(`Key: the same as ${path.relative(process.cwd(), keyFile) || keyFile}.`);
   } else {
     console.log("Key: no pinned key file. The check trusts the key that the ledger gives.");
@@ -137,11 +143,23 @@ async function main(argv) {
 
   // 5. The chain and the promises API tell the same.
   const shops = replayChain(entries);
+  const bodies = new Map(entries.filter((entry) => entry.body.type === "promise").map((entry) => [entry.body.promise_id, entry.body]));
   for (const [shop, replay] of shops) {
     const answer = await getJson(base, `/ledger/promises?shop=${encodeURIComponent(shop)}`);
     const counts = (value) => JSON.stringify([value.count, value.kept, value.broken, value.overdue, value.demo]);
-    const outcomesMatch = answer.promises.every((promise) => replay.outcomes.get(promise.id) === promise.outcome);
-    if (counts(answer) !== counts(replay) || !outcomesMatch) fail(`api_mismatch for ${shop}`);
+    // The API gives the latest promises, newest first, at most MAX_PROMISES (50).
+    const ids = answer.promises.map((promise) => promise.id);
+    const expectedIds = [...replay.outcomes.keys()].sort((a, b) => b - a).slice(0, 50);
+    const promisesMatch =
+      JSON.stringify(ids) === JSON.stringify(expectedIds) &&
+      answer.promises.every((promise) => {
+        const body = bodies.get(promise.id);
+        return (
+          replay.outcomes.get(promise.id) === promise.outcome &&
+          PROMISE_FIELDS.every((field) => JSON.stringify(body[field]) === JSON.stringify(promise[field]))
+        );
+      });
+    if (counts(answer) !== counts(replay) || !promisesMatch) fail(`api_mismatch for ${shop}`);
   }
   console.log(`Promises API: the same counts and outcomes as the chain for ${shops.size} shop(s).`);
 

@@ -96,6 +96,28 @@ describe("scripts/verify-ledger.mjs", () => {
     assert.equal(result.last, "FAIL: key_mismatch");
   });
 
+  test("a served key set with an extra key gives FAIL key_mismatch", async () => {
+    const pinnedTwo = path.join(dir, "two-keys.json");
+    const other = await newSigningJwk();
+    await writeFile(pinnedTwo, JSON.stringify({ keys: [{ kid: "l1", kty: "OKP", crv: "Ed25519", x: ledgerJwk.x }, { kid: "l2", kty: "OKP", crv: "Ed25519", x: other.x }] }));
+    const result = await runScript([worker.origin, "--key", pinnedTwo]);
+    assert.equal(result.code, 1);
+    assert.equal(result.last, "FAIL: key_mismatch");
+  });
+
+  test("a price changed in the promises table, past the chain, gives FAIL api_mismatch", async () => {
+    const [first] = await worker.query("SELECT id, statement FROM promises ORDER BY id LIMIT 1");
+    const changed = { ...JSON.parse(first.statement), price: { amount_minor: 100, currency: "EUR" } };
+    await worker.query(`UPDATE promises SET statement = '${JSON.stringify(changed).replaceAll("'", "''")}' WHERE id = ${first.id}`);
+    try {
+      const result = await runScript([worker.origin, "--key", keyFile]);
+      assert.equal(result.code, 1);
+      assert.equal(result.last, `FAIL: api_mismatch for ${shop.origin}`);
+    } finally {
+      await worker.query(`UPDATE promises SET statement = '${first.statement.replaceAll("'", "''")}' WHERE id = ${first.id}`);
+    }
+  });
+
   test("an outcome changed in the promises table, past the chain, gives FAIL api_mismatch", async () => {
     const [open] = await worker.query("SELECT id FROM promises WHERE outcome IS NULL ORDER BY id LIMIT 1");
     await worker.query(`UPDATE promises SET outcome = 'kept', outcome_source = 'signed_answer' WHERE id = ${open.id}`);
