@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
-import { d1Args } from "../../scripts/pages-site.mjs";
+import { d1Args, serviceArgs } from "../../scripts/pages-site.mjs";
 import { seedShop } from "../../scripts/shop-db.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -143,4 +143,70 @@ export async function startShop(site, { inspectorPort, port, testClock = false }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   return { origin, catalog, stop, log: () => log };
+}
+
+/**
+ * Start the comparison site with "wrangler pages dev" on a free port, with the Pages
+ * Functions of sites/compare/functions/ and the service bindings of its wrangler.toml.
+ * The Worker that a binding names must already run in "wrangler dev" (see
+ * helpers/wrangler-dev.js): "pages dev" finds it in the local dev registry by its name.
+ * Return { origin, stop, log }.
+ *
+ * :param inspectorPort: A free port for the wrangler inspector.
+ * :param port: A free port for the site.
+ * :param service: Optional. The name of the Worker for the binding API, in place of the name
+ *   in wrangler.toml. Give the unique name of the test Worker (startWorker option "name").
+ */
+export async function startCompare({ inspectorPort, port, service }) {
+  const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
+  const siteDir = path.join(ROOT, config.sites.compare.dir);
+  const origin = `http://127.0.0.1:${port}`;
+  if (await answers(origin)) throw new Error(`${origin} already answers. Stop the server on port ${port} first.`);
+  buildSites();
+
+  const args = [
+    "pages", "dev", "dist",
+    "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspectorPort),
+    ...(service ? ["--service", `API=${service}`] : await serviceArgs(siteDir)),
+    "--show-interactive-dev-session=false",
+  ];
+  let log = "";
+  const child = spawn(WRANGLER, args, {
+    cwd: siteDir,
+    detached: true,
+    env: { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (chunk) => (log += chunk));
+  child.stderr.on("data", (chunk) => (log += chunk));
+
+  const signalGroup = (signal) => {
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      // The group stopped already.
+    }
+  };
+  const killOnExit = () => signalGroup("SIGKILL");
+  process.once("exit", killOnExit);
+  const stop = async () => {
+    process.off("exit", killOnExit);
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      signalGroup("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+    }
+    // workerd is a grandchild in the same group.
+    signalGroup("SIGKILL");
+  };
+
+  const end = Date.now() + START_TIMEOUT_MS;
+  while (!(await answers(origin))) {
+    if (child.exitCode !== null || Date.now() > end) {
+      await stop();
+      throw new Error(`wrangler pages dev did not start on ${origin}:\n${log}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return { origin, stop, log: () => log };
 }

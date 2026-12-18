@@ -158,7 +158,17 @@ test("no request to the publisher proxy carries the user key", async ({ page, co
   expect(manifest.llm_router.publisher_funded).toBe(true);
   const proxy = new URL(manifest.llm_router.base_url).origin;
 
-  const proxyRequests = records.filter((record) => new URL(record.url).origin === proxy);
+  // The API routes are on the comparison site's own origin. On local hosts the runtime also
+  // keeps the key in a cookie there (Path=/), so the static files of the site get the cookie.
+  // The API requests that go to the Worker must carry no cookie and no other form of the key.
+  // The Pages Function also removes the Cookie header (tests/unit/api-forward.test.js).
+  const API_PATHS = ["/v1/", "/ledger/", "/mcp", "/a2a"];
+  const proxyRequests = records.filter((record) => {
+    const url = new URL(record.url);
+    return url.origin === proxy && API_PATHS.some((prefix) => url.pathname.startsWith(prefix));
+  });
+  expect(proxyRequests.length).toBeGreaterThan(0);
+  expect(proxyRequests.filter((record) => "cookie" in record.headers).map((record) => `${record.method} ${record.url}`)).toEqual([]);
   expect(proxyRequests.filter(carriesKey).map((record) => `${record.method} ${record.url}`)).toEqual([]);
   // With a user key, the site's own router gets no model call at all.
   expect(proxyRequests.filter(isModelCall).map((record) => record.url)).toEqual([]);

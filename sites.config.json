@@ -35,22 +35,19 @@
       "compare": "http://localhost:8788",
       "volta": "http://127.0.0.1:8791",
       "northbeam": "http://127.0.0.1:8792",
-      "corner": "http://127.0.0.1:8793",
-      "api": "http://127.0.0.1:8787"
+      "corner": "http://127.0.0.1:8793"
     },
     "test": {
       "compare": "http://localhost:8788",
       "volta": "http://127.0.0.1:8791",
       "northbeam": "http://127.0.0.1:8792",
-      "corner": "http://127.0.0.1:8793",
-      "api": "http://127.0.0.1:8787"
+      "corner": "http://127.0.0.1:8793"
     },
     "prod": {
       "compare": "https://firm-offer.pages.dev",
       "volta": "https://voltaudio-shop.pages.dev",
       "northbeam": "https://northbeam-electronics.pages.dev",
-      "corner": "https://cornergadget-shop.pages.dev",
-      "api": "https://firm-offer-api.vlad-kovalov.workers.dev"
+      "corner": "https://cornergadget-shop.pages.dev"
     }
   },
   "testShops": [

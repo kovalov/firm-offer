@@ -7,7 +7,7 @@
 import { test, expect } from "@playwright/test";
 
 const COMPARE = "http://localhost:8788";
-const API = "http://127.0.0.1:8787";
+const API = "http://localhost:8788";
 
 async function getJson(request, url) {
   const response = await request.get(url);

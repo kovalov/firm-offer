@@ -16,7 +16,7 @@ const WORKER_DIR = path.join(ROOT, "worker");
 const WRANGLER = path.join(ROOT, "node_modules/.bin/wrangler");
 const START_TIMEOUT_MS = 60_000;
 
-async function freePort() {
+export async function freePort() {
   const server = net.createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
@@ -44,9 +44,12 @@ function run(args) {
  * :param vars: The Worker variables for this test. They replace the [vars] of wrangler.toml.
  * :param options.migrate: Apply the D1 migrations before the start. The default is true.
  *   Use false to get a database without tables, as after a deploy without migrations.
+ * :param options.name: Optional. A Worker name other than the name in wrangler.toml. The
+ *   local dev registry finds a Worker by its name, so a test that binds to this Worker
+ *   uses a unique name. Then a Worker of "npm run dev" with the same name cannot get the calls.
  * :returns: { origin, persistDir, query(sql), runFile(file), stop() }.
  */
-export async function startWorker(vars, { migrate = true } = {}) {
+export async function startWorker(vars, { migrate = true, name } = {}) {
   const persistDir = await mkdtemp(path.join(os.tmpdir(), "firm-offer-api-test-"));
   if (migrate) await run(["d1", "migrations", "apply", "DB", "--local", "--persist-to", persistDir]);
 
@@ -58,6 +61,7 @@ export async function startWorker(vars, { migrate = true } = {}) {
     [
       "dev", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspectorPort),
       "--persist-to", persistDir, "--show-interactive-dev-session=false", ...varArgs,
+      ...(name ? ["--name", name] : []),
     ],
     { cwd: WORKER_DIR, env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: ["ignore", "pipe", "pipe"] },
   );
