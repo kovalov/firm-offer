@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import Ajv2020 from "ajv/dist/2020.js";
 import { fileURLToPath } from "node:url";
 import { McpClient } from "../../vendor/agentic-web/skills/agentify-website/runtime/mcp.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
@@ -144,6 +145,25 @@ describe("ledger MCP server", () => {
       for (const field of ["ref", "signature", "city", "statement"]) assert.equal(field in promise, false, field);
     }
     assert.doesNotMatch(answer.result.content[0].text, /DEMN|"ref"|"signature"|"city"/);
+  });
+
+  test("a recorded promise without an outcome matches the outputSchema of the tool", async () => {
+    const shop = "https://outcome-null.example";
+    const statement = {
+      v: 1, kind: "offer", ref: "NULLREF1", shop, item: { id: "sx-200", title: "Sonar SX-200" },
+      price: { amount_minor: 18900, currency: "EUR" }, delivery_date: "2026-12-20",
+      issued_at: "2026-12-18T10:00:00.000Z", expires_at: "2026-12-18T10:30:00.000Z", alternative: null,
+    };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop}', 'NULLREF1', '${JSON.stringify(statement)}', 'sig', '2026-12-18T10:01:00.000Z')`,
+    );
+    const { answer: listed } = await rpc("tools/list", {});
+    const validate = new Ajv2020({ strict: false }).compile(listed.result.tools[0].outputSchema);
+    const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop } });
+    assert.equal(answer.result.structuredContent.promises[0].outcome, null);
+    assert.equal(validate(answer.result.structuredContent), true, JSON.stringify(validate.errors));
+    const { answer: demo } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop: DEMO_VOLTA } });
+    assert.equal(validate(demo.result.structuredContent), true, JSON.stringify(validate.errors));
   });
 
   test("a shop with no records gets count 0", async () => {
