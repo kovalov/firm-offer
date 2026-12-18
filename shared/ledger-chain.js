@@ -1,0 +1,99 @@
+// The hash chain of the promise ledger.
+//
+// Each change of the ledger is one entry: a recorded promise or a new outcome of a promise.
+// An entry has a number (seq, from 1 without gaps), a body (the public data of the change)
+// and a hash. The hash of entry n is the SHA-256 of the hash of entry n - 1, a new line and
+// the canonical JSON of the body of entry n, as lower-case hex. Entry 1 uses GENESIS (64
+// zeros) as the previous hash. So a change of any earlier entry changes every later hash.
+//
+// A published hash must have a shop signature in its input (signedSha256, envelopeSha256).
+// A hash of a statement alone can be found by trial: the ref is short and there are five
+// delivery cities. That would show the buyer's city, which the ledger does not publish.
+//
+// The Worker (worker/src/ledger-chain-store.js) and scripts/verify-ledger.mjs use this
+// module. It runs in Workers and in Node and uses only Web APIs.
+
+import { canonicalJson } from "./canonical-json.js";
+
+export const GENESIS = "0".repeat(64);
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Return the hash of an entry: hex SHA-256 of prevHex, "\n" and the canonical body.
+ */
+export function entryHash(prevHex, body) {
+  return sha256Hex(`${prevHex}\n${canonicalJson(body)}`);
+}
+
+/**
+ * Return the hash of a signed statement as the ledger keeps it: hex SHA-256 of the signature,
+ * "\n" and the canonical statement. Return null when there is no signature (a demo record).
+ */
+export async function signedSha256(signature, statement) {
+  if (typeof signature !== "string" || signature === "") return null;
+  return sha256Hex(`${signature}\n${canonicalJson(statement)}`);
+}
+
+/**
+ * Return the hex SHA-256 of the canonical JSON of a signed envelope.
+ */
+export function envelopeSha256(envelope) {
+  return sha256Hex(canonicalJson(envelope));
+}
+
+/**
+ * Check a list of entries [{ seq, hash, body }] from entry 1.
+ *
+ * Return { ok: true, size, head } or { ok: false, seq, reason } for the first bad entry.
+ * Reasons: gap (seq is not the next number), seq_mismatch (body.seq is not seq), bad_hash,
+ * outcome_before_promise (an outcome of a promise that no earlier entry records).
+ */
+export async function verifyChain(entries) {
+  let prev = GENESIS;
+  const promises = new Set();
+  for (let index = 0; index < entries.length; index += 1) {
+    const { seq, hash, body } = entries[index];
+    const expected = index + 1;
+    if (seq !== expected) return { ok: false, seq, reason: "gap" };
+    if (body?.seq !== seq) return { ok: false, seq, reason: "seq_mismatch" };
+    if ((await entryHash(prev, body)) !== hash) return { ok: false, seq, reason: "bad_hash" };
+    if (body.type === "promise") promises.add(body.promise_id);
+    else if (body.type !== "outcome" || !promises.has(body.promise_id)) {
+      return { ok: false, seq, reason: "outcome_before_promise" };
+    }
+    prev = hash;
+  }
+  return { ok: true, size: entries.length, head: prev };
+}
+
+/**
+ * Replay the entries and return, for each shop, what GET /ledger/promises must count:
+ * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken }, outcomes }.
+ * count, kept, broken and overdue count the signed promises. demo counts the demo promises.
+ * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
+ */
+export function replayChain(entries) {
+  const promises = new Map();
+  for (const { body } of entries) {
+    if (body.type === "promise") promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, outcome: null });
+    else if (body.type === "outcome" && promises.has(body.promise_id)) promises.get(body.promise_id).outcome = body.outcome;
+  }
+  const shops = new Map();
+  for (const [id, promise] of promises) {
+    if (!shops.has(promise.shop)) {
+      shops.set(promise.shop, { count: 0, kept: 0, broken: 0, overdue: 0, demo: { count: 0, kept: 0, broken: 0 }, outcomes: new Map() });
+    }
+    const shop = shops.get(promise.shop);
+    shop.outcomes.set(id, promise.outcome);
+    const target = promise.demo ? shop.demo : shop;
+    target.count += 1;
+    if (promise.outcome === "kept") target.kept += 1;
+    if (promise.outcome === "broken") target.broken += 1;
+    if (promise.outcome === "overdue_unknown" && !promise.demo) shop.overdue += 1;
+  }
+  return shops;
+}
