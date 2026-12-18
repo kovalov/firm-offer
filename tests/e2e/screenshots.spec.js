@@ -146,9 +146,13 @@ for (const width of WIDTHS) {
     const expiry = note.locator(".expiry");
     await expect(expiry).toHaveText(/^Valid for /);
     // The note cell has no column name on a phone (a compact card, results-layout.spec.js):
-    // the countdown starts on the edge of the note and ends inside it.
-    const [noteBox, expiryBox] = await Promise.all([note.boundingBox(), expiry.boundingBox()]);
-    expect(Math.abs(expiryBox.x - noteBox.x), "the countdown starts on the edge of the note").toBeLessThanOrEqual(1);
+    // the countdown starts on the text edge of the note (inside its padding) and ends inside it.
+    const [noteBox, expiryBox, paddingLeft] = await Promise.all([
+      note.boundingBox(),
+      expiry.boundingBox(),
+      note.evaluate((td) => parseFloat(getComputedStyle(td).paddingLeft) || 0),
+    ]);
+    expect(Math.abs(expiryBox.x - (noteBox.x + paddingLeft)), "the countdown starts on the text edge of the note").toBeLessThanOrEqual(1);
     expect(expiryBox.x + expiryBox.width).toBeLessThanOrEqual(noteBox.x + noteBox.width + 1);
     await expectNoHorizontalScroll(page);
     await page.locator("#results").screenshot({ path: `${SHOTS}/compare-table-filter-${width}.png` });
