@@ -60,7 +60,7 @@ async function reserve(page, row, { closeWithBrowser = false } = {}) {
   if (!popup.isClosed()) await popup.waitForEvent("close");
 }
 
-test("two buyers, one unit: the ledger shows one kept and one broken, apart from demo data", async ({ page, context }) => {
+test("two buyers, one unit: the demo item gets one kept and one broken, counted as demo data", async ({ page, context }) => {
   const errors = watchConsole(page);
   const before = await ledgerOf(page.request);
   const second = await context.newPage();
@@ -90,12 +90,11 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   );
 
   const after = await ledgerOf(page.request);
-  expect(after.count).toBe(before.count + 2);
-  expect(after.kept).toBe(before.kept + 1);
-  expect(after.broken).toBe(before.broken + 1);
-  expect(after.demo).toEqual(before.demo);
+  // Echo Mini is a demo item (DEMO_ITEMS of the Worker): its promises and outcomes count as demo data.
+  expect({ count: after.count, kept: after.kept, broken: after.broken }).toEqual({ count: before.count, kept: before.kept, broken: before.broken });
+  expect(after.demo).toEqual({ count: before.demo.count + 2, kept: before.demo.kept + 1, broken: before.demo.broken + 1 });
   const promises = (n) => `${n} ${n === 1 ? "promise" : "promises"}`;
-  const text = `${promises(after.count)}: ${after.kept} kept, ${after.broken} broken` +
+  const text = promises(after.count) + (after.kept + after.broken > 0 ? `: ${after.kept} kept, ${after.broken} broken` : "") +
     (after.demo.count > 0 ? ` · demo data: ${promises(after.demo.count)}, ${after.demo.kept} kept, ${after.demo.broken} broken` : "");
   await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
   expect(errors).toEqual([]);
@@ -131,6 +130,6 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
   );
   const row = await offerRow(page, "Sonar SX-200");
   await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken · demo data: 5 promises, 4 kept, 1 broken");
-  await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" were added by the operator.');
+  await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added.');
   expect(errors).toEqual([]);
 });

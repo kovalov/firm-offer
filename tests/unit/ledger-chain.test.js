@@ -132,8 +132,20 @@ test("verifyChain refuses an unknown entry type and a promise without the right 
   assert.deepEqual(await verifyChain(unknown), { ok: false, seq: 2, reason: "unknown_type" });
   const unsigned = await chain([{ ...promiseBody(1, 1), signed_sha256: null }]);
   assert.deepEqual(await verifyChain(unsigned), { ok: false, seq: 1, reason: "bad_promise" });
-  const demoWithHash = await chain([{ ...promiseBody(1, 1, VOLTA, true), signed_sha256: "a".repeat(64) }]);
-  assert.deepEqual(await verifyChain(demoWithHash), { ok: false, seq: 1, reason: "bad_promise" });
+  const demoBadHash = await chain([{ ...promiseBody(1, 1, VOLTA, true), signed_sha256: "nothex" }]);
+  assert.deepEqual(await verifyChain(demoBadHash), { ok: false, seq: 1, reason: "bad_promise" });
+});
+
+test("a signed promise of a demo item is demo, takes a signed outcome and counts under demo", async () => {
+  const demoItem = { ...promiseBody(1, 1, VOLTA, true), signed_sha256: "a".repeat(64) };
+  const entries = await chain([demoItem, outcomeBody(2, 1, "broken"), promiseBody(3, 2)]);
+  assert.equal((await verifyChain(entries)).ok, true);
+  const volta = replayChain(entries).get(VOLTA);
+  assert.deepEqual({ count: volta.count, kept: volta.kept, broken: volta.broken }, { count: 1, kept: 0, broken: 0 });
+  assert.deepEqual(volta.demo, { count: 1, kept: 0, broken: 1 });
+  // A demo outcome by the operator needs a promise without a signature.
+  const operatorOnSigned = await chain([demoItem, outcomeBody(2, 1, "kept", VOLTA, "demo")]);
+  assert.deepEqual(await verifyChain(operatorOnSigned), { ok: false, seq: 2, reason: "outcome_mismatch" });
 });
 
 test("verifyChain refuses a second promise entry with the same promise_id", async () => {

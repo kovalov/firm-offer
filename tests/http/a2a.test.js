@@ -72,7 +72,7 @@ describe("ledger A2A endpoint", () => {
     assert.equal(
       text.text,
       `${DEMO_VOLTA}: 0 signed promises in the Firm Offer ledger: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
-        "Demo data, added by the operator and not signed by the shop: 5 promises, 4 kept, 1 broken.",
+        "Demo data (promises for a demo item, and records that the operator added): 5 promises, 4 kept, 1 broken.",
     );
     assert.equal(data.mediaType, "application/json");
     assert.deepEqual(data.data, await ledger(DEMO_VOLTA));

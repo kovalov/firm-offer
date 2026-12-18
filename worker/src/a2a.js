@@ -89,7 +89,7 @@ function summary(record) {
   return (
     `${record.shop}: ${record.count} signed promises in the Firm Offer ledger: ${record.kept} kept and ${record.broken} broken ` +
     `by the shop's signed answer to a reservation${overdue}. ` +
-    `Demo data, added by the operator and not signed by the shop: ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.`
+    `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.`
   );
 }
 

@@ -190,6 +190,7 @@ async function recordPromise(request, env) {
 
   const statement = Object.fromEntries(STORED_FIELDS.map((field) => [field, result.statement[field]]));
   const stored = await appendPromise(env, {
+    demo: demoItems(env).has(`${statement.shop}#${statement.item.id}`),
     shop: statement.shop,
     ref: statement.ref,
     statement,
@@ -242,6 +243,15 @@ async function recordAnswer(request, env) {
     evidence: { statement, signature: answer.signature, kid: answer.kid },
   });
   return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
+}
+
+/**
+ * Return the demo items of DEMO_ITEMS as a set of "<shop origin>#<item id>". A promise for
+ * such an item is a demo record: the page, the API, MCP and A2A count it and its outcome
+ * apart from the other signed promises. The outcome still comes from the shop's signed answer.
+ */
+function demoItems(env) {
+  return new Set(list(env.DEMO_ITEMS));
 }
 
 function ledgerKey(env) {
