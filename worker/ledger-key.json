@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "kid": "l1",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "-xSTo09vRdHv_j-tirGKsuHZoUHu5lPuFW2srGixzbw"
+    }
+  ]
+}
