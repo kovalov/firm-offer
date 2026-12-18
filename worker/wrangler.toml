@@ -21,6 +21,10 @@ database_id = "3a407b9a-0b7d-4df4-9435-89a0bd7ab473"
 migrations_dir = "migrations"
 
 # The secret OTARI_API_KEY is not in this file. Set it with "wrangler secret put OTARI_API_KEY".
+# The secret LEDGER_SIGNING_JWK (a private Ed25519 JWK, kid "l1") signs the ledger checkpoint.
+# Make it with "node scripts/gen-shop-key.mjs --print" and set it with
+# "wrangler secret put LEDGER_SIGNING_JWK". Put its public part in worker/ledger-key.json.
+# Without it, GET /ledger/checkpoint and GET /ledger/key answer 503.
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"

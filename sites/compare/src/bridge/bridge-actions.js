@@ -11,8 +11,9 @@ export function registerActions(actions) {
     description:
       "Read the promises of one shop in the public Firm Offer ledger. " +
       "Give the origin of the shop, such as https://voltaudio-shop.pages.dev. " +
-      "Returns count, kept, broken, demo and the latest promises with item, price, delivery_date, issued_at and expires_at. " +
-      "When demo is true, the kept and broken outcomes are demo data. " +
+      "Returns count, kept, broken and overdue of the signed promises, demo (the counts of the records that the operator " +
+      "added for the demo) and the latest promises with item, price, delivery_date, issued_at, expires_at, demo and outcome. " +
+      "kept and broken come from the shop's signed answer to a reservation. " +
       "Changes nothing.",
     effect: "read",
     availability: "bridge",

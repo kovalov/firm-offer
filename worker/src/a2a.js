@@ -84,9 +84,12 @@ function agentMessage(request, parts) {
 }
 
 function summary(record) {
+  const overdue = record.overdue > 0 ? `, ${record.overdue} overdue without an answer` : "";
+  const { demo } = record;
   return (
-    `${record.shop}: ${record.count} promises in the Firm Offer ledger, ${record.kept} kept, ${record.broken} broken. ` +
-    "The kept and broken outcomes are demo data."
+    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger: ${record.kept} kept and ${record.broken} broken ` +
+    `by the shop's signed answer to a reservation${overdue}. ` +
+    `Demo data, added by the operator and not signed by the shop: ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.`
   );
 }
 

@@ -95,7 +95,7 @@ describe("API routes of the comparison site", () => {
     });
     assert.equal(response.status, 200);
     const answer = await response.json();
-    assert.match(JSON.stringify(answer.result), /voltaudio-shop\.pages\.dev: \d+ promises/);
+    assert.match(JSON.stringify(answer.result), /voltaudio-shop\.pages\.dev: \d+ signed promises/);
   });
 
   test("GET /ledger/promises keeps the query and is open to any origin", async () => {

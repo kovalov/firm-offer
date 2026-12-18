@@ -194,3 +194,86 @@ export async function verifyEnvelope(envelope, options = {}) {
     return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
   }
 }
+
+// The shop's signed answer to a reservation. The shop signs it with the same key and in the
+// same way as an offer. The kinds "reservation" and "reservation_refused" are not offer
+// kinds, so an answer never passes the offer check, and an offer never passes this check.
+// The promise ledger uses the answer to set the stock outcome of a recorded promise.
+
+export const ANSWER_REASONS = ["not_found", "out_of_stock", "expired", "duplicate"];
+
+const ANSWER_FIELDS = {
+  reservation: ["answered_at", "kind", "ref", "reservation_id", "shop", "v"],
+  reservation_refused: ["answered_at", "kind", "reason", "ref", "shop", "v"],
+};
+
+/**
+ * Check that a statement is an answer to a reservation. Throw Unconfirmed("bad_signature")
+ * when it is not: the shop signed a statement that is not a valid answer.
+ */
+function checkAnswerShape(statement) {
+  const fail = () => {
+    throw new Unconfirmed("bad_signature");
+  };
+  if (!isPlainObject(statement)) fail();
+  const wanted = ANSWER_FIELDS[own(statement, "kind")];
+  if (!wanted) fail();
+  const found = Object.keys(statement).sort();
+  if (found.length !== wanted.length || found.some((key, index) => key !== wanted[index])) fail();
+  if (statement.v !== 1) fail();
+  if (typeof statement.ref !== "string" || !REF_PATTERN.test(statement.ref)) fail();
+  if (typeof statement.shop !== "string") fail();
+  if (parseTimestamp(statement.answered_at) === null) fail();
+  if (statement.kind === "reservation" && !isText(statement.reservation_id)) fail();
+  if (statement.kind === "reservation_refused" && !ANSWER_REASONS.includes(statement.reason)) fail();
+}
+
+/**
+ * Sign the answer to a reservation. Return the envelope { statement, signature, kid }.
+ */
+export async function signAnswer(statement, privateJwk, kid) {
+  try {
+    checkAnswerShape(statement);
+  } catch {
+    throw new TypeError("signAnswer: the statement is not an answer to a reservation");
+  }
+  const { kty, crv, x, d } = privateJwk;
+  const key = await crypto.subtle.importKey("jwk", { kty, crv, x, d }, ED25519, false, ["sign"]);
+  const data = new TextEncoder().encode(canonicalJson(statement));
+  const signature = new Uint8Array(await crypto.subtle.sign(ED25519, key, data));
+  return { statement, signature: encodeBase64url(signature), kid };
+}
+
+async function checkAnswer(envelope, { expectedShop, keys }) {
+  if (typeof expectedShop !== "string") throw new Unconfirmed("bad_signature");
+  if (!isPlainObject(envelope) || !isPlainObject(envelope.statement) || typeof envelope.kid !== "string") {
+    throw new Unconfirmed("bad_signature");
+  }
+  const signature = decodeBase64url(envelope.signature);
+  if (!signature || signature.length !== SIGNATURE_BYTES) throw new Unconfirmed("bad_signature");
+  const key = await importPublicKey(keys, envelope.kid);
+  const text = canonicalJson(envelope.statement);
+  if (!(await crypto.subtle.verify(ED25519, key, signature, new TextEncoder().encode(text)))) {
+    throw new Unconfirmed("bad_signature");
+  }
+  const statement = JSON.parse(text);
+  checkAnswerShape(statement);
+  if (statement.shop !== expectedShop) throw new Unconfirmed("wrong_shop");
+  return { state: "answered", statement };
+}
+
+/**
+ * Check the shop's signed answer to a reservation.
+ *
+ * Return { state: "answered", statement } when the signature and the shape are correct.
+ * Otherwise return { state: "unconfirmed", reason } with reason bad_signature,
+ * key_unavailable or wrong_shop. The function does not check times: the ledger applies
+ * its time rule. This function never throws.
+ */
+export async function verifyAnswer(envelope, options = {}) {
+  try {
+    return await checkAnswer(envelope, options ?? {});
+  } catch (error) {
+    return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
+  }
+}

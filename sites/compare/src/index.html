@@ -69,13 +69,13 @@
         <div id="ledger-panel">
           <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
           <p id="ledger-status" role="status"></p>
-          <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. The records in the public ledger and their kept and broken outcomes are demo data, not the history of real shops.</p>
+          <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. "Kept" and "broken" come from each shop's signed answer to a reservation, not from the operator; they say nothing about the delivery date. Records marked "demo data" were added by the operator. None of this is the history of real shops.</p>
         </div>
         <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
           <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
           <p>The ledger keeps these records. Anyone can read them.</p>
           <ul id="ledger-dialog-list"></ul>
-          <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it.</p>
+          <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it. If you reserve one of these offers, the shop's signed answer also goes to the ledger and sets the stock outcome: kept or broken.</p>
           <div class="ledger-dialog-actions">
             <button type="button" id="ledger-confirm">Record</button>
             <button type="button" id="ledger-cancel">Cancel</button>

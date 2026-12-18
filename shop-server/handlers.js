@@ -11,7 +11,7 @@
 // Business endpoints send no CORS headers: only the shop's own bridge, on the same
 // origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
 
-import { signStatement } from "../shared/offer.js";
+import { signAnswer, signStatement } from "../shared/offer.js";
 import { newRef, REF_PATTERN } from "../shared/ref.js";
 
 export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
@@ -177,11 +177,16 @@ function deliveryDate(now, days) {
 /**
  * Build the statement for one item and city from the live stock. Read only.
  */
-async function buildStatement(env, row, city, ref, now) {
-  // row.stock is the available stock (AVAILABLE_STOCK).
+function shopOrigin(env) {
   if (typeof env.SHOP_ORIGIN !== "string" || !/^https?:\/\/[^/]+$/.test(env.SHOP_ORIGIN)) {
     throw new SetupError("SHOP_ORIGIN is missing or is not an origin.");
   }
+  return env.SHOP_ORIGIN;
+}
+
+async function buildStatement(env, row, city, ref, now) {
+  // row.stock is the available stock (AVAILABLE_STOCK).
+  shopOrigin(env);
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + ttlMinutes(env) * 60_000).toISOString();
   const base = {
@@ -269,13 +274,23 @@ export async function handleGetOffer(env, ref) {
  * - "expired": the offer is no longer valid.
  * - "duplicate": the offer has a reservation already. One offer gives one reservation.
  * The request asks for no personal data. A bad request returns 400 and holds nothing.
+ *
+ * Each 201 and 409 answer also has "answer": the shop's signed answer (signAnswer in
+ * shared/offer.js) with the ref, the reservation id or the reason, and the request time.
+ * The promise ledger sets the stock outcome of a recorded promise from this answer.
  */
 export async function handleReserve(request, env, now = new Date()) {
   const body = await readJsonBody(request, ["ref"]);
   if (body.refusal) return body.refusal;
   if (!REF_PATTERN.test(body.ref)) return error(400, "bad_request");
   const ref = body.ref;
-  const refusal = (reason) => json({ reason }, 409);
+  const jwk = readPrivateJwk(env);
+  const shop = shopOrigin(env);
+  const answeredAt = now.toISOString();
+  const refusal = async (reason) => {
+    const answer = await signAnswer({ v: 1, kind: "reservation_refused", ref, shop, reason, answered_at: answeredAt }, jwk, KEY_ID);
+    return json({ reason, answer }, 409);
+  };
 
   const offer = await env.DB.prepare("SELECT envelope FROM offers WHERE ref = ?").bind(ref).first();
   if (!offer) return refusal("not_found");
@@ -295,7 +310,14 @@ export async function handleReserve(request, env, now = new Date()) {
   )
     .bind(holdStart(env, now), reservationId, ref, now.toISOString(), statement.item.id)
     .run();
-  if (result.meta.changes === 1) return json({ reservation_id: reservationId }, 201);
+  if (result.meta.changes === 1) {
+    const answer = await signAnswer(
+      { v: 1, kind: "reservation", ref, shop, reservation_id: reservationId, answered_at: answeredAt },
+      jwk,
+      KEY_ID,
+    );
+    return json({ reservation_id: reservationId, answer }, 201);
+  }
   return refusal((await reserved()) ? "duplicate" : "out_of_stock");
 }
 

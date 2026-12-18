@@ -215,6 +215,6 @@ test("get_shop_promises is callable from another origin through the bridge", asy
     }
   }, { compare: COMPARE, volta: VOLTA });
   expect(outcome.catalog).toContain("get_shop_promises");
-  expect(outcome.value).toMatchObject({ shop: VOLTA, count: expected.count, kept: expected.kept, broken: expected.broken, demo: true });
+  expect(outcome.value).toMatchObject({ shop: VOLTA, count: expected.count, kept: expected.kept, broken: expected.broken, demo: expected.demo });
   expect(JSON.stringify(outcome.value)).not.toContain("Kyiv");
 });

@@ -82,10 +82,61 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - The Worker does not trust the browser. Before it writes a record, it gets the shop's public key from the shop's domain and checks the signature again.
 - A second write of the same offer does not make a duplicate. A record with a bad signature gets a refusal.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
-- Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. The answer has `demo: true`.
+- Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises. `demo` counts the records that the operator added for the demo, and each such promise has `demo: true`.
 - Agents can read the ledger over MCP: `https://firm-offer.pages.dev/mcp` (Streamable HTTP, no session). The one tool, `get_shop_promises`, takes a shop origin and returns the same record as the GET route.
 - The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
 - `agent-mcp.json` keeps `"available": false` for the agent network, because the network runs in the browser. Its field `ledger_mcp` names the ledger MCP server.
+
+### Stock outcomes from the shop's signed answer
+
+Code sets the stock outcome of a promise from the shop's signed answer. The operator runs the ledger, so the operator can still add entries (see the limits below).
+
+1. The buyer reserves a confirmed offer in the shop's own window.
+2. The shop signs its answer with the same Ed25519 key as its offers: `reservation` with the reservation id, or `reservation_refused` with the reason (`out_of_stock`, `expired`, `duplicate`, `not_found`).
+3. The page sends the signed answer to `POST /ledger/answers`. If the buyer did not record the promise yet, the page keeps the answer and sends it after "Record".
+4. The Worker gets the shop's key from the shop's domain and checks the signature. Then it applies this rule:
+   - A reservation before the offer expires gives `kept`.
+   - A refusal before the offer expires gives `broken`, for each reason except `duplicate`.
+   - An answer after the offer expires, or a `duplicate` refusal, gives no outcome.
+   - A signed `broken` is final. A `broken` with an earlier answer time replaces a `kept`.
+
+The ledger keeps the signed answer but does not publish it, because the answer has the offer code. The public data has the SHA-256 of the signed answer, so the buyer and the shop can compare their copy.
+
+Volta Audio sells "Echo Mini (demo: last unit)" with one unit. Two buyers can get a firm offer for it, because an offer does not hold the item. The first reservation gives `kept`. The second buyer gets a signed refusal, and the ledger records `broken`.
+
+**Limits.** These outcomes are not real statistics:
+
+- A shop can make `kept` itself: a reservation needs no payment and no identity, so a shop can reserve its own offers.
+- Anyone can cause `broken` at a small cost: take N+1 offers for N units and reserve N of them.
+- A shop can avoid `broken`: it can answer `duplicate`, or answer without a signature. The outcome then stays empty.
+- The shop sets the answer time with its own clock. A shop can send its own early `reservation` answer, and then a later real refusal does not count.
+- The operator can refuse an answer before it gets into the chain. The buyer still has the signed answer.
+- The public cannot check an evidence hash. Only a person who has the signed answer (the buyer or the shop) can compare it.
+- Only recorded promises with a reservation get an outcome.
+- The outcome is about stock only. The delivery date has no outcome.
+
+### Tamper-evident ledger
+
+Each recorded promise and each new outcome is one entry of a hash chain. The rule is in `shared/ledger-chain.js`. The hash of an entry is the SHA-256 of the previous hash, a new line and the canonical JSON of the entry. An entry has only public data: no offer code, no signature and no city. Each hash in an entry has a shop signature in its input, so nobody can find an offer code or a city from it by trial.
+
+- `GET /ledger/entries?after=<seq>&limit=<1-500>` gives the entries.
+- `GET /ledger/checkpoint` gives the size and the head of the chain, signed with the ledger key (Ed25519, `kid` `l1`).
+- `GET /ledger/key` gives the public ledger key.
+
+Anyone can check the ledger with one command:
+
+```bash
+node scripts/verify-ledger.mjs https://firm-offer.pages.dev --save checkpoint.json
+```
+
+The script checks the key against `worker/ledger-key.json` when that file exists, checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
+
+**Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. No independent witness signs the checkpoints.
+
+### Open offer format
+
+- [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site with this file and the reference code.
+- The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
 
 ### Model
 
@@ -109,10 +160,11 @@ The end-to-end tests run on a stub model with recorded answers. Thus they give t
 ## Demo data
 
 - The three shops, their catalogs and their stock are demo data. They are not real shops.
-- The "kept" and "broken" outcomes in the ledger are demo data. They are not the history of real shops. The page and the ledger API both say so.
+- The shops are demo shops, so their "kept" and "broken" outcomes are not the history of real shops. Code sets these outcomes from each shop's signed answer to a reservation (see "Stock outcomes from the shop's signed answer").
+- The ledger also has records that the operator added before signed outcomes existed (`worker/seed/demo-outcomes.sql`). They have no signature. The page, the ledger API, MCP and A2A mark them as demo data and count them apart.
 - No payment happens. The reservation in the shop's window holds one unit for 15 minutes and then ends.
 
-A real outcome check is the next step. For example, a shop's delivery events can show if the shop kept the promised date.
+The next step is an outcome for the delivery date. For example, a shop's delivery events can show if the shop kept the promised date.
 
 ## Run locally
 
