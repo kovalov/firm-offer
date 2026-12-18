@@ -1,5 +1,8 @@
 /* The look of the Firm Offer page (Task 19).
-   One neutral ramp, one ink accent, a 4px grid. The three states of the table differ in
+   One neutral ramp, one ink accent, a 4px grid. Each margin, padding, gap, line-height and
+   control height is a multiple of 4px. The type scale (size/line-height): 12/16, 14/20,
+   16/24, 20/28 (section headings, the lead text), 24/32 and 32/40 (the page heading).
+   The shop pages use the same scale. The three states of the table differ in
    their words and in their mark, not only in color. System fonts only: the page loads
    nothing from another origin. */
 :root {
@@ -32,9 +35,9 @@ h1, h2 { text-wrap: balance; }
 
 /* Header: the name with its seal, and one sentence about the product. */
 .site-header { padding-top: 40px; padding-bottom: 32px; }
-.site-header h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.01em; }
+.site-header h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
 .site-header h1 svg { flex: none; width: 32px; height: 32px; color: var(--accent); }
-.site-header p { max-width: 680px; margin: 12px 0 0; color: var(--text-2); font-size: 18px; line-height: 28px; }
+.site-header p { max-width: 720px; margin: 12px 0 0; color: var(--text-2); font-size: 20px; line-height: 28px; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
 /* The results take the full width under the form and the chat, so all seven columns fit. */
@@ -49,15 +52,24 @@ section[aria-labelledby="request-heading"],
 #request-form label { display: grid; gap: 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-2); }
 #request-form label:first-of-type { grid-column: 1 / -1; }
 #request-form input, #request-form select {
+  line-height: 24px;
   box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px;
   font: inherit; font-size: 16px; font-weight: 400; color: var(--text);
   background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px;
   transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
 }
+/* The native select draws its own arrow and moves its text to the right. A drawn arrow keeps
+   the text on the same edge as the text of the other fields. */
+#request-form select {
+  appearance: none; padding-right: 40px;
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%234b5565' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+}
+/* Chrome adds 1px around the parts of a date. Without it the date starts on the same edge. */
+#request-form input::-webkit-datetime-edit, #request-form input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
 #request-form input:hover, #request-form select:hover { border-color: rgba(17, 24, 39, 0.35); }
 .private-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 
-button { font: inherit; }
+button { font: inherit; line-height: 20px; }
 #request-form button, #ledger-confirm {
   height: 44px; padding: 0 20px; font-size: 16px; font-weight: 600; color: #ffffff;
   background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer;
@@ -67,14 +79,17 @@ button { font: inherit; }
 #request-form button:hover:not(:disabled), #ledger-confirm:hover { background: var(--accent-hover); }
 #request-form button:active:not(:disabled), #ledger-confirm:active { transform: scale(0.98); }
 #request-form button:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
-#model-notice { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--stock); font-size: 14px; line-height: 20px; }
+#model-notice { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--stock); font-size: 14px; line-height: 20px; }
 :where(input, select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The results: one card under the form. */
 #results-heading { margin-bottom: 4px; }
 #results-status { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 20px; }
-#results-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
-#results-table th, #results-table td { padding: 12px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+/* The table and the explanation reach 12px into the padding of the card, and their cells
+   have 12px of padding. So the text of the cells starts on the same edge as the heading,
+   and the background of a confirmed row has room around its text. */
+#results-table { width: calc(100% + 24px); margin: 0 -12px; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+#results-table th, #results-table td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 #results-table thead th { padding-top: 0; color: var(--muted); font-weight: 500; font-size: 12px; line-height: 16px; }
 #results-table tbody th { font-weight: 600; }
 #results-table tbody tr:last-child > * { border-bottom: 0; }
@@ -87,20 +102,22 @@ button { font: inherit; }
 /* The state: a mark and a word. The mark repeats the word, so the state does not depend on
    color. Screen readers read only the word. */
 #results-table [data-cell="state"] { font-weight: 600; white-space: nowrap; }
+#results-table [data-cell="state"] .state-word { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
 #results-table [data-cell="state"] .state-word::before {
-  display: inline-grid; place-items: center; box-sizing: border-box;
-  width: 18px; height: 18px; margin-right: 8px; vertical-align: -4px;
+  display: inline-grid; place-items: center; box-sizing: border-box; flex: none;
+  width: 16px; height: 16px;
   border-radius: 50%; font-size: 12px; line-height: 1; font-weight: 700;
 }
 #results-table tr[data-state="confirmed"] [data-cell="state"] { color: var(--confirmed); }
 #results-table tr[data-state="confirmed"] [data-cell="state"] .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); }
 #results-table tr[data-state="out_of_stock"] [data-cell="state"] { color: var(--stock); }
-#results-table tr[data-state="out_of_stock"] [data-cell="state"] .state-word::before { content: "✕" / ""; font-size: 10px; border: 1.5px solid currentColor; }
+#results-table tr[data-state="out_of_stock"] [data-cell="state"] .state-word::before { content: "✕" / ""; border: 1.5px solid currentColor; }
 #results-table tr[data-state="unconfirmed"] [data-cell="state"] { color: var(--unconfirmed); }
 #results-table tr[data-state="unconfirmed"] [data-cell="state"] .state-word::before { content: "?" / ""; border: 1.5px dashed currentColor; }
 
 /* The time left on a confirmed offer. */
-.expiry { display: block; color: var(--confirmed); font-family: var(--mono); font-size: 12px; line-height: 16px; }
+/* 20px, as the other cells of the row, so the countdown sits on the row's text line. */
+.expiry { display: block; color: var(--confirmed); font-family: var(--mono); font-size: 12px; line-height: 20px; }
 .expiry[data-expired="true"] { color: var(--unconfirmed); }
 
 #results-table [data-action="reserve"], #ledger-record, #ledger-cancel {
@@ -111,9 +128,12 @@ button { font: inherit; }
 #results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-cancel:hover { background: var(--raised); }
 #results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled) { transform: scale(0.98); }
 :is(#results-table [data-action="reserve"], #ledger-record):disabled { color: var(--muted); cursor: not-allowed; }
+/* The button is 36px high. 4px above and below it give the 44px of a row with one line of
+   text, so the button does not make its row taller and stays centered on the line. */
+#results-table td[data-cell="reserve"] { padding-top: 4px; padding-bottom: 4px; }
 .reserve-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
 
-#results-explanation { margin: 16px 0 0; padding: 12px 16px; color: var(--text-2); font-size: 14px; line-height: 20px; background: var(--raised); border-radius: 8px; }
+#results-explanation { margin: 16px -12px 0; padding: 12px; color: var(--text-2); font-size: 14px; line-height: 20px; background: var(--raised); border-radius: 8px; }
 
 /* The ledger: a button, its status and the note about demo data. */
 #ledger-panel { display: grid; gap: 8px; justify-items: start; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -122,7 +142,7 @@ button { font: inherit; }
 .ledger-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 #ledger-dialog {
-  box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
+  box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px);
   padding: 24px; color: var(--text); background: var(--card);
   border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
@@ -156,6 +176,7 @@ button { font: inherit; }
 #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
 
 .site-footer { padding-top: 40px; padding-bottom: 40px; color: var(--muted); font-size: 14px; line-height: 20px; }
+.site-footer p { margin: 0; }
 .site-footer a { color: var(--accent); }
 
 @media (max-width: 1024px) {
@@ -175,13 +196,18 @@ button { font: inherit; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
 
   #results-table, #results-table tbody, #results-table tr, #results-table th, #results-table td { display: block; }
+  #results-table { width: 100%; margin: 0; }
+  #results-explanation { margin-left: 0; margin-right: 0; }
   #results-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #results-table tbody { display: grid; gap: 12px; }
   #results-table tbody tr { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; }
   #results-table tbody th { padding: 8px 0; font-size: 16px; line-height: 24px; }
   #results-table tbody td { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 8px 0; min-width: 0; }
-  #results-table tbody tr > * { border-bottom: 1px solid var(--line); }
-  #results-table tbody tr > *:last-child { border-bottom: 0; }
+  /* The last card keeps its lines too: the rule for the wide table removes them. */
+  #results-table tbody tr > *, #results-table tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
+  #results-table tbody tr > *:last-child, #results-table tbody tr:last-child > *:last-child { border-bottom: 0; }
+  /* The column name stays centered on the 36px button. */
+  #results-table tbody td[data-cell="reserve"] { padding: 8px 0; align-items: center; }
   /* A cell can hold more than one element, such as a note and its countdown, or a button
      and its note. They all stay in the value column. */
   #results-table tbody td > * { grid-column: 2; }
