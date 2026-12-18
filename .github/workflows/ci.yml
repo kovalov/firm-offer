@@ -1,0 +1,65 @@
+# Checks for each push and pull request. The workflow uses no secrets and no paid model:
+# the end-to-end tests use the scripted model (tests/e2e/stub-model.js), and the HTTP tests
+# use a fake model router. The steps are the same as "Run locally" in README.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Wrangler must not ask questions or send metrics.
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the packages
+        run: npm ci
+
+      - name: Unit and HTTP tests
+        run: npm test
+
+      - name: Install the Chromium browser for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the sites for the test environment
+        run: npm run build -- --env test
+
+      # The check compares the runtime copies in the built sites, so it runs after the build.
+      - name: Make sure that the runtime copies did not change
+        run: npm run runtime:check
+
+      - name: Start the local sites
+        run: |
+          node scripts/dev.mjs --env test > dev.log 2>&1 &
+          for attempt in $(seq 1 90); do
+            if grep -q "All local origins answer" dev.log; then exit 0; fi
+            sleep 2
+          done
+          cat dev.log
+          exit 1
+
+      - name: End-to-end tests with the scripted model
+        run: npm run e2e
+
+      - name: Show the log of the local sites
+        if: failure()
+        run: cat dev.log

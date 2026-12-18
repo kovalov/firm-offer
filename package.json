@@ -13,7 +13,7 @@
     "build": "node scripts/build-sites.mjs",
     "dev": "node scripts/dev.mjs",
     "runtime:check": "node scripts/check-runtime.mjs",
-    "test": "node --test --test-concurrency=1 tests/unit tests/http",
+    "test": "node --test --test-concurrency=1 \"tests/unit/*.test.js\" \"tests/http/*.test.js\"",
     "e2e": "playwright test"
   },
   "devDependencies": {
