@@ -23,8 +23,9 @@ const MAX_BODY_BYTES = 8 * 1024;
 const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledger", version: "1.0.0" };
 const INSTRUCTIONS =
   "Read the public ledger of Firm Offer. Shops sign promises of stock, price and delivery date, " +
-  "and the Firm Offer comparison site records them. The kept and broken " +
-  "outcomes are demo data, and each answer says so with demo: true.";
+  "and the Firm Offer comparison site records them. The stock outcome kept or broken comes from the shop's " +
+  "signed answer to a reservation, never from the operator. Records that the operator added for the demo " +
+  "count apart, in demo, and each such promise has demo: true.";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
@@ -38,8 +39,20 @@ const PROMISE_SCHEMA = {
     issued_at: { type: "string" },
     expires_at: { type: "string" },
     recorded_at: { type: "string" },
-    outcome: { type: ["string", "null"], enum: ["kept", "broken", null] },
+    demo: { type: "boolean", description: "True for a record that the operator added for the demo. It has no shop signature." },
+    outcome: { type: ["string", "null"], enum: ["kept", "broken", "overdue_unknown", null] },
+    outcome_source: {
+      type: ["string", "null"],
+      enum: ["signed_answer", "demo", "watchdog", null],
+      description: "signed_answer: the shop's signed answer to a reservation set the outcome. demo: the operator set it.",
+    },
   },
+};
+
+const COUNTS_SCHEMA = {
+  type: "object",
+  properties: { count: { type: "integer" }, kept: { type: "integer" }, broken: { type: "integer" } },
+  required: ["count", "kept", "broken"],
 };
 
 const TOOL = {
@@ -47,9 +60,11 @@ const TOOL = {
   title: "Promises of one shop",
   description:
     "Get the promises that one shop signed and that the Firm Offer comparison site recorded in its public ledger. " +
-    "The answer has the number of promises, how many the shop kept or broke, and the 50 latest promises, newest first. " +
+    "The answer has the number of signed promises, how many the shop kept or broke, and the 50 latest promises, newest first. " +
     "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
-    "It has no buyer data. The kept and broken outcomes are demo data (demo: true).",
+    "It has no buyer data. kept and broken come from the shop's signed answer to a reservation: a reservation in the offer time " +
+    "is kept, a signed refusal in the offer time is broken. The delivery date has no outcome. " +
+    "demo counts the records that the operator added for the demo, apart from the signed ones.",
   inputSchema: {
     type: "object",
     properties: {
@@ -68,10 +83,11 @@ const TOOL = {
       count: { type: "integer" },
       kept: { type: "integer" },
       broken: { type: "integer" },
-      demo: { type: "boolean" },
+      overdue: { type: "integer" },
+      demo: COUNTS_SCHEMA,
       promises: { type: "array", items: PROMISE_SCHEMA },
     },
-    required: ["shop", "count", "kept", "broken", "demo", "promises"],
+    required: ["shop", "count", "kept", "broken", "overdue", "demo", "promises"],
   },
   annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 };
