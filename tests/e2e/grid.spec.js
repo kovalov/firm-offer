@@ -216,10 +216,14 @@ for (const width of WIDTHS) {
       // without the button.
       const [withButton, withoutButton] = await confirmed.evaluate((tr) => {
         const button = tr.querySelector('[data-action="reserve"]');
+        // Keep the width of the cell, so the other columns do not get the button's width.
+        const td = button.closest("td");
+        td.style.width = `${td.getBoundingClientRect().width}px`;
         const before = tr.getBoundingClientRect().height;
         button.style.display = "none";
         const after = tr.getBoundingClientRect().height;
         button.style.display = "";
+        td.style.width = "";
         return [before, after];
       });
       expect.soft(withButton, "the Reserve button does not make its row taller").toBe(withoutButton);
