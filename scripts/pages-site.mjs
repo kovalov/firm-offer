@@ -30,3 +30,27 @@ export async function d1Args(siteDir) {
   }
   return args;
 }
+
+/**
+ * Return ["--service", "<binding>=<service>", ...] for each [[services]] block in the site's
+ * wrangler.toml, or [] when the site has no wrangler.toml. "wrangler pages dev" finds the
+ * service in the local dev registry, so the Worker must run in "wrangler dev" on the same
+ * computer. "wrangler pages deploy" reads the same blocks from wrangler.toml.
+ */
+export async function serviceArgs(siteDir) {
+  const file = path.join(siteDir, "wrangler.toml");
+  try {
+    await access(file);
+  } catch {
+    return [];
+  }
+  const text = await readFile(file, "utf8");
+  const args = [];
+  for (const block of text.split(/^\[\[services\]\]\s*$/m).slice(1)) {
+    const binding = block.match(/^binding\s*=\s*"([^"]+)"/m)?.[1];
+    const service = block.match(/^service\s*=\s*"([^"]+)"/m)?.[1];
+    if (!binding || !service) throw new Error(`${file}: each [[services]] needs binding and service.`);
+    args.push("--service", `${binding}=${service}`);
+  }
+  return args;
+}
