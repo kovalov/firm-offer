@@ -92,7 +92,9 @@ test("a confirmed row has a Signature verified disclosure that opens with the ke
 
   // The key: the kid of the signed envelope and the thumbprint of that key in the shop's key file.
   const keys = await (await request.get(`${VOLTA}${KEY_FILE}`)).json();
-  const kid = (await field("kid").textContent()).trim();
+  const envelope = await (await request.get(`${VOLTA}/api/offers/${ref}`)).json();
+  const kid = envelope.kid;
+  await expect(field("kid")).toHaveText(kid);
   const jwk = keyForKid(keys, kid);
   expect(jwk).not.toBeNull();
   await expect(field("thumbprint")).toHaveText(await jwkThumbprint(jwk));
@@ -152,3 +154,19 @@ test("the open badge does not widen the page at 375 px", async ({ page }) => {
   await expect(badge(page, VOLTA).locator('[data-field="thumbprint"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
+
+// At 768 px the seven columns of the wide table are wider than the card on main already
+// (main 888038b: scrollWidth 862 at 768), so the check there is that the open badge
+// adds no width. At 1024 px the page has no horizontal scroll, closed or open.
+for (const width of [768, 1024]) {
+  test(`the open badge does not widen the page at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await askHalo(page);
+    const scrollWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
+    const closed = await scrollWidth();
+    if (width >= 1024) expect(closed, "closed").toBeLessThanOrEqual(width);
+    await badge(page, VOLTA).locator("summary").click();
+    await expect(badge(page, VOLTA)).toHaveAttribute("open", "");
+    expect(await scrollWidth(), "open").toBeLessThanOrEqual(Math.max(closed, width));
+  });
+}

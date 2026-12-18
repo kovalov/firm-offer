@@ -7,7 +7,7 @@
 // It uses a native <details> element, so it opens with the keyboard and with a screen reader
 // without page code. Text from a shop goes into the page as text, never as HTML.
 
-import { formatDate, formatPrice, formatTime } from "./results-table.js";
+import { formatDate, formatPrice, formatTime } from "./format.js";
 import { offerLink } from "./shared/offer-verify.js";
 
 function link(href, text) {

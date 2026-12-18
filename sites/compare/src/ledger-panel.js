@@ -21,7 +21,7 @@
 import { countText } from "./count-text.js";
 import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { reputationText } from "./reputation.js";
-import { formatDate, formatPrice, formatTime } from "./results-table.js";
+import { formatDate, formatPrice, formatTime } from "./format.js";
 
 // What the page says when the ledger refuses a record.
 const REFUSALS = {

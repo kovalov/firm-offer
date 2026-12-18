@@ -212,13 +212,17 @@ for (const width of WIDTHS) {
       if (width > 720) expect.soft(Math.abs(textMiddle - nameMiddle), `the ${state} word is on the row's line`).toBeLessThanOrEqual(1);
     }
     if (width > 720) {
-      // The Reserve button does not make its row taller: the cell with the button needs no
-      // more height than one line of text with the padding of a cell (44px).
-      const reserveHeight = await confirmed.locator('[data-cell="reserve"]').evaluate((td) => {
-        const style = getComputedStyle(td);
-        return td.querySelector('[data-action="reserve"]').getBoundingClientRect().height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      // The Reserve button does not make its row taller: the row has the same height
+      // without the button.
+      const [withButton, withoutButton] = await confirmed.evaluate((tr) => {
+        const button = tr.querySelector('[data-action="reserve"]');
+        const before = tr.getBoundingClientRect().height;
+        button.style.display = "none";
+        const after = tr.getBoundingClientRect().height;
+        button.style.display = "";
+        return [before, after];
       });
-      expect.soft(reserveHeight, "the Reserve cell needs one line of height").toBeLessThanOrEqual(44);
+      expect.soft(withButton, "the Reserve button does not make its row taller").toBe(withoutButton);
       // The button is centered on the first text line of the row.
       const nameLine = await firstLineMiddle(confirmed.locator("th"));
       const button = confirmed.locator('[data-action="reserve"]');

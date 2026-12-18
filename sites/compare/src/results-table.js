@@ -6,6 +6,7 @@
 import { countText } from "./count-text.js";
 import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
+import { formatDate, formatPrice, formatTime } from "./format.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
@@ -50,22 +51,9 @@ export function reasonText(reason) {
   return REASONS[reason] ?? "The offer could not be checked.";
 }
 
-/**
- * Format a price in minor units, such as 18900 EUR, as "€189.00".
- */
-export function formatPrice({ amount_minor, currency }) {
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount_minor / 100);
-}
-
-export function formatDate(isoDate) {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
-    .format(new Date(Date.UTC(year, month - 1, day)));
-}
-
-export function formatTime(isoTime) {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(isoTime));
-}
+// The formatters live in format.js. The page modules import them from there; this module
+// gives them again for the code that imports them from here.
+export { formatDate, formatPrice, formatTime } from "./format.js";
 
 // The column names. On a narrow screen each row becomes a card, and each cell shows its
 // column name from data-label (compare.css).
