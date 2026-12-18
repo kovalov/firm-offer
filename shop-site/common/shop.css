@@ -1,7 +1,10 @@
 /* The shop page and the shop's reservation window (Task 19).
    One stylesheet for the three demo shops. data-brand on <html> selects the palette and
    the type of each shop, so each storefront looks like its own brand. System fonts only:
-   the page loads nothing from another origin. */
+   the page loads nothing from another origin.
+   The brands differ in fonts, colors and radii, not in sizes. Each margin, padding, gap,
+   line-height and control height is a multiple of 4px, and the type scale is the one of the
+   comparison page: 12/16, 14/20, 16/24, 20/28, 24/32 and 32/40. */
 :root {
   --bg: #f5f6f8;
   --card: #ffffff;
@@ -53,7 +56,7 @@
   --band-text-2: #5e554a;
   --mark: #b4441f;
   --accent: #a33d1b;
-  --radius: 10px;
+  --radius: 12px;
   --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
 
@@ -71,16 +74,16 @@ a { color: var(--accent); }
 /* The brand band at the top. */
 .shop-header { background: var(--band); color: var(--band-text); }
 .shop-header > * { max-width: 1120px; margin-left: auto; margin-right: auto; padding-left: 32px; padding-right: 32px; box-sizing: border-box; }
-.shop-header h1 { display: flex; align-items: center; gap: 12px; margin-top: 0; margin-bottom: 0; padding-top: 40px; font-family: var(--display); font-size: 36px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
+.shop-header h1 { display: flex; align-items: center; gap: 12px; margin-top: 0; margin-bottom: 0; padding-top: 40px; font-family: var(--display); font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
 .shop-header h1 svg { flex: none; width: 40px; height: 40px; color: var(--mark); }
-.shop-header p { margin-top: 8px; margin-bottom: 0; color: var(--band-text-2); font-size: 18px; line-height: 28px; }
+.shop-header p { margin-top: 8px; margin-bottom: 0; color: var(--band-text-2); font-size: 20px; line-height: 28px; }
 .shop-header .demo-note { margin-top: 12px; padding-bottom: 32px; font-size: 14px; line-height: 20px; }
 [data-brand="corner"] .shop-header { border-bottom: 1px solid var(--line); }
 [data-brand="corner"] .shop-header h1 { font-weight: 500; }
 
 main { max-width: 1120px; margin: 0 auto; padding: 32px; box-sizing: border-box; display: grid; gap: 24px; }
 main > section { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
-main h2 { margin: 0 0 12px; font-family: var(--display); font-size: 24px; line-height: 32px; font-weight: 600; }
+main h2 { margin: 0 0 12px; font-family: var(--display); font-size: 20px; line-height: 28px; font-weight: 600; }
 main p { margin: 0 0 12px; color: var(--text-2); }
 main p:last-child { margin-bottom: 0; }
 #catalog-status { color: var(--muted); font-size: 14px; line-height: 20px; }
@@ -116,7 +119,9 @@ main p:last-child { margin-bottom: 0; }
 .shop-footer { max-width: 1120px; margin: 0 auto; padding: 16px 32px 40px; box-sizing: border-box; color: var(--muted); font-size: 14px; line-height: 20px; }
 .shop-footer p { margin: 0; }
 
-/* The reservation window that the comparison page opens. */
+/* The reservation window that the comparison page opens. Its header is as wide as its card,
+   so the shop name starts on the card's left edge, as on the shop page. */
+.shop-header:has(+ main.reserve-window) > * { max-width: 704px; }
 main.reserve-window { display: block; max-width: 640px; margin: 32px auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .reserve-window > section { padding: 0; background: none; border: 0; }
 .reserve-window h2 { margin-top: 0; }
@@ -125,7 +130,7 @@ main.reserve-window { display: block; max-width: 640px; margin: 32px auto; backg
 .reserve-summary dd { margin: 0; overflow-wrap: anywhere; }
 .reserve-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
 .reserve-buttons button, .reserve-refusal button {
-  height: 44px; padding: 0 20px; font: inherit; font-weight: 600; border-radius: 8px; cursor: pointer;
+  height: 44px; padding: 0 20px; font: inherit; line-height: 24px; font-weight: 600; border-radius: 8px; cursor: pointer;
   color: var(--text); background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2);
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
@@ -134,16 +139,16 @@ main.reserve-window { display: block; max-width: 640px; margin: 32px auto; backg
 
 @media (max-width: 720px) {
   .shop-header > * { padding-left: 16px; padding-right: 16px; }
-  .shop-header h1 { padding-top: 24px; font-size: 30px; line-height: 36px; }
+  .shop-header h1 { padding-top: 24px; font-size: 24px; line-height: 32px; }
   .shop-header h1 svg { width: 32px; height: 32px; }
   .shop-header p { font-size: 16px; line-height: 24px; }
   .shop-header .demo-note { padding-bottom: 24px; }
   main { padding: 16px; gap: 16px; }
   main.reserve-window { margin: 16px; padding: 16px; }
+  .shop-header:has(+ main.reserve-window) > * { max-width: none; }
   main > section { padding: 16px; }
   #catalog-rows { grid-template-columns: 1fr 1fr; gap: 8px; }
   #catalog-rows tr { padding: 12px; }
-  #catalog-rows td:nth-child(2) { font-size: 18px; }
   .shop-footer { padding: 8px 16px 32px; }
   .reserve-summary { grid-template-columns: 1fr; gap: 0; }
   .reserve-summary dd { margin-bottom: 8px; }
