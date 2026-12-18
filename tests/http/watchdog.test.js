@@ -7,7 +7,11 @@
 // and have a delivery date in the past: the ledger records such an offer.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
@@ -20,6 +24,7 @@ const COMPARE = "http://localhost:8788";
 const MINUTE_MS = 60_000;
 const SEED_FILE = fileURLToPath(new URL("../../worker/seed/demo-outcomes.sql", import.meta.url));
 const DEMO_VOLTA = "https://voltaudio-shop.pages.dev";
+const VERIFY_SCRIPT = fileURLToPath(new URL("../../scripts/verify-ledger.mjs", import.meta.url));
 
 async function startKeyServer() {
   const jwk = await newSigningJwk();
@@ -304,5 +309,43 @@ describe("the watchdog without the database tables", () => {
     const result = await worker.trigger(Date.parse("2026-12-20T00:00:00Z"));
     assert.equal(result.outcome, "ok");
     assert.deepEqual(await worker.query("SELECT * FROM watchdog_runs"), []);
+  });
+});
+
+describe("scripts/verify-ledger.mjs after a watchdog mark", () => {
+  let worker;
+  let dir;
+  const shops = [];
+
+  before(async () => {
+    const ledgerJwk = await newSigningJwk();
+    worker = await startWorker(
+      { COMPARE_ORIGINS: COMPARE, ALLOW_LOCAL_HTTP_SHOPS: "true", LEDGER_SIGNING_JWK: JSON.stringify(ledgerJwk) },
+      { testScheduled: true },
+    );
+    dir = await mkdtemp(path.join(os.tmpdir(), "watchdog-verify-"));
+    await writeFile(path.join(dir, "ledger-key.json"), JSON.stringify({ keys: [{ kid: "l1", kty: "OKP", crv: "Ed25519", x: ledgerJwk.x }] }));
+  });
+
+  after(async () => {
+    await worker?.stop();
+    for (const shop of shops) await shop.stop();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  test("the script checks a ledger with a watchdog mark and gives OK", async () => {
+    const shop = await testShop(worker, shops);
+    const { id } = await shop.record("2026-12-01");
+    await shop.record("2027-06-01");
+    await worker.trigger(Date.parse("2026-12-10T00:00:00Z"));
+    assert.equal((await shop.promise(id)).outcome, "overdue_unknown");
+
+    const result = await new Promise((resolve) => {
+      execFile(process.execPath, [VERIFY_SCRIPT, worker.origin, "--key", path.join(dir, "ledger-key.json")], (error, stdout, stderr) => {
+        resolve({ code: error ? error.code : 0, stdout, stderr, last: stdout.trim().split("\n").at(-1) });
+      });
+    });
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.match(result.last, /^OK: 3 entries, head [0-9a-f]{64}$/);
   });
 });
