@@ -1,0 +1,225 @@
+// The MCP server of the promise ledger: /mcp (Task 24, step 1).
+//
+// An MCP client, such as an agent in a chat app, reads the ledger with one tool:
+// get_shop_promises. The tool gives the same record as GET /ledger/promises?shop=.
+// The server uses the Streamable HTTP transport of the MCP revisions 2025-03-26, 2025-06-18
+// and 2025-11-25, without sessions:
+// - Each POST holds one JSON-RPC message. The answer is one JSON body, never an event stream.
+// - The server sends no Mcp-Session-Id. GET (an event stream) and DELETE (the end of a
+//   session) get 405.
+// - A notification or a response from the client gets 202 and no body.
+// The ledger is public and the server uses no credentials, so every origin gets CORS *.
+
+import { shopPromises } from "./ledger.js";
+
+export const MCP_PATH = "/mcp";
+
+// The first version is the one that the server sends when it does not know the client's version.
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const MAX_BODY_BYTES = 8 * 1024;
+const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledger", version: "1.0.0" };
+const INSTRUCTIONS =
+  "Read the public ledger of Firm Offer. Shops sign promises of stock, price and delivery date, " +
+  "and the comparison site https://firm-offer.pages.dev records them. The kept and broken " +
+  "outcomes are demo data, and each answer says so with demo: true.";
+
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Mcp-Session-Id" };
+
+const PROMISE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "integer" },
+    item: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } },
+    price: { type: "object", properties: { amount_minor: { type: "integer" }, currency: { type: "string" } } },
+    delivery_date: { type: "string", description: "The promised delivery date, YYYY-MM-DD." },
+    issued_at: { type: "string" },
+    expires_at: { type: "string" },
+    recorded_at: { type: "string" },
+    outcome: { type: ["string", "null"], enum: ["kept", "broken", null] },
+  },
+};
+
+const TOOL = {
+  name: "get_shop_promises",
+  title: "Promises of one shop",
+  description:
+    "Get the promises that one shop signed and that the Firm Offer comparison site recorded in its public ledger. " +
+    "The answer has the number of promises, how many the shop kept or broke, and the 50 latest promises, newest first. " +
+    "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
+    "It has no buyer data. The kept and broken outcomes are demo data (demo: true).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      shop: {
+        type: "string",
+        description: "The shop origin: scheme and host, no path. Example: https://voltaudio-shop.pages.dev",
+      },
+    },
+    required: ["shop"],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      shop: { type: "string" },
+      count: { type: "integer" },
+      kept: { type: "integer" },
+      broken: { type: "integer" },
+      demo: { type: "boolean" },
+      promises: { type: "array", items: PROMISE_SCHEMA },
+    },
+    required: ["shop", "count", "kept", "broken", "demo", "promises"],
+  },
+  annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+};
+
+function log(event, fields = {}) {
+  console.log(JSON.stringify({ event, ...fields }));
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function reply(status, body) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...CORS } });
+}
+
+function rpcResult(id, result) {
+  return reply(200, { jsonrpc: "2.0", id, result });
+}
+
+function rpcError(id, code, message, status = 200) {
+  return reply(status, { jsonrpc: "2.0", id, error: { code, message } });
+}
+
+/**
+ * Read a body as text. Return null when it has more than maxBytes bytes.
+ */
+async function readLimited(body, maxBytes) {
+  if (!body) return "";
+  const reader = body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+function toolText(isError, text, structuredContent) {
+  return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError };
+}
+
+async function callTool(id, params, env) {
+  if (!isPlainObject(params) || typeof params.name !== "string") {
+    return rpcError(id, -32602, "tools/call needs params.name.");
+  }
+  if (params.name !== TOOL.name) return rpcError(id, -32602, `Unknown tool: ${params.name}.`);
+  const args = isPlainObject(params.arguments) ? params.arguments : {};
+  // An argument error goes back as a tool result with isError: true, so that the model can correct the call.
+  const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
+  if (!answer) {
+    return rpcResult(id, toolText(true, "shop must be an origin, such as https://voltaudio-shop.pages.dev, without a path."));
+  }
+  return rpcResult(id, toolText(false, JSON.stringify(answer), answer));
+}
+
+async function handleMessage(message, env) {
+  const { id, method, params } = message;
+  switch (method) {
+    case "initialize": {
+      const asked = isPlainObject(params) ? params.protocolVersion : undefined;
+      const protocolVersion = PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0];
+      return rpcResult(id, {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "ping":
+      return rpcResult(id, {});
+    case "tools/list":
+      return rpcResult(id, { tools: [TOOL] });
+    case "tools/call":
+      return callTool(id, params, env);
+    default:
+      return rpcError(id, -32601, `Method not found: ${method}.`);
+  }
+}
+
+async function handlePost(request, env) {
+  const type = request.headers.get("Content-Type") ?? "";
+  if (!/^application\/json\s*(;|$)/i.test(type)) return reply(415, { error: "unsupported_media_type" });
+  const version = request.headers.get("MCP-Protocol-Version");
+  if (version !== null && !PROTOCOL_VERSIONS.includes(version)) {
+    return rpcError(null, -32600, `Unsupported MCP-Protocol-Version: ${version}.`, 400);
+  }
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) {
+    return reply(413, { error: "payload_too_large" });
+  }
+  const text = await readLimited(request.body, MAX_BODY_BYTES);
+  if (text === null) return reply(413, { error: "payload_too_large" });
+
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    return rpcError(null, -32700, "Parse error.", 400);
+  }
+  // A JSON-RPC batch (an array) is not part of MCP since 2025-06-18. This server accepts one message per POST.
+  if (!isPlainObject(message) || message.jsonrpc !== "2.0") {
+    return rpcError(null, -32600, "Send one JSON-RPC 2.0 message per request.", 400);
+  }
+  const isRequest = typeof message.method === "string" && (typeof message.id === "string" || Number.isInteger(message.id));
+  if (!isRequest) {
+    // A notification (a method without an id) or a response from the client needs no answer.
+    if (typeof message.method === "string" || "result" in message || "error" in message) {
+      return new Response(null, { status: 202, headers: CORS });
+    }
+    return rpcError(null, -32600, "Invalid request.", 400);
+  }
+  return handleMessage(message, env);
+}
+
+/**
+ * Handle OPTIONS and POST on MCP_PATH. GET and DELETE get 405.
+ *
+ * :param request: The incoming request.
+ * :param env: The Worker environment with DB.
+ * :returns: The reply.
+ */
+export async function handleMcp(request, env) {
+  try {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS,
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+    if (request.method === "POST") return await handlePost(request, env);
+    return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST, OPTIONS" } });
+  } catch (error) {
+    log("mcp_error", { method: request.method, message: String(error?.message ?? error) });
+    return rpcError(null, -32603, "The ledger is not available.", 503);
+  }
+}

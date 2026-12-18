@@ -186,10 +186,16 @@ async function recordPromise(request, env) {
   return json(200, { id: existing.id, duplicate: true }, cors);
 }
 
-async function readPromises(request, env) {
-  const shop = new URL(request.url).searchParams.get("shop");
-  if (!bareOrigin(shop)) return json(400, { error: "bad_request" }, READ_CORS);
-
+/**
+ * Read the counts and the latest promises of one shop. The GET route and the MCP tool
+ * get_shop_promises (mcp.js) give the same answer.
+ *
+ * :param env: The Worker environment with DB.
+ * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
+ * :returns: { shop, count, kept, broken, demo: true, promises }, or null when shop is not a bare origin.
+ */
+export async function shopPromises(env, shop) {
+  if (!bareOrigin(shop)) return null;
   const [counts, latest] = await env.DB.batch([
     env.DB.prepare(
       `SELECT COUNT(*) AS count,
@@ -215,7 +221,13 @@ async function readPromises(request, env) {
       outcome: row.outcome,
     };
   });
-  return json(200, { shop, count, kept, broken, demo: true, promises }, READ_CORS);
+  return { shop, count, kept, broken, demo: true, promises };
+}
+
+async function readPromises(request, env) {
+  const answer = await shopPromises(env, new URL(request.url).searchParams.get("shop"));
+  if (!answer) return json(400, { error: "bad_request" }, READ_CORS);
+  return json(200, answer, READ_CORS);
 }
 
 /**
