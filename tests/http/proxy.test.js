@@ -114,9 +114,70 @@ describe("model proxy", () => {
     await response.text();
 
     const [request] = upstream.requests.slice(seen);
-    assert.deepEqual(Object.keys(request.body).sort(), ["messages", "model", "stream", "stream_options", "tool_choice", "tools"]);
+    assert.deepEqual(Object.keys(request.body).sort(), ["max_tokens", "messages", "model", "stream", "stream_options", "tool_choice", "tools"]);
     assert.deepEqual(request.body.tools, tools);
     assert.equal(request.body.tool_choice, "auto");
+    // The proxy sets its own max_tokens. The client value does not reach the upstream.
+    assert.equal(request.body.max_tokens, 4096);
+  });
+
+  test("a request without max_tokens gets max_tokens 4096", async () => {
+    const seen = upstream.requests.length;
+    const response = await chat(worker);
+    assert.equal(response.status, 200);
+    await response.text();
+    const [request] = upstream.requests.slice(seen);
+    assert.equal(request.body.max_tokens, 4096);
+  });
+
+  test("a body over 256 KiB returns 413 text/plain with CORS, is not forwarded and uses no daily call", async () => {
+    const seen = upstream.requests.length;
+    const visitor = newVisitor();
+    const response = await chat(worker, { visitor, content: "x".repeat(256 * 1024) });
+    assertBuyerText(response, 413);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.match(await response.text(), /New chat/);
+    assert.equal(upstream.requests.length, seen);
+    const rows = await worker.query("SELECT SUM(calls) AS calls FROM usage");
+    const before = rows[0].calls;
+    const small = await chat(worker, { visitor });
+    assert.equal(small.status, 200);
+    await small.text();
+    assert.equal((await worker.query("SELECT SUM(calls) AS calls FROM usage"))[0].calls, before + 1);
+  });
+
+  test("a body over 256 KiB sent in chunks without Content-Length returns 413", async () => {
+    const seen = upstream.requests.length;
+    const chunk = new TextEncoder().encode(" ".repeat(64 * 1024));
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (sent === 5) {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ model: MODEL, messages: [], stream: true })));
+          controller.close();
+          return;
+        }
+        sent += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const response = await fetch(`${worker.origin}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": newVisitor(), Origin: COMPARE },
+      body,
+      duplex: "half",
+    });
+    assertBuyerText(response, 413);
+    assert.equal(upstream.requests.length, seen);
+  });
+
+  test("a body just under 256 KiB is forwarded", async () => {
+    const seen = upstream.requests.length;
+    const envelope = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "" }], stream: true }).length;
+    const response = await chat(worker, { content: "x".repeat(256 * 1024 - envelope) });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal(upstream.requests.length, seen + 1);
   });
 
   test("other model returns 400", async () => {
