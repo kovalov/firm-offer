@@ -25,7 +25,7 @@ test("one promise and no demo data", () => {
 test("overdue promises are counted apart from open promises", () => {
   assert.equal(
     reputationText(ok({ count: 6, kept: 2, broken: 1, overdue: 2, demo: { count: 1, kept: 1, broken: 0 } })),
-    "6 promises: 2 kept, 1 broken, 1 open, 2 overdue without an answer · demo data: 1 promise, 1 kept, 0 broken",
+    "6 promises: 2 kept, 1 broken, 1 open, 2 overdue (no reported outcome) · demo data: 1 promise, 1 kept, 0 broken",
   );
   assert.equal(openCount({ count: 6, kept: 2, broken: 1, overdue: 2 }), 1);
 });

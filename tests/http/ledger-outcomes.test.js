@@ -44,8 +44,8 @@ function offerFor(shop, overrides = {}) {
     kind: "offer",
     ref: newRef(),
     shop,
-    item: { id: "echo-mini", title: "Echo Mini (demo: last unit)" },
-    price: { amount_minor: 7900, currency: "EUR" },
+    item: { id: "sx-200", title: "Sonar SX-200" },
+    price: { amount_minor: 18900, currency: "EUR" },
     city: "Lviv",
     delivery_date: "2026-12-22",
     issued_at: new Date(now - MINUTE_MS).toISOString(),
@@ -91,6 +91,8 @@ describe("signed outcomes and the ledger chain", () => {
       COMPARE_ORIGINS: COMPARE,
       ALLOW_LOCAL_HTTP_SHOPS: "true",
       LEDGER_SIGNING_JWK: JSON.stringify(ledgerJwk),
+      // The bad entries are ignored: a path after the origin, an upper-case host, no item.
+      DEMO_ITEMS: `${shop.origin}#echo-mini, https://other.example/#sx-200, https://OTHER.example#sx-200, https://other.example`,
     });
   });
 
@@ -132,6 +134,27 @@ describe("signed outcomes and the ledger chain", () => {
     const { id, statement } = await recorded();
     const response = await post(worker, "/ledger/answers", { answer: await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" }) });
     assert.deepEqual(await response.json(), { id, outcome: "broken", changed: true });
+  });
+
+  test("a signed promise of a demo item counts under demo, and its signed outcome too", async () => {
+    const before = (await getJson(worker, `/ledger/promises?shop=${encodeURIComponent(shop.origin)}`)).body;
+    const { id, statement } = await recorded({ item: { id: "echo-mini", title: "Echo Mini (demo: last unit)" }, price: { amount_minor: 7900, currency: "EUR" } });
+    const response = await post(worker, "/ledger/answers", { answer: await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" }) });
+    assert.deepEqual(await response.json(), { id, outcome: "broken", changed: true });
+    const { body } = await getJson(worker, `/ledger/promises?shop=${encodeURIComponent(shop.origin)}`);
+    assert.deepEqual(
+      { count: body.count, kept: body.kept, broken: body.broken },
+      { count: before.count, kept: before.kept, broken: before.broken },
+    );
+    assert.deepEqual(body.demo, { count: before.demo.count + 1, kept: before.demo.kept, broken: before.demo.broken + 1 });
+    const promise = body.promises.find((entry) => entry.id === id);
+    assert.equal(promise.demo, true);
+    assert.equal(promise.outcome_source, "signed_answer");
+    const entries = await allEntries(worker);
+    assert.equal((await verifyChain(entries)).ok, true);
+    const entry = entries.find((item) => item.body.type === "promise" && item.body.promise_id === id);
+    assert.equal(entry.body.demo, true);
+    assert.match(entry.body.signed_sha256, /^[0-9a-f]{64}$/);
   });
 
   test("a duplicate refusal and an answer after the offer time set no outcome", async () => {
@@ -374,7 +397,12 @@ describe("a reservation at the Volta Audio server, from start to end", () => {
 
   before(async () => {
     shop = await startShop("volta", { inspectorPort: await freePort(), port: await freePort() });
-    worker = await startWorker({ COMPARE_ORIGINS: COMPARE, ALLOW_LOCAL_HTTP_SHOPS: "true", LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()) });
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      ALLOW_LOCAL_HTTP_SHOPS: "true",
+      LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+      DEMO_ITEMS: `${shop.origin}#echo-mini`,
+    });
   });
 
   after(async () => {
@@ -415,6 +443,8 @@ describe("a reservation at the Volta Audio server, from start to end", () => {
     assert.equal((await kept.json()).outcome, "kept");
     assert.equal((await broken.json()).outcome, "broken");
     const { body } = await getJson(worker, `/ledger/promises?shop=${encodeURIComponent(shop.origin)}`);
-    assert.deepEqual({ count: body.count, kept: body.kept, broken: body.broken }, { count: 2, kept: 1, broken: 1 });
+    // Echo Mini is a demo item, so both promises and their signed outcomes count as demo data.
+    assert.deepEqual({ count: body.count, kept: body.kept, broken: body.broken }, { count: 0, kept: 0, broken: 0 });
+    assert.deepEqual(body.demo, { count: 2, kept: 1, broken: 1 });
   });
 });

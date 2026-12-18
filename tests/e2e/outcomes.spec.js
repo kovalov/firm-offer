@@ -61,7 +61,7 @@ async function reserve(page, row, { closeWithBrowser = false } = {}) {
   if (!popup.isClosed()) await popup.waitForEvent("close");
 }
 
-test("two buyers, one unit: the ledger shows one kept and one broken, apart from demo data", async ({ page, context }) => {
+test("two buyers, one unit: the demo item gets one kept and one broken, counted as demo data", async ({ page, context }) => {
   const errors = watchConsole(page);
   const before = await ledgerOf(page.request);
   const second = await context.newPage();
@@ -72,9 +72,9 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   const secondRow = await offerRow(second, "Echo Mini");
   await expect(firstRow.locator('[data-cell="price"]')).toContainText("79");
   await record(page);
-  await expect(page.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+  await expect(page.locator("#ledger-status")).toHaveText("1 promise recorded in the public ledger.");
   await record(second);
-  await expect(second.locator("#ledger-status")).toHaveText("1 promise(s) recorded in the public ledger.");
+  await expect(second.locator("#ledger-status")).toHaveText("1 promise recorded in the public ledger.");
 
   // The first buyer reserves the unit: the shop signs a reservation, and the ledger sets kept.
   await reserve(page, firstRow);
@@ -91,13 +91,12 @@ test("two buyers, one unit: the ledger shows one kept and one broken, apart from
   );
 
   const after = await ledgerOf(page.request);
-  expect(after.count).toBe(before.count + 2);
-  expect(after.kept).toBe(before.kept + 1);
-  expect(after.broken).toBe(before.broken + 1);
-  expect(after.demo).toEqual(before.demo);
+  // Echo Mini is a demo item (DEMO_ITEMS of the Worker): its promises and outcomes count as demo data.
+  expect({ count: after.count, kept: after.kept, broken: after.broken }).toEqual({ count: before.count, kept: before.kept, broken: before.broken });
+  expect(after.demo).toEqual({ count: before.demo.count + 2, kept: before.demo.kept + 1, broken: before.demo.broken + 1 });
   // The cell shows the signed outcomes apart from the demo data (reputation.js).
   const text = reputationText({ status: "ok", ...after });
-  expect(text).toContain(`${after.kept} kept, ${after.broken} broken`);
+  expect(text).toContain(`· demo data: ${after.demo.count} promises, ${after.demo.kept} kept, ${after.demo.broken} broken`);
   await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
   expect(errors).toEqual([]);
   expect(secondErrors).toEqual([]);
@@ -112,7 +111,7 @@ test("a buyer who reserves first and records later still sends the signed answer
   await expect(page.locator("#ledger-status")).toHaveText("Record the promise to send the shop's signed answer to the ledger.");
   await record(page);
   await expect(page.locator("#ledger-status")).toHaveText(
-    "1 promise(s) recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
+    "1 promise recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
   );
   const after = await ledgerOf(page.request);
   expect(after.kept).toBe(before.kept + 1);
@@ -132,6 +131,37 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
   );
   const row = await offerRow(page, "Sonar SX-200");
   await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken, 1 open · demo data: 5 promises, 4 kept, 1 broken");
-  await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" were added by the operator.');
+  await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added.');
+  expect(errors).toEqual([]);
+});
+
+test("the ledger cell shows overdue promises apart from kept and broken", async ({ page }) => {
+  const errors = watchConsole(page);
+  const answers = [
+    [{ count: 5, kept: 1, broken: 1, overdue: 2 }, "5 promises: 1 kept, 1 broken, 1 open, 2 overdue (no reported outcome)"],
+    [{ count: 2, kept: 0, broken: 0, overdue: 2 }, "2 promises: 0 kept, 0 broken, 0 open, 2 overdue (no reported outcome)"],
+  ];
+  let counts;
+  await page.route(`${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        shop: VOLTA,
+        ...counts,
+        demo: { count: 0, kept: 0, broken: 0 },
+        watchdog: { last_run_at: "2026-12-18T13:17:00.000Z" },
+        promises: [],
+      }),
+    }),
+  );
+  for (const [answer, text] of answers) {
+    counts = answer;
+    const row = await offerRow(page, "Sonar SX-200");
+    await expect(row.locator('[data-cell="ledger"]')).toHaveText(text);
+  }
+  await expect(page.locator("#ledger-demo-note")).toContainText(
+    '"Overdue" means that the delivery date passed and nobody reported the outcome. It is not a broken promise.',
+  );
   expect(errors).toEqual([]);
 });

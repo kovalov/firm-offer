@@ -5,10 +5,12 @@
 // shows the two apart, and never as one score or a percentage: the numbers are small.
 // An open promise has no outcome yet. The count comes from the totals of the answer, not
 // from its list of promises, because the list stops at 50.
-// This module has no imports, so the unit tests can load it in Node.
+// The module imports only count-text.js, so the unit tests can load it in Node.
+
+import { countText } from "./count-text.js";
 
 function promises(count) {
-  return count === 1 ? "1 promise" : `${count} promises`;
+  return countText(count, "promise");
 }
 
 function isCounts(value) {
@@ -40,7 +42,7 @@ export function reputationText(summary) {
     text = "No signed promises yet";
   } else {
     text = `${promises(summary.count)}: ${summary.kept} kept, ${summary.broken} broken, ${openCount(summary)} open`;
-    if (summary.overdue > 0) text += `, ${summary.overdue} overdue without an answer`;
+    if (summary.overdue > 0) text += `, ${summary.overdue} overdue (no reported outcome)`;
   }
   if (demo.count > 0) text += ` · demo data: ${promises(demo.count)}, ${demo.kept} kept, ${demo.broken} broken`;
   return text;

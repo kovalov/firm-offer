@@ -102,18 +102,25 @@ button { font: inherit; }
 /* The state: a mark and a word. The mark repeats the word, so the state does not depend on
    color. Screen readers read only the word. */
 #results-table [data-cell="state"] { font-weight: 600; white-space: nowrap; }
-#results-table [data-cell="state"] .state-word { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
-#results-table [data-cell="state"] .state-word::before {
+:is(#results-table [data-cell="state"], #state-legend) .state-word { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
+:is(#results-table [data-cell="state"], #state-legend) .state-word::before {
   display: inline-grid; place-items: center; box-sizing: border-box; flex: none;
   width: 16px; height: 16px;
   border-radius: 50%; font-size: 12px; line-height: 1; font-weight: 700;
 }
-#results-table tr[data-state="confirmed"] [data-cell="state"] { color: var(--confirmed); }
-#results-table tr[data-state="confirmed"] [data-cell="state"] .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); }
-#results-table tr[data-state="out_of_stock"] [data-cell="state"] { color: var(--stock); }
-#results-table tr[data-state="out_of_stock"] [data-cell="state"] .state-word::before { content: "✕" / ""; border: 1.5px solid currentColor; }
-#results-table tr[data-state="unconfirmed"] [data-cell="state"] { color: var(--unconfirmed); }
-#results-table tr[data-state="unconfirmed"] [data-cell="state"] .state-word::before { content: "?" / ""; border: 1.5px dashed currentColor; }
+/* The legend before the first request uses the same marks and colors. */
+:is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"] .state-word) { color: var(--confirmed); }
+:is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"]) .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); }
+:is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"] .state-word) { color: var(--stock); }
+:is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"]) .state-word::before { content: "✕" / ""; border: 1.5px solid currentColor; }
+:is(#results-table tr[data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"] .state-word) { color: var(--unconfirmed); }
+:is(#results-table tr[data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"]) .state-word::before { content: "?" / ""; border: 1.5px dashed currentColor; }
+
+/* The legend of the three states, under the form. */
+.state-legend { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.state-legend h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; }
+#state-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 14px; line-height: 20px; }
+#state-legend .state-word { margin-right: 4px; font-weight: 600; }
 
 /* "Signature verified" under the state of a confirmed row: plain text with a check mark,
    no container. It opens to the terms that the shop signed and the key that passed the
@@ -148,8 +155,9 @@ button { font: inherit; }
 .ledger-why ul { display: grid; gap: 4px; max-width: 640px; margin: 8px 0 0; padding: 0 0 0 16px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 
 /* The time left on a confirmed offer. */
-/* 20px, as the other cells of the row, so the countdown sits on the row's text line. */
-.expiry { display: block; color: var(--confirmed); font-family: var(--mono); font-size: 12px; line-height: 20px; }
+/* 20px, as the other cells of the row, so the countdown sits on the row's text line. The
+   text font with numbers of one width: the seconds change without a jump of the text. */
+.expiry { display: block; color: var(--text-2); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .expiry[data-expired="true"] { color: var(--unconfirmed); }
 
 #results-table [data-action="reserve"], #ledger-record, #ledger-cancel {
@@ -208,6 +216,23 @@ button { font: inherit; }
 }
 #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
 
+/* The list of agents folds into this disclosure after the answer (results-layout.js). Its
+   summary takes the place of the runtime's own heading. */
+#agents-panel { margin-top: 12px; }
+#agents-panel > summary { padding: 8px 12px; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+#agents-panel .ns-agents > h3 { display: none; }
+
+/* After the answer the results come first, above the form and the chat. The page scrolls to
+   them and keeps 16px above the card. */
+.layout[data-phase="answered"] #results { order: -1; }
+#results { scroll-margin-top: 16px; }
+/* Each answered consent card becomes short: the question and the decision. The cards stay in
+   the chat as the record of what the buyer allowed. The window card of a reservation keeps
+   its look. */
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) :is(.ns-consent-sub, .ns-consent-req) { display: none; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-title { margin: 0; }
+
 .site-footer { padding-top: 40px; padding-bottom: 40px; color: var(--muted); font-size: 14px; line-height: 20px; }
 .site-footer p { margin: 0; }
 .site-footer a { color: var(--accent); }
@@ -234,18 +259,24 @@ button { font: inherit; }
   #ledger-panel { padding-left: 0; padding-right: 0; }
   #results-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #results-table tbody { display: grid; gap: 12px; }
-  #results-table tbody tr { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; }
-  #results-table tbody th { padding: 8px 0; font-size: 16px; line-height: 24px; }
-  #results-table tbody td { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 8px 0; min-width: 0; }
-  /* The last card keeps its lines too: the rule for the wide table removes them. */
-  #results-table tbody tr > *, #results-table tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
-  #results-table tbody tr > *:last-child, #results-table tbody tr:last-child > *:last-child { border-bottom: 0; }
-  /* The column name stays centered on the 36px button. */
-  #results-table tbody td[data-cell="reserve"] { padding: 8px 0; align-items: center; }
-  /* A cell can hold more than one element, such as a note and its countdown, or a button
-     and its note. They all stay in the value column. */
-  #results-table tbody td > * { grid-column: 2; }
-  #results-table tbody td::before { content: attr(data-label); color: var(--muted); font-size: 12px; line-height: 20px; font-weight: 500; }
+  /* A compact card: the shop name, then the state, the price and the delivery date on one
+     line, then the note, the ledger count and the Reserve button. The price and the date
+     of a row without an offer are not shown: the card has no empty line. */
+  #results-table tbody tr {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 4px 12px;
+    padding: 12px; border: 1px solid var(--line); border-radius: 8px;
+  }
+  #results-table tbody tr > *, #results-table tbody tr:last-child > * { grid-column: 1 / -1; padding: 0; border-bottom: 0; }
+  #results-table tbody th { font-size: 16px; line-height: 24px; }
+  #results-table tbody tr > [data-cell="state"] { grid-column: 1; }
+  #results-table tbody tr > [data-cell="price"] { grid-column: 2; }
+  #results-table tbody tr > [data-cell="delivery"] { grid-column: 3; }
+  #results-table tbody td[data-empty] { display: none; }
+  #results-table tbody td[data-cell="note"] { min-width: 0; }
+  /* The ledger count says what it counts. */
+  #results-table tbody td[data-cell="ledger"]::before { content: attr(data-label) ": "; color: var(--muted); }
+  #results-table tbody td[data-cell="ledger"]:empty::before { content: none; }
+  #results-table tbody td[data-cell="reserve"] { margin-top: 4px; padding: 0; }
   #results-table tbody td[data-cell="reserve"]:empty { display: none; }
   #results-table tbody tr:not([data-state="confirmed"]) > [data-cell="ledger"] { border-bottom: 0; }
   /* In a card the disclosure goes under the state word and takes the width of the value column. */

@@ -3,6 +3,7 @@
 // goes into the page as text, never as HTML. The order of the rows comes from the
 // comparison rule (shared/compare.js, rankRows) with the buyer's private limits.
 
+import { countText } from "./count-text.js";
 import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
@@ -139,6 +140,12 @@ function noteWithExpiry(filterText, expiresAt) {
   return td;
 }
 
+// A price or delivery cell of a row without an offer. The wide table shows "—". A row card on a
+// phone hides the cell (data-empty), so the card has no empty line.
+function emptyCell(name) {
+  return cell("—", { "data-cell": name, "data-empty": "true" });
+}
+
 // openBadges: the refs of the rows whose "Signature verified" disclosure is open.
 function rowElement(row, openBadges = new Set()) {
   const tr = document.createElement("tr");
@@ -171,12 +178,12 @@ function rowElement(row, openBadges = new Set()) {
     tr.dataset.ref = row.ref;
     const alternative = row.statement.alternative;
     const note = alternative ? `The shop suggests ${alternative.title}.` : "The shop has no alternative.";
-    tr.append(cell("—", { "data-cell": "price" }), cell("—", { "data-cell": "delivery" }), cell(note, { "data-cell": "note" }));
+    tr.append(emptyCell("price"), emptyCell("delivery"), cell(note, { "data-cell": "note" }));
   } else {
     // An offer that expired on the page keeps its ref, so the ledger column can still mark it.
     if (row.ref) tr.dataset.ref = row.ref;
     tr.dataset.reason = row.reason;
-    tr.append(cell("—", { "data-cell": "price" }), cell("—", { "data-cell": "delivery" }), cell(reasonText(row.reason), { "data-cell": "note" }));
+    tr.append(emptyCell("price"), emptyCell("delivery"), cell(reasonText(row.reason), { "data-cell": "note" }));
   }
   tr.append(cell("", { "data-cell": "ledger" }), cell("", { "data-cell": "reserve" }));
   return tr;
@@ -259,7 +266,7 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   body.replaceChildren(...rows.map((row) => rowElement(row, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
-  status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${rows.length} shop(s) checked.`;
+  status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${countText(rows.length, "shop")} checked.`;
   section.hidden = false;
 }
 

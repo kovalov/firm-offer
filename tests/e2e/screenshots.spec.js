@@ -18,7 +18,9 @@ const SHOPS = [
 const WIDTHS = [375, 1280];
 const SHOTS = "tests/e2e/screenshots";
 
-test.use({ deviceScaleFactor: 2 });
+// The page scrolls to the results at the end of a message. Without motion the scroll is
+// instant, so the boxes do not move between two measurements.
+test.use({ deviceScaleFactor: 2, reducedMotion: "reduce" });
 
 function watchConsole(page) {
   const errors = [];
@@ -143,12 +145,14 @@ for (const width of WIDTHS) {
     await expect(note).toContainText("after the date you need");
     const expiry = note.locator(".expiry");
     await expect(expiry).toHaveText(/^Valid for /);
-    const [noteBox, expiryBox, labelWidth] = await Promise.all([
+    // The note cell has no column name on a phone (a compact card, results-layout.spec.js):
+    // the countdown starts on the text edge of the note (inside its padding) and ends inside it.
+    const [noteBox, expiryBox, paddingLeft] = await Promise.all([
       note.boundingBox(),
       expiry.boundingBox(),
-      note.evaluate((td) => parseFloat(getComputedStyle(td, "::before").width) || 0),
+      note.evaluate((td) => parseFloat(getComputedStyle(td).paddingLeft) || 0),
     ]);
-    expect(expiryBox.x, "the countdown starts after the column name").toBeGreaterThanOrEqual(noteBox.x + labelWidth);
+    expect(Math.abs(expiryBox.x - (noteBox.x + paddingLeft)), "the countdown starts on the text edge of the note").toBeLessThanOrEqual(1);
     expect(expiryBox.x + expiryBox.width).toBeLessThanOrEqual(noteBox.x + noteBox.width + 1);
     await expectNoHorizontalScroll(page);
     await page.locator("#results").screenshot({ path: `${SHOTS}/compare-table-filter-${width}.png` });

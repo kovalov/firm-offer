@@ -143,7 +143,7 @@ test("Confirm sends one POST per confirmed row and the count grows by 1", async 
   await page.getByRole("button", { name: "Record promises in the ledger" }).click();
   await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
   await expect(page.locator("#ledger-dialog")).toBeHidden();
-  await expect(page.locator("#ledger-status")).toHaveText("2 promise(s) recorded in the public ledger.");
+  await expect(page.locator("#ledger-status")).toHaveText("2 promises recorded in the public ledger.");
 
   // One POST for each confirmed row. Each carries the envelope of the shop without a
   // change: the ledger server checks the signature itself.
@@ -185,7 +185,7 @@ test("a chat message that asks no shop keeps the ledger counts of the table", as
 
   await page.getByRole("button", { name: "Record promises in the ledger" }).click();
   await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
-  await expect(page.locator("#ledger-status")).toHaveText("2 promise(s) recorded in the public ledger.");
+  await expect(page.locator("#ledger-status")).toHaveText("2 promises recorded in the public ledger.");
   for (const shop of SHOP_ORIGINS) {
     const { count } = await ledgerOf(request, shop);
     await expect(row(page, shop).locator('[data-cell="ledger"]')).toHaveAttribute("data-count", String(count));

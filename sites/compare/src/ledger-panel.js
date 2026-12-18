@@ -2,8 +2,8 @@
 //
 // The "In ledger" column shows, for each shop in the table, the number of its signed
 // promises in the ledger (GET /ledger/promises of the API Worker), how many the shop kept
-// or broke by its signed answer to a reservation, and apart from them the demo records that
-// the operator added.
+// or broke by its signed answer to a reservation, and apart from them the demo records:
+// promises for a demo item and records that the operator added.
 //
 // After a reservation, the shop's signed answer goes to the ledger (POST /ledger/answers),
 // which sets the stock outcome of the promise. The answer belongs to a promise that the
@@ -18,6 +18,7 @@
 // change, because the ledger server checks the signature itself (ledger-api.js). "Cancel"
 // sends nothing. Text from a shop goes into the page as text, never as HTML.
 
+import { countText } from "./count-text.js";
 import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { reputationText } from "./reputation.js";
 import { formatDate, formatPrice, formatTime } from "./results-table.js";
@@ -115,7 +116,7 @@ export function installLedgerPanel(section, { currentRows }) {
   const confirm = section.querySelector("#ledger-confirm");
   const cancel = section.querySelector("#ledger-cancel");
 
-  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, demo }.
+  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo }.
   const summaries = new Map();
   // The promises that this page recorded, by recordKey(shop, ref).
   const recorded = new Set();
@@ -253,7 +254,7 @@ export function installLedgerPanel(section, { currentRows }) {
       }
     }
     const parts = [];
-    if (done > 0) parts.push(`${done} promise(s) recorded in the public ledger.`);
+    if (done > 0) parts.push(`${countText(done, "promise")} recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
     parts.push(...outcomes);
     status.textContent = parts.join(" ");

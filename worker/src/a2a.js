@@ -1,6 +1,6 @@
 // The A2A endpoint of the promise ledger: /a2a (Task 24, step 2).
 //
-// The Agent Card of the comparison site (sites/compare/src/.well-known/agent-card.json)
+// The Agent Card of the comparison site (worker/src/agent-card.template.json)
 // names this endpoint as its JSON-RPC interface of A2A 1.0. The agent has one skill: it
 // reads the ledger of one shop, as GET /ledger/promises?shop= and the MCP tool
 // get_shop_promises do. No model takes part.
@@ -84,12 +84,18 @@ function agentMessage(request, parts) {
 }
 
 function summary(record) {
-  const overdue = record.overdue > 0 ? `, ${record.overdue} overdue without an answer` : "";
+  const overdue =
+    record.overdue > 0
+      ? ` ${record.overdue} overdue: the delivery date passed and nobody reported the outcome. This is not a broken promise.`
+      : "";
+  const lastRun = record.watchdog?.last_run_at;
+  const checked = lastRun ? ` The watchdog last checked the ledger at ${lastRun}.` : "";
   const { demo } = record;
   return (
-    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger: ${record.kept} kept and ${record.broken} broken ` +
-    `by the shop's signed answer to a reservation${overdue}. ` +
-    `Demo data, added by the operator and not signed by the shop: ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.`
+    `${record.shop}: ${record.count} signed promises in the Firm Offer ledger, demo data apart: ${record.kept} kept and ${record.broken} broken ` +
+    `by the shop's signed answer to a reservation.${overdue} ` +
+    `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.` +
+    checked
   );
 }
 

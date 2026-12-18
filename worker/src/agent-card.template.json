@@ -1,6 +1,6 @@
 {
   "name": "Firm Offer ledger agent",
-  "description": "Reads the public promise ledger of Firm Offer. Shops sign offers of stock, price and delivery date, and the comparison site records the signed offers. Send a shop origin, such as https://voltaudio-shop.pages.dev. The agent answers with the number of promises, how many the shop kept or broke, and the 50 latest promises. Kept and broken come from the shop's signed answer to a reservation; records that the operator added for the demo count apart. The comparison itself runs in the visitor's browser at {{origin:compare}}.",
+  "description": "Reads the public promise ledger of Firm Offer. Shops sign offers of stock, price and delivery date, and the comparison site records the signed offers. Send a shop origin, such as https://voltaudio-shop.pages.dev. The agent answers with the number of promises, how many the shop kept or broke, and the 50 latest promises. Kept and broken come from the shop's signed answer to a reservation; demo records (promises for a demo item, and records that the operator added) count apart. The comparison itself runs in the visitor's browser at {{origin:compare}}.",
   "supportedInterfaces": [
     {
       "url": "{{origin:api}}/a2a",

@@ -5,6 +5,7 @@
 // test checks the content type and the JSON, not only the status.
 
 import { test, expect } from "@playwright/test";
+import { verifyAgentCard } from "../../shared/agent-card-signature.js";
 
 const COMPARE = "http://localhost:8788";
 const API = "http://localhost:8788";
@@ -60,4 +61,13 @@ test("the A2A Agent Card is JSON, and its JSON-RPC interface answers SendMessage
   const data = result.message.parts.find((part) => "data" in part);
   expect(data.data.shop).toBe("http://127.0.0.1:8791");
   expect(data.data.demo).toEqual({ count: expect.any(Number), kept: expect.any(Number), broken: expect.any(Number) });
+});
+
+test("the A2A Agent Card is signed by the ledger key that /ledger/key publishes", async ({ request }) => {
+  const card = await getJson(request, `${COMPARE}/.well-known/agent-card.json`);
+  expect(card.signatures).toHaveLength(1);
+  const header = JSON.parse(Buffer.from(card.signatures[0].protected, "base64url").toString("utf8"));
+  expect(header).toEqual({ alg: "EdDSA", typ: "JOSE", kid: "l1", jku: `${API}/ledger/key` });
+  const jwks = await getJson(request, header.jku);
+  expect(await verifyAgentCard(card, jwks)).toEqual({ ok: true, kid: "l1" });
 });

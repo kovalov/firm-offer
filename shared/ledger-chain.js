@@ -31,7 +31,7 @@ export function entryHash(prevHex, body) {
 
 /**
  * Return the hash of a signed statement as the ledger keeps it: hex SHA-256 of the signature,
- * "\n" and the canonical statement. Return null when there is no signature (a demo record).
+ * "\n" and the canonical statement. Return null when there is no signature (a record that the operator added).
  */
 export async function signedSha256(signature, statement) {
   if (typeof signature !== "string" || signature === "") return null;
@@ -47,12 +47,15 @@ export function envelopeSha256(envelope) {
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
+// A demo promise is either a record that the operator added (no signature, its outcome has
+// source "demo") or a signed promise for a demo item (its outcome comes from a signed answer).
 function outcomeMatches(body, promise) {
   if (body.shop !== promise.shop) return false;
-  if (body.source === "demo") return promise.demo;
-  if (promise.demo) return false;
-  if (body.source === "signed_answer") return typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256);
-  return body.source === "watchdog";
+  if (body.source === "demo") return promise.demo && !promise.signed;
+  if (body.source === "signed_answer") {
+    return promise.signed && typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256);
+  }
+  return body.source === "watchdog" && !promise.demo;
 }
 
 /**
@@ -61,10 +64,11 @@ function outcomeMatches(body, promise) {
  * Return { ok: true, size, head } or { ok: false, seq, reason } for the first bad entry.
  * Reasons: gap (seq is not the next number), seq_mismatch (body.seq is not seq), bad_hash,
  * unknown_type, duplicate_promise (a second promise entry with the same promise_id),
- * bad_promise (a signed promise without the hash of its signed statement, or a demo promise with one),
+ * bad_promise (a promise that is not demo has no hash of its signed statement),
  * outcome_before_promise (an outcome of a promise that no earlier entry records),
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
- * signed source on a demo promise, or a signed answer without its evidence hash).
+ * signed answer on a promise without a signature or without its evidence hash, or a watchdog
+ * outcome on a demo promise).
  */
 export async function verifyChain(entries) {
   let prev = GENESIS;
@@ -78,10 +82,10 @@ export async function verifyChain(entries) {
     if (body.type !== "promise" && body.type !== "outcome") return { ok: false, seq, reason: "unknown_type" };
     if (body.type === "promise") {
       if (promises.has(body.promise_id)) return { ok: false, seq, reason: "duplicate_promise" };
-      // A signed promise has the hash of its signed statement. A demo promise has none.
+      // A signed promise has the hash of its signed statement. Only a demo promise can have none.
       const signed = typeof body.signed_sha256 === "string" && HEX64.test(body.signed_sha256);
-      if (body.demo === true ? body.signed_sha256 !== null : !signed) return { ok: false, seq, reason: "bad_promise" };
-      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true });
+      if (!signed && !(body.demo === true && body.signed_sha256 === null)) return { ok: false, seq, reason: "bad_promise" };
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, signed });
     } else if (!promises.has(body.promise_id)) {
       return { ok: false, seq, reason: "outcome_before_promise" };
     } else if (!outcomeMatches(body, promises.get(body.promise_id))) {
@@ -95,7 +99,7 @@ export async function verifyChain(entries) {
 /**
  * Replay the entries and return, for each shop, what GET /ledger/promises must count:
  * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken }, outcomes }.
- * count, kept, broken and overdue count the signed promises. demo counts the demo promises.
+ * count, kept, broken and overdue count the promises that are not demo. demo counts the demo promises.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
  */
 // Call verifyChain first: replayChain trusts the entries it gets.
