@@ -159,7 +159,7 @@ button { font: inherit; }
 .site-footer a { color: var(--accent); }
 
 @media (max-width: 1024px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* On a phone each row of the table becomes a card, and each cell shows its column name. */
