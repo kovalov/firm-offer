@@ -68,12 +68,22 @@ async function signedCard(env) {
 
 export async function handleAgentCard(request, env) {
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: { ...CORS, "Access-Control-Allow-Methods": ALLOW } });
+    return new Response(null, {
+      status: 204,
+      headers: { ...CORS, "Access-Control-Allow-Methods": ALLOW, "Access-Control-Allow-Headers": "*" },
+    });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return Response.json({ error: "method_not_allowed" }, { status: 405, headers: { ...CORS, Allow: ALLOW } });
   }
-  const card = await signedCard(env);
+  let card;
+  try {
+    card = await signedCard(env);
+  } catch (error) {
+    // Only a bad PUBLIC_ORIGIN or template gets here: signedCard catches a bad key.
+    console.error(`agent-card: the card cannot be built: ${error?.message ?? error}`);
+    return Response.json({ error: "agent_card_unavailable" }, { status: 500, headers: CORS });
+  }
   const headers = { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" };
   return new Response(request.method === "HEAD" ? null : `${JSON.stringify(card, null, 2)}\n`, { headers });
 }

@@ -104,14 +104,11 @@ describe("Agent Card signature", () => {
 
   test("a change to any field of the card fails", async () => {
     const paths = leafPaths(CARD);
-    await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...paths), async (path) => {
-        const changed = { ...changeAt(CARD, path), signatures: signed.signatures };
-        const result = await verifyAgentCard(changed, JWKS);
-        return result.ok === false && result.reason === "bad_signature";
-      }),
-      { numRuns: Math.min(paths.length, 200) },
-    );
+    assert.ok(paths.length > 20, String(paths.length));
+    for (const path of paths) {
+      const changed = { ...changeAt(CARD, path), signatures: signed.signatures };
+      assert.deepEqual(await verifyAgentCard(changed, JWKS), { ok: false, reason: "bad_signature" }, path.join("."));
+    }
   });
 
   test("an added field fails", async () => {

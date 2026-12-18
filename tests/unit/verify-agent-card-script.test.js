@@ -34,6 +34,12 @@ describe("verify-agent-card.mjs", () => {
 
   before(async () => {
     server = http.createServer((request, response) => {
+      if (request.url === "/redirect-key") {
+        // The same server under another origin (localhost, not 127.0.0.1) has the right key.
+        response.writeHead(302, { location: `http://localhost:${server.address().port}/ledger/key` });
+        response.end();
+        return;
+      }
       const body = files.get(request.url);
       response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
       response.end(body ?? "{}");
@@ -49,6 +55,11 @@ describe("verify-agent-card.mjs", () => {
     files.set("/unsigned.json", JSON.stringify(card));
     const foreign = await signAgentCard(card, PRIVATE, { kid: LEDGER_KID, jku: "https://keys.example/ledger/key" });
     files.set("/foreign.json", JSON.stringify(foreign));
+    const nokey = await signAgentCard(card, PRIVATE, { kid: LEDGER_KID, jku: `${origin}/no-key` });
+    files.set("/nokey.json", JSON.stringify(nokey));
+    const redirected = await signAgentCard(card, PRIVATE, { kid: LEDGER_KID, jku: `${origin}/redirect-key` });
+    files.set("/redirected.json", JSON.stringify(redirected));
+    files.set("/badheader.json", JSON.stringify({ ...card, signatures: [{ protected: "bm90IGpzb24", signature: "AA" }] }));
   });
 
   after(async () => {
@@ -77,6 +88,30 @@ describe("verify-agent-card.mjs", () => {
     const { code, output } = await runScript(`${origin}/foreign.json`);
     assert.equal(code, 1);
     assert.equal(output.split("\n").at(-1), "FAIL foreign_jku");
+  });
+
+  test("a card URL over plain http on a host that is not local gives FAIL insecure_url", async () => {
+    const { code, output } = await runScript("http://compare.example/.well-known/agent-card.json");
+    assert.equal(code, 1);
+    assert.equal(output.split("\n").at(-1), "FAIL insecure_url");
+  });
+
+  test("a key address that does not answer gives FAIL key_unavailable", async () => {
+    const { code, output } = await runScript(`${origin}/nokey.json`);
+    assert.equal(code, 1);
+    assert.equal(output.split("\n").at(-1), "FAIL key_unavailable");
+  });
+
+  test("a key address that redirects to another origin gives FAIL key_unavailable", async () => {
+    const { code, output } = await runScript(`${origin}/redirected.json`);
+    assert.equal(code, 1);
+    assert.equal(output.split("\n").at(-1), "FAIL key_unavailable");
+  });
+
+  test("a protected header that is not JSON gives FAIL bad_header", async () => {
+    const { code, output } = await runScript(`${origin}/badheader.json`);
+    assert.equal(code, 1);
+    assert.equal(output.split("\n").at(-1), "FAIL bad_header");
   });
 
   test("a card that does not answer gives FAIL card_unavailable", async () => {

@@ -15,7 +15,8 @@ describe("Agent Card route of the Worker", () => {
   let worker;
 
   before(async () => {
-    worker = await startWorker({ PUBLIC_ORIGIN });
+    // An empty LEDGER_SIGNING_JWK wins over a key in worker/.dev.vars on the developer's machine.
+    worker = await startWorker({ PUBLIC_ORIGIN, LEDGER_SIGNING_JWK: "" });
   });
 
   after(async () => {
@@ -40,6 +41,7 @@ describe("Agent Card route of the Worker", () => {
     const options = await fetch(`${worker.origin}/.well-known/agent-card.json`, { method: "OPTIONS" });
     assert.equal(options.status, 204);
     assert.equal(options.headers.get("access-control-allow-origin"), "*");
+    assert.equal(options.headers.get("access-control-allow-headers"), "*");
   });
 
   test("POST and DELETE get 405", async () => {
@@ -64,6 +66,19 @@ describe("handleAgentCard with a bad ledger key", () => {
       const card = await response.json();
       assert.equal(card.signatures, undefined, secret);
       assert.equal(card.supportedInterfaces[0].url, `${PUBLIC_ORIGIN}/a2a`, secret);
+    }
+  });
+});
+
+describe("handleAgentCard with a bad public origin", () => {
+  test("an empty or bad PUBLIC_ORIGIN gives a JSON 500, not an uncaught error", async () => {
+    for (const origin of [undefined, "", "https://compare.example/x"]) {
+      const response = await handleAgentCard(new Request("https://compare.example/.well-known/agent-card.json"), {
+        PUBLIC_ORIGIN: origin,
+      });
+      assert.equal(response.status, 500, String(origin));
+      assert.deepEqual(await response.json(), { error: "agent_card_unavailable" }, String(origin));
+      assert.equal(response.headers.get("access-control-allow-origin"), "*");
     }
   });
 });

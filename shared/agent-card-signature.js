@@ -85,8 +85,9 @@ async function importPublicKey(jwk) {
 
 /**
  * Verify the signatures of a card with a JWK Set. The card is good when one signature is good.
- * Return { ok: true, kid } or { ok: false, reason }. The reason is the first one in this order
- * that applies to all signatures: no_signature, bad_header, unknown_kid, bad_signature.
+ * Return { ok: true, kid } or { ok: false, reason }. A card without signatures gives
+ * no_signature. Otherwise the reason is the most useful one that a signature gave, in this
+ * order: bad_signature, unknown_kid, bad_header.
  */
 export async function verifyAgentCard(card, jwks) {
   const signatures = isPlainObject(card) && Array.isArray(card.signatures) ? card.signatures : [];

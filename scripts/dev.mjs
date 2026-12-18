@@ -160,7 +160,10 @@ async function main() {
       "--var", `PUBLIC_ORIGIN:${origins.compare}`,
       // A new local ledger key for each start: it signs the Agent Card and the ledger
       // checkpoint, as the secret does in production. It is not the production key. It goes
-      // in an env file, so wrangler shows it as a hidden secret and not in the log.
+      // in an env file, so wrangler shows it as a hidden secret and not in the log. With
+      // --env-file, wrangler does not read worker/.dev.vars by itself, so give that file first
+      // (later files win): it can hold OTARI_API_KEY for the local model proxy.
+      ...((await exists(path.join(config.worker.dir, ".dev.vars"))) ? ["--env-file", path.resolve(config.worker.dir, ".dev.vars")] : []),
       "--env-file", await localLedgerKeyFile(),
     ]);
     waits.push(waitFor("api", workerOrigin, child));
