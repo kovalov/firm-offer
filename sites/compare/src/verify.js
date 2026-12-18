@@ -9,7 +9,7 @@
 // the visitor decides to contact that site.
 
 import { readKeys, readOffers } from "./offer-resolver.js";
-import { checkOffer, isLocalHost, offerLink, parseOfferInput } from "./shared/offer-verify.js";
+import { checkOffer, isLocalHost, offerLink, parseOfferInput, shopOrigin } from "./shared/offer-verify.js";
 import { SHOPS } from "./shops.js";
 
 const REASONS = {
@@ -149,6 +149,11 @@ async function run() {
   }
 }
 
+// The note names the site of the text that the page filled in. A change of the text ends it.
+input.addEventListener("input", () => {
+  pending.hidden = true;
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   run();
@@ -161,9 +166,12 @@ if (fromLink) {
   if (parsed.kind === "link" && isSiteShop(parsed.origin)) {
     run();
   } else {
-    // Another site: the visitor sees which site the check contacts and decides.
-    if (parsed.kind === "link") {
-      pending.textContent = `This check contacts ${parsed.origin}, which is not one of the shops on Firm Offer. Click "Check the offer" to start.`;
+    // Another site, or a signed offer in the link: the visitor sees which site the check
+    // contacts and decides. For an offer, the site is the shop that JSON.parse keeps.
+    const origin = parsed.kind === "link" ? parsed.origin : parsed.kind === "envelope" ? shopOrigin(parsed.envelope.statement.shop, { allowLocalHttp }) : null;
+    if (origin) {
+      const known = isSiteShop(origin) ? "" : ", which is not one of the shops on Firm Offer";
+      pending.textContent = `This check contacts ${origin}${known}. Click "Check the offer" to start.`;
       pending.hidden = false;
     }
     button.focus();

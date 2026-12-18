@@ -99,6 +99,24 @@ test("an offer that another site signed is confirmed with a note that the site i
   await expect(page.locator("#verify-origin-note")).toHaveText(/shop\.example is not one of the shops on Firm Offer/);
 });
 
+test("an offer in a check link with two shop fields names the site that the check contacts", async ({ page, request }) => {
+  const asked = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(UNKNOWN_SHOP)) asked.push(request.url());
+  });
+  const { envelope } = await newOffer(request);
+  // JSON.parse keeps the last "shop". The field shows the first one first.
+  const statement = JSON.stringify(envelope.statement).slice(0, -1) + `,"shop":"${UNKNOWN_SHOP}"}`;
+  const text = `{"statement":${statement},"signature":"${envelope.signature}","kid":"${envelope.kid}"}`;
+  expect(JSON.parse(text).statement.shop).toBe(UNKNOWN_SHOP);
+  await page.goto(`${COMPARE}/verify.html?offer=${encodeURIComponent(text)}`);
+  await expect(page.locator("#verify-pending")).toHaveText(new RegExp(`^This check contacts ${UNKNOWN_SHOP.replace(/\./g, "\\.")}, which is not`));
+  await page.locator("#offer-input").press("End");
+  await page.locator("#offer-input").pressSequentially(" ");
+  await expect(page.locator("#verify-pending")).toBeHidden();
+  expect(asked).toEqual([]);
+});
+
 test("a link with hidden line breaks in the host is refused and asks no site", async ({ page }) => {
   const asked = [];
   page.on("request", (request) => {

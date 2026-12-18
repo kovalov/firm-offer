@@ -122,7 +122,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
-Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. The key then comes from that site, so only that site can sign for it. If `statement.shop` is not such an origin, the reason is `wrong_shop`, and the checker sends no request.
+Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. (A check page that runs on your own computer also accepts a shop on plain `http` on your computer, for local tests.) The key then comes from that site, so only that site can sign for it. If `statement.shop` is not such an origin, the reason is `wrong_shop`, and the checker sends no request.
 
 A valid signature proves which site signed the offer. It does not prove that you can trust that site. The check page says so for a site that is not one of the Firm Offer shops.
 
