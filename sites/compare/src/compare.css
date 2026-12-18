@@ -115,6 +115,24 @@ button { font: inherit; }
 #results-table tr[data-state="unconfirmed"] [data-cell="state"] { color: var(--unconfirmed); }
 #results-table tr[data-state="unconfirmed"] [data-cell="state"] .state-word::before { content: "?" / ""; border: 1.5px dashed currentColor; }
 
+/* "Signature verified" under the state of a confirmed row: plain text with a check mark,
+   no container. It opens to the terms that the shop signed and the key that passed the
+   check. The details text wraps; a long fingerprint breaks anywhere, so a 375px card does
+   not grow wider than the screen. */
+.trust-badge { margin-top: 4px; font-weight: 400; white-space: normal; color: var(--text-2); }
+.trust-badge > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--confirmed); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.trust-badge > summary::-webkit-details-marker { display: none; }
+.trust-badge > summary::before { content: "✓" / ""; font-weight: 700; }
+.trust-badge > summary::after { content: "▸" / ""; color: var(--muted); }
+.trust-badge[open] > summary::after { content: "▾" / ""; }
+.trust-badge > summary:hover { text-decoration-color: currentColor; }
+.trust-badge > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.trust-badge dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; max-width: 320px; margin: 8px 0 0; font-size: 12px; line-height: 16px; }
+.trust-badge dt { color: var(--muted); }
+.trust-badge dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.trust-badge [data-field="thumbprint"], .trust-badge [data-field="kid"] { font-family: var(--mono); }
+.trust-badge[data-expired="true"] [data-field="expires_at"] { color: var(--unconfirmed); }
+
 /* The time left on a confirmed offer. */
 /* 20px, as the other cells of the row, so the countdown sits on the row's text line. */
 .expiry { display: block; color: var(--confirmed); font-family: var(--mono); font-size: 12px; line-height: 20px; }

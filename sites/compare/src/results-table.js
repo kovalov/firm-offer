@@ -5,6 +5,7 @@
 
 import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
+import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
@@ -102,6 +103,7 @@ export function expiryText(expiresAt, now = Date.now()) {
 }
 
 function updateCountdowns(root, onExpire) {
+  for (const details of root.querySelectorAll("details.trust-badge")) markBadgeExpiry(details);
   const spans = [...root.querySelectorAll(".expiry[data-expires-at]")];
   const expired = [];
   for (const span of spans) {
@@ -137,7 +139,8 @@ function noteWithExpiry(filterText, expiresAt) {
   return td;
 }
 
-function rowElement(row) {
+// openBadges: the refs of the rows whose "Signature verified" disclosure is open.
+function rowElement(row, openBadges = new Set()) {
   const tr = document.createElement("tr");
   tr.dataset.shop = row.shop;
   tr.dataset.state = row.state;
@@ -158,6 +161,7 @@ function rowElement(row) {
   if (row.state === "confirmed") {
     const { statement } = row;
     tr.dataset.ref = row.ref;
+    if (row.key) state.append(trustBadge(row, { open: openBadges.has(row.ref) }));
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
@@ -250,7 +254,9 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   const parts = [request.product, `delivery to ${request.city}`];
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
-  body.replaceChildren(...rows.map(rowElement));
+  // A new table keeps each "Signature verified" disclosure open that was open before.
+  const openBadges = new Set([...body.querySelectorAll("details.trust-badge[open]")].map((details) => details.dataset.ref));
+  body.replaceChildren(...rows.map((row) => rowElement(row, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${rows.length} shop(s) checked.`;

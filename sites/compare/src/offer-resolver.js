@@ -8,6 +8,7 @@
 // in this message holds it. The shop name in the model's text is never used.
 
 import { ActionBridgeClient } from "./runtime/action-transport.js";
+import { jwkThumbprint, keyForKid } from "./shared/jwk-thumbprint.js";
 import { verifyEnvelope } from "./shared/offer.js";
 import { normalizeRef } from "./shared/ref.js";
 
@@ -72,6 +73,14 @@ export async function readKeys(shop) {
   }
 }
 
+/**
+ * Describe the key that verified an offer: { kid, thumbprint, url }.
+ */
+async function checkedKey(shop, keys, kid) {
+  const jwk = keyForKid(keys, kid);
+  return { kid, thumbprint: await jwkThumbprint(jwk), url: new URL(KEY_PATH, shop.origin).href };
+}
+
 async function resolveShop(shop, host, modelRefs, gate, now) {
   const unconfirmed = (reason) => ({ shop, state: "unconfirmed", reason });
   const replies = gate.replies(host);
@@ -100,7 +109,8 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
     if (!envelope || envelope.found === false) continue;
     keys ??= await readKeys(shop);
     if (!keys) return unconfirmed("key_unavailable");
-    const result = await verifyEnvelope(envelope, { expectedShop: shop.origin, keys, now: now() });
+    const checkedAt = now();
+    const result = await verifyEnvelope(envelope, { expectedShop: shop.origin, keys, now: checkedAt });
     if (result.state === "unconfirmed") {
       last = unconfirmed(result.reason);
       continue;
@@ -112,7 +122,9 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
       continue;
     }
     // The page keeps the envelope as the shop signed it: the ledger server checks it again.
-    return { shop, state: result.state, statement: result.statement, ref, envelope };
+    // It also keeps the key that passed the check, so the page shows that key, not the
+    // result of a second key request.
+    return { shop, state: result.state, statement: result.statement, ref, envelope, key: await checkedKey(shop, keys, envelope.kid), verifiedAt: checkedAt.toISOString() };
   }
   return last;
 }
@@ -129,8 +141,10 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
  * shops: [{ id, name, origin }] from shops.js.
  * gate: the consent gate of this page.
  * Return a Map shopOrigin -> RowResult. A RowResult is { shop, state, reason } for
- * "unconfirmed", or { shop, state, statement, ref, envelope } for "confirmed" and
- * "out_of_stock". envelope is the signed envelope of the shop, without a change.
+ * "unconfirmed", or { shop, state, statement, ref, envelope, key, verifiedAt } for
+ * "confirmed" and "out_of_stock". envelope is the signed envelope of the shop, without a
+ * change. key is { kid, thumbprint, url } of the key that passed the check, and verifiedAt
+ * the ISO time of the check.
  * Shops that this message did not ask get no row.
  */
 export async function resolveRefs(refs, shops, gate, { now = () => new Date() } = {}) {
