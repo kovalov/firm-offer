@@ -67,6 +67,7 @@ button { font: inherit; }
 #request-form button:hover:not(:disabled), #ledger-confirm:hover { background: var(--accent-hover); }
 #request-form button:active:not(:disabled), #ledger-confirm:active { transform: scale(0.98); }
 #request-form button:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
+#model-notice { grid-column: 1 / -1; margin: 0; padding: 12px 14px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--stock); font-size: 14px; line-height: 20px; }
 :where(input, select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The results: one card under the form. */

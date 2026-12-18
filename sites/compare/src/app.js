@@ -10,6 +10,7 @@
 
 import { installConsentGate } from "./consent-gate.js";
 import { installLedgerPanel } from "./ledger-panel.js";
+import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -92,6 +93,7 @@ async function start() {
   const { engine, trace } = booted;
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
+  installModelNotice(trace, document.querySelector("#model-notice"));
   // Mounting the chat set the runtime's window prompt. The Reserve button needs its own.
   installReserveWindow();
 
