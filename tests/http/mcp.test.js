@@ -172,6 +172,24 @@ describe("ledger MCP server", () => {
     assert.equal(validate(demo.result.structuredContent), true, JSON.stringify(validate.errors));
   });
 
+  test("get_shop_promises output with an option promise passes the output schema", async () => {
+    const shop = "https://option-set.example";
+    const statement = {
+      v: 1, kind: "offer", ref: "OPTREF22", shop, item: { id: "sx-200", title: "Sonar SX-200" },
+      price: { amount_minor: 20900, currency: "EUR" }, delivery_date: "2026-12-20",
+      issued_at: "2026-12-18T10:00:00.000Z", expires_at: "2026-12-18T10:30:00.000Z", alternative: null,
+      set: "5HJ8KPQA", terms: "express",
+    };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop}', 'OPTREF22', '${JSON.stringify(statement)}', 'sig', '2026-12-18T10:01:00.000Z')`,
+    );
+    const { answer: listed } = await rpc("tools/list", {});
+    const validate = new Ajv2020({ strict: false }).compile(listed.result.tools[0].outputSchema);
+    const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop } });
+    assert.equal(answer.result.structuredContent.count, 1);
+    assert.equal(validate(answer.result.structuredContent), true, JSON.stringify(validate.errors));
+  });
+
   test("a shop with no records gets count 0", async () => {
     const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop: "https://cornergadget-shop.pages.dev" } });
     assert.equal(answer.result.isError, false);
