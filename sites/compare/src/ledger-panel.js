@@ -84,7 +84,11 @@ function ledgerText(summary) {
   if (!summary || summary.status === "loading") return "…";
   if (summary.status === "error") return "Not available";
   let text = `${summary.count} promise(s)`;
-  if (summary.kept + summary.broken > 0) text += `: ${summary.kept} kept, ${summary.broken} broken`;
+  const parts = [];
+  if (summary.kept + summary.broken > 0) parts.push(`${summary.kept} kept, ${summary.broken} broken`);
+  // Overdue: the delivery date passed and nobody reported the outcome (the ledger watchdog).
+  if (summary.overdue > 0) parts.push(`${summary.overdue} overdue (no reported outcome)`);
+  if (parts.length > 0) text += `: ${parts.join(", ")}`;
   const demo = summary.demo;
   if (demo?.count > 0) text += ` · demo data: ${demo.count} promise(s), ${demo.kept} kept, ${demo.broken} broken`;
   return text;
@@ -110,7 +114,7 @@ export function installLedgerPanel(section, { currentRows }) {
   const confirm = section.querySelector("#ledger-confirm");
   const cancel = section.querySelector("#ledger-cancel");
 
-  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, demo }.
+  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo }.
   const summaries = new Map();
   // The promises that this page recorded, by recordKey(shop, ref).
   const recorded = new Set();
@@ -150,8 +154,8 @@ export function installLedgerPanel(section, { currentRows }) {
     summaries.set(shop, { status: "loading" });
     redraw();
     try {
-      const { count, kept, broken, demo } = await readShopPromises(shop);
-      summaries.set(shop, { status: "ok", count, kept, broken, demo });
+      const { count, kept, broken, overdue, demo } = await readShopPromises(shop);
+      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo });
     } catch (error) {
       console.warn("The ledger did not answer for", shop, error);
       summaries.set(shop, { status: "error" });
