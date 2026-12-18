@@ -289,13 +289,29 @@ async function readChain(request, env) {
 }
 
 /**
+ * Return the time of the last watchdog run, or null. The query is apart from the ledger
+ * reads: before migration 0004 the table does not exist, and the ledger must still answer.
+ */
+async function lastWatchdogRun(env) {
+  try {
+    const row = await env.DB.prepare("SELECT last_run_at FROM watchdog_runs WHERE id = 1").first();
+    return row?.last_run_at ?? null;
+  } catch (error) {
+    log("watchdog_runs_unavailable", { message: String(error?.message ?? error) });
+    return null;
+  }
+}
+
+/**
  * Read the counts and the latest promises of one shop. The GET route and the MCP tool
  * get_shop_promises (mcp.js) give the same answer.
  *
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
- * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }, or null
- *   when shop is not a bare origin. Each promise has demo and outcome_source.
+ * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
+ *   promises }, or null when shop is not a bare origin. Each promise has demo and outcome_source.
+ *   watchdog.last_run_at is the time of the last watchdog run that ended without an error (watchdog.js),
+ *   or null.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
@@ -330,7 +346,8 @@ export async function shopPromises(env, shop) {
       outcome_source: row.outcome_source,
     };
   });
-  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, promises };
+  const watchdog = { last_run_at: await lastWatchdogRun(env) };
+  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, watchdog, promises };
 }
 
 async function readPromises(request, env) {

@@ -193,4 +193,27 @@ describe("ledger A2A endpoint", () => {
     const allowed = preflight.headers.get("access-control-allow-headers").toLowerCase().split(/\s*,\s*/);
     for (const header of ["content-type", "a2a-version", "a2a-extensions"]) assert.ok(allowed.includes(header), header);
   });
+
+  // This test writes a watchdog run, so it is the last one: the texts above have no run.
+  test("the summary names overdue promises without an outcome and the time of the last watchdog run", async () => {
+    const shop = "https://overdue-shop.example";
+    const statement = {
+      v: 1, kind: "offer", ref: "OVERDUE2", shop, item: { id: "sx-200", title: "Sonar SX-200" },
+      price: { amount_minor: 18900, currency: "EUR" }, delivery_date: "2026-12-10",
+      issued_at: "2026-12-08T10:00:00.000Z", expires_at: "2026-12-08T10:30:00.000Z", alternative: null,
+    };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at, outcome, outcome_source) VALUES ('${shop}', 'OVERDUE2', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z', 'overdue_unknown', 'watchdog')`,
+    );
+    await worker.query("INSERT OR REPLACE INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, '2026-12-11T12:17:00.000Z', 1)");
+    const { answer } = await rpc("SendMessage", userMessage([{ text: `Is ${shop} reliable?` }]));
+    const text = answer.result.message.parts.find((part) => "text" in part);
+    assert.equal(
+      text.text,
+      `${shop}: 1 signed promises in the Firm Offer ledger: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
+        "1 overdue: the delivery date passed and nobody reported the outcome. This is not a broken promise. " +
+        "Demo data, added by the operator and not signed by the shop: 0 promises, 0 kept, 0 broken. " +
+        "The watchdog last checked the ledger at 2026-12-11T12:17:00.000Z.",
+    );
+  });
 });
