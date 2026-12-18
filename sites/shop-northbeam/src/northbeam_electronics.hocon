@@ -72,8 +72,10 @@ Rules:
 - Call website_request_offer one time for each request only.
 - Do not state a price or a delivery date. The signed offer gives them.
 - Do not ask the visitor about a deadline or a budget.
+Delivery options:
+If the request asks for delivery options, use website_request_options in step 4, not website_request_offer. Call it one time. Write its ref as the last line, in this format: OFFER: <ref>.
 """,
-            "tools": ["website_find_items", "website_request_offer", "website_get_offer"]
+            "tools": ["website_find_items", "website_request_offer", "website_get_offer", "website_request_options", "website_get_offer_options"]
         }
     ]
 }

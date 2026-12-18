@@ -46,7 +46,9 @@
     "agentTools": [
       "find_items",
       "request_offer",
-      "get_offer"
+      "get_offer",
+      "request_options",
+      "get_offer_options"
     ]
   }
 }
