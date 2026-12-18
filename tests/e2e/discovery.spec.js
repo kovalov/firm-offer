@@ -59,5 +59,5 @@ test("the A2A Agent Card is JSON, and its JSON-RPC interface answers SendMessage
   expect(result.message.role).toBe("ROLE_AGENT");
   const data = result.message.parts.find((part) => "data" in part);
   expect(data.data.shop).toBe("http://127.0.0.1:8791");
-  expect(data.data.demo).toBe(true);
+  expect(data.data.demo).toEqual({ count: expect.any(Number), kept: expect.any(Number), broken: expect.any(Number) });
 });

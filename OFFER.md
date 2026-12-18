@@ -155,9 +155,7 @@ The comparison site keeps an open ledger of promises.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`).
 
-### Signed reservation answers (draft)
-
-The format below is agreed with the ledger code that is in progress. It is final when that code is in `main`.
+### Signed reservation answers
 
 A shop signs its answer to a reservation with the same key and in the same envelope as its offers:
 
@@ -170,9 +168,12 @@ The ledger finds the promise by `shop` and `ref` and checks the signature with t
 
 - `reservation` before `expires_at`: the promise is `kept`.
 - `reservation_refused` before `expires_at`, with a reason other than `duplicate`: the promise is `broken`.
-- When there are two answers, the answer with the earliest `answered_at` decides.
+- An answer at or after `expires_at`, or a `duplicate` refusal, gives no outcome.
+- A signed `broken` is final. A `broken` with an earlier `answered_at` replaces a `kept`.
 
-Limits: a shop that does not sign a refusal gets no outcome, not `broken`. Anybody can ask for more offers than a shop has units, and a shop can reserve its own offers. Seeded demo outcomes are counted apart from signed ones.
+`verifyAnswer` in `shared/offer.js` checks an answer envelope. The ledger route is `POST /ledger/answers { answer }`.
+
+Limits: a shop that answers `duplicate` or does not sign a refusal gets no outcome, not `broken`. The shop sets `answered_at` with its own clock. Anybody can ask for more offers than a shop has units, and a shop can reserve its own offers. Seeded demo outcomes are counted apart from signed ones.
 
 ## 9. Test vector
 

@@ -131,10 +131,16 @@ describe("ledger MCP server", () => {
     assert.equal(result.content[0].type, "text");
     assert.deepEqual(JSON.parse(result.content[0].text), expected);
     assert.equal(result.structuredContent.shop, DEMO_VOLTA);
-    assert.equal(result.structuredContent.count, 5);
-    assert.equal(result.structuredContent.kept, 4);
-    assert.equal(result.structuredContent.broken, 1);
-    assert.equal(result.structuredContent.demo, true);
+    // The seeded records are demo data: they count apart from the signed promises.
+    assert.equal(result.structuredContent.count, 0);
+    assert.equal(result.structuredContent.kept, 0);
+    assert.equal(result.structuredContent.broken, 0);
+    assert.equal(result.structuredContent.overdue, 0);
+    assert.deepEqual(result.structuredContent.demo, { count: 5, kept: 4, broken: 1 });
+    for (const promise of result.structuredContent.promises) {
+      assert.equal(promise.demo, true);
+      assert.equal(promise.outcome_source, "demo");
+    }
   });
 
   test("a promise from the MCP tool has no ref, signature or city", async () => {
@@ -263,8 +269,8 @@ describe("ledger MCP server", () => {
     assert.deepEqual(tools.map((tool) => tool.name), ["get_shop_promises"]);
     const text = await client.callTool("get_shop_promises", { shop: DEMO_VOLTA });
     const record = JSON.parse(text);
-    assert.equal(record.count, 5);
-    assert.equal(record.demo, true);
+    assert.equal(record.count, 0);
+    assert.deepEqual(record.demo, { count: 5, kept: 4, broken: 1 });
     const error = await client.callTool("get_shop_promises", { shop: "not an origin" });
     assert.match(error, /^MCP tool error: /);
   });

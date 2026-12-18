@@ -293,7 +293,7 @@ describe("promise ledger", () => {
     assert.equal(statement.price.amount_minor, envelope.statement.price.amount_minor);
   });
 
-  test("GET ?shop= returns count, kept, broken, demo:true and promises without city or signature", async () => {
+  test("GET ?shop= returns signed counts, demo counts and promises without city or signature", async () => {
     const response = await getPromises(worker, shop.origin);
     assert.equal(response.status, 200);
     const body = await response.json();
@@ -303,7 +303,8 @@ describe("promise ledger", () => {
     assert.ok(body.count >= 3);
     assert.equal(body.kept, 0);
     assert.equal(body.broken, 0);
-    assert.equal(body.demo, true);
+    assert.equal(body.overdue, 0);
+    assert.deepEqual(body.demo, { count: 0, kept: 0, broken: 0 });
     assert.equal(body.promises.length, body.count);
     for (const promise of body.promises) {
       assert.equal(Object.hasOwn(promise, "city"), false);
@@ -311,6 +312,8 @@ describe("promise ledger", () => {
       // With the ref, anyone can get the full envelope, city included, from the shop.
       assert.equal(Object.hasOwn(promise, "ref"), false);
       assert.equal(promise.outcome, null);
+      assert.equal(promise.outcome_source, null);
+      assert.equal(promise.demo, false);
       assert.ok(promise.item && promise.price && promise.delivery_date && promise.expires_at && promise.recorded_at);
     }
     assert.ok(!JSON.stringify(body).includes("Odesa"));
@@ -335,14 +338,16 @@ describe("promise ledger", () => {
     }
   });
 
-  test("the demo seed gives kept and broken counts for the demo shops", async () => {
+  test("the demo seed counts apart from signed records and marks each demo promise", async () => {
     await worker.runFile(fileURLToPath(SEED_FILE));
     const body = await (await getPromises(worker, DEMO_VOLTA)).json();
-    assert.ok(body.count > 0);
-    assert.ok(body.kept > 0);
-    assert.ok(body.broken > 0);
-    assert.equal(body.kept + body.broken <= body.count, true);
-    assert.equal(body.demo, true);
+    assert.deepEqual({ count: body.count, kept: body.kept, broken: body.broken, overdue: body.overdue }, { count: 0, kept: 0, broken: 0, overdue: 0 });
+    assert.deepEqual(body.demo, { count: 5, kept: 4, broken: 1 });
+    assert.equal(body.promises.length, 5);
+    for (const promise of body.promises) {
+      assert.equal(promise.demo, true);
+      assert.equal(promise.outcome_source, "demo");
+    }
   });
 
   test("POST from an origin other than the comparison site gets no CORS header", async () => {
