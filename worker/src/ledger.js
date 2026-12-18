@@ -19,6 +19,7 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { verifyEnvelope } from "../../shared/offer.js";
+import { readLimited } from "./body.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 
@@ -60,33 +61,6 @@ function writeCors(request, env) {
 }
 
 const READ_CORS = { "Access-Control-Allow-Origin": "*" };
-
-/**
- * Read a body as text. Return null when it has more than maxBytes bytes.
- */
-async function readLimited(body, maxBytes) {
-  if (!body) return "";
-  const reader = body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
-}
 
 /**
  * Return the origin when the text is a bare origin, such as https://shop.example.
@@ -186,10 +160,16 @@ async function recordPromise(request, env) {
   return json(200, { id: existing.id, duplicate: true }, cors);
 }
 
-async function readPromises(request, env) {
-  const shop = new URL(request.url).searchParams.get("shop");
-  if (!bareOrigin(shop)) return json(400, { error: "bad_request" }, READ_CORS);
-
+/**
+ * Read the counts and the latest promises of one shop. The GET route and the MCP tool
+ * get_shop_promises (mcp.js) give the same answer.
+ *
+ * :param env: The Worker environment with DB.
+ * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
+ * :returns: { shop, count, kept, broken, demo: true, promises }, or null when shop is not a bare origin.
+ */
+export async function shopPromises(env, shop) {
+  if (!bareOrigin(shop)) return null;
   const [counts, latest] = await env.DB.batch([
     env.DB.prepare(
       `SELECT COUNT(*) AS count,
@@ -215,7 +195,13 @@ async function readPromises(request, env) {
       outcome: row.outcome,
     };
   });
-  return json(200, { shop, count, kept, broken, demo: true, promises }, READ_CORS);
+  return { shop, count, kept, broken, demo: true, promises };
+}
+
+async function readPromises(request, env) {
+  const answer = await shopPromises(env, new URL(request.url).searchParams.get("shop"));
+  if (!answer) return json(400, { error: "bad_request" }, READ_CORS);
+  return json(200, answer, READ_CORS);
 }
 
 /**
