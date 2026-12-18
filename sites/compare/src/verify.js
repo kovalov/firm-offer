@@ -9,7 +9,7 @@
 // the visitor decides to contact that site.
 
 import { readKeys, readOffers } from "./offer-resolver.js";
-import { checkOffer, offerLink, parseOfferInput } from "./shared/offer-verify.js";
+import { checkOffer, isLocalHost, offerLink, parseOfferInput } from "./shared/offer-verify.js";
 import { SHOPS } from "./shops.js";
 
 const REASONS = {
@@ -25,12 +25,15 @@ const REASONS = {
 };
 
 const VERDICTS = {
-  confirmed: "Confirmed: the shop signed this offer",
-  out_of_stock: "Signed: the shop says that the item is out of stock",
-  expired: "Signature valid: the offer expired",
-  unconfirmed: "Not confirmed",
-  invalid: "Not checked",
+  confirmed: (host) => `Confirmed: ${host} signed this offer`,
+  out_of_stock: (host) => `Signed: ${host} says that the item is out of stock`,
+  expired: () => "Signature valid: the offer expired",
+  unconfirmed: () => "Not confirmed",
+  invalid: () => "Not checked",
 };
+const KEY_TIMEOUT_MS = 15_000;
+// The deployed page checks only shops on https. A page on this computer also checks local shops.
+const allowLocalHttp = isLocalHost(location.hostname);
 
 const form = document.querySelector("#verify-form");
 const input = document.querySelector("#offer-input");
@@ -41,6 +44,12 @@ const reason = document.querySelector("#verify-reason");
 const details = document.querySelector("#verify-details");
 const share = document.querySelector("#verify-share");
 const shareLink = document.querySelector("#verify-share-link");
+const originNote = document.querySelector("#verify-origin-note");
+const pending = document.querySelector("#verify-pending");
+
+function isSiteShop(origin) {
+  return SHOPS.some((shop) => shop.origin === origin);
+}
 
 function shopName(origin) {
   return SHOPS.find((shop) => shop.origin === origin)?.name ?? new URL(origin).host;
@@ -52,7 +61,12 @@ async function readOffer(origin, ref) {
 }
 
 function readShopKeys(origin) {
-  return readKeys({ origin, name: shopName(origin) });
+  // A key server that does not answer must not keep the page waiting.
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), KEY_TIMEOUT_MS);
+  });
+  return Promise.race([readKeys({ origin, name: shopName(origin) }), timeout]).finally(() => clearTimeout(timer));
 }
 
 function formatPrice(price) {
@@ -84,7 +98,12 @@ function show(result) {
   const key = result.state === "unconfirmed" && result.reason === "expired" ? "expired" : result.state;
   section.hidden = false;
   section.dataset.state = key;
-  verdict.textContent = VERDICTS[key];
+  verdict.textContent = VERDICTS[key](result.shop ? new URL(result.shop).host : "");
+  // A valid signature proves only which site signed. Say so for a site that this page does not list.
+  originNote.hidden = !(result.signatureValid && result.shop && !isSiteShop(result.shop));
+  originNote.textContent = originNote.hidden
+    ? ""
+    : `${new URL(result.shop).host} is not one of the shops on Firm Offer. The check proves only that this site signed the offer. It does not tell you whether you can trust the site.`;
   reason.textContent = result.reason ? REASONS[result.reason] ?? result.reason : "";
   reason.hidden = !result.reason;
   details.replaceChildren();
@@ -117,11 +136,13 @@ function show(result) {
 }
 
 async function run() {
+  pending.hidden = true;
+  section.hidden = true;
   button.disabled = true;
   section.setAttribute("aria-busy", "true");
   try {
-    const parsed = parseOfferInput(input.value);
-    show(await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date() }));
+    const parsed = parseOfferInput(input.value, { allowLocalHttp });
+    show(await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date(), allowLocalHttp }));
   } finally {
     section.removeAttribute("aria-busy");
     button.disabled = false;
@@ -136,9 +157,16 @@ form.addEventListener("submit", (event) => {
 const fromLink = new URLSearchParams(location.search).get("offer");
 if (fromLink) {
   input.value = fromLink;
-  const parsed = parseOfferInput(fromLink);
-  const ownShop = parsed.kind === "link" && SHOPS.some((shop) => shop.origin === parsed.origin);
-  if (ownShop) run();
-  else button.focus();
+  const parsed = parseOfferInput(fromLink, { allowLocalHttp });
+  if (parsed.kind === "link" && isSiteShop(parsed.origin)) {
+    run();
+  } else {
+    // Another site: the visitor sees which site the check contacts and decides.
+    if (parsed.kind === "link") {
+      pending.textContent = `This check contacts ${parsed.origin}, which is not one of the shops on Firm Offer. Click "Check the offer" to start.`;
+      pending.hidden = false;
+    }
+    button.focus();
+  }
 }
 document.documentElement.dataset.ready = "true";

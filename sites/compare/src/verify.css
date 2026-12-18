@@ -32,6 +32,8 @@ main { display: grid; gap: 24px; padding-bottom: 48px; max-width: 880px; }
 [data-state="unconfirmed"] .verdict, [data-state="invalid"] .verdict { color: var(--unconfirmed); }
 [data-state="unconfirmed"] .verdict::before, [data-state="invalid"] .verdict::before { content: "\2715"; background: var(--unconfirmed); }
 #verify-reason { margin: 8px 0 0; color: var(--text-2); }
+#verify-origin-note { margin: 8px 0 0; color: var(--stock); }
+#verify-pending { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--stock); overflow-wrap: anywhere; }
 
 #verify-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0 0; }
 #verify-details dt { font-size: 14px; line-height: 20px; color: var(--muted); }

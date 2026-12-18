@@ -6,7 +6,7 @@ A firm offer is a statement that a shop signs before the buyer pays:
 
 > I have this item in stock. I sell it at this price. I deliver it to this city by this date. This promise is valid until this time.
 
-Any program can check the signature with the shop's public key. A language model does not take part in the check. This file describes the statement, the signature, the public key and the check. A shop can add firm offers to its own site from this file alone.
+Any program can check the signature with the shop's public key. A language model does not take part in the check. This file describes the statement, the signature, the public key and the check. A shop can add firm offers to its own site with this file and the reference code.
 
 The reference code is in this repository:
 
@@ -97,12 +97,14 @@ A signing shop gives each offer at the offer link:
 GET <shop origin>/api/offers/<ref>
 ```
 
-The answer is the envelope, or `404 {"found": false}`.
+The answer is the envelope, or `404 {"found": false}`. The reference shop sends no CORS header on this route, so a page on another origin cannot read it. A program outside a browser can.
 
 An agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) runtime gives two read actions through its action bridge:
 
 - `request_offer { item_id, city }` signs a new offer from live stock and returns `{ ref, kind }`. It changes no stock.
-- `get_offer { ref }` returns the envelope, or `{ "found": false }`.
+- `get_offer { ref }` returns the envelope, or `{ "found": false }`. The reference shop lets any origin call it (`callerOrigins: ["*"]`).
+
+The comparison page and the check page read offers only through `get_offer` of the shop's bridge. A shop that has only the GET route can be checked in Node (section 10), but not on these pages.
 
 The comparison site never takes an offer from a model's text. The model carries only the short `ref`. The page reads the envelope from the shop's bridge itself.
 
@@ -112,7 +114,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 
 1. If there is no envelope, or the shop answered `found: false`, the reason is `offer_not_found`.
 2. `statement` MUST be an object, `kid` a string, `signature` strict base64url of 64 bytes. If not, the reason is `bad_signature`.
-3. Read the key file from the expected shop origin. Find the key with the same `kid`, `kty: "OKP"` and `crv: "Ed25519"`. If there is no such key, the reason is `key_unavailable`.
+3. Read the key file from the expected shop origin. Find the key with the same `kid`, `kty: "OKP"` and `crv: "Ed25519"`, and an `x` of 32 bytes. If there is no such key, the reason is `key_unavailable`.
 4. Check the Ed25519 signature over the canonical text of `statement`. If it fails, the reason is `bad_signature`.
 5. Check the fields of section 1. If a field is wrong, the reason is `bad_signature`: the shop signed a statement that is not a valid offer.
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
@@ -120,7 +122,9 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
-Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. The key then comes from that site, so only that site can sign for it.
+Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. The key then comes from that site, so only that site can sign for it. If `statement.shop` is not such an origin, the reason is `wrong_shop`, and the checker sends no request.
+
+A valid signature proves which site signed the offer. It does not prove that you can trust that site. The check page says so for a site that is not one of the Firm Offer shops.
 
 ## 7. Three states
 
@@ -213,7 +217,7 @@ On the web: open the check page of the comparison site and paste an offer link o
 https://firm-offer.pages.dev/verify.html?offer=<offer link>
 ```
 
-The page uses `verifyEnvelope` of the comparison site. It reads the offer and the key from the shop's own site and sends nothing else.
+The page uses `verifyEnvelope` of the comparison site. It reads the offer through the shop's bridge (`get_offer`) and the key from the shop's own site, and sends nothing else. A link to the check page starts the check at once only for a Firm Offer shop. For another site, the page shows which site it will contact and waits for a click. The deployed page checks only shops on `https`.
 
 In Node 22 or later:
 

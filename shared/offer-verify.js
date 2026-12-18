@@ -15,6 +15,10 @@ export const KEY_PATH = "/.well-known/firm-offer-key.json";
 const OFFER_PATH = /^\/api\/offers\/([A-Za-z0-9]{8})\/?$/;
 const CHECK_PAGE_PATH = /\/verify(?:\.html)?$/;
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+// An Ed25519 signature has 64 bytes: 86 characters of base64url without padding.
+const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{86}$/;
+// Characters that the URL parser removes or that hide part of a link in the text field.
+const HIDDEN_CHARACTERS = /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200d\u2060\ufeff]/;
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -29,20 +33,28 @@ function parseUrl(text) {
 }
 
 /**
- * A shop must be on https. Plain http is allowed only for a shop on this computer.
+ * True when a page on this host may check shops on plain http on this computer.
  */
-function allowedScheme(url) {
-  return url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
+export function isLocalHost(hostname) {
+  return LOCAL_HOSTS.has(hostname);
+}
+
+/**
+ * A shop must be on https. Plain http is allowed only for a shop on this computer, and only
+ * when the check page itself runs on this computer (allowLocalHttp).
+ */
+function allowedScheme(url, allowLocalHttp) {
+  return url.protocol === "https:" || (allowLocalHttp && url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
 }
 
 /**
  * Return the value when it is a bare shop origin, such as "https://shop.example".
  * Otherwise return null.
  */
-export function shopOrigin(value) {
+export function shopOrigin(value, { allowLocalHttp = false } = {}) {
   if (typeof value !== "string") return null;
   const url = parseUrl(value);
-  if (!url || !allowedScheme(url) || url.username || url.password) return null;
+  if (!url || !allowedScheme(url, allowLocalHttp) || url.username || url.password) return null;
   return url.origin === value ? value : null;
 }
 
@@ -53,10 +65,14 @@ export function offerLink(origin, ref) {
   return `${origin}/api/offers/${ref}`;
 }
 
-function parseOfferUrl(text) {
+function parseOfferUrl(text, allowLocalHttp) {
+  if (HIDDEN_CHARACTERS.test(text)) return null;
   const url = parseUrl(text);
-  if (!url || !allowedScheme(url) || url.username || url.password || url.search || url.hash) return null;
+  if (!url || !allowedScheme(url, allowLocalHttp) || url.username || url.password || url.search || url.hash) return null;
   if (text.includes("?") || text.includes("#")) return null;
+  // The origin must be the text that the visitor sees. The URL parser changes some hosts:
+  // it makes U+3002 a dot and writes other letters as punycode.
+  if (!text.toLowerCase().startsWith(`${url.origin}/`)) return null;
   const match = url.pathname.match(OFFER_PATH);
   const ref = match?.[1].toUpperCase();
   if (!ref || !REF_PATTERN.test(ref)) return null;
@@ -68,7 +84,7 @@ function parseOfferUrl(text) {
  * with ?offer=<offer link>. Return { kind: "envelope", envelope }, { kind: "link", origin, ref }
  * or { kind: "invalid", reason }. This function never throws.
  */
-export function parseOfferInput(text) {
+export function parseOfferInput(text, { allowLocalHttp = false } = {}) {
   const notLink = { kind: "invalid", reason: "not_an_offer_link" };
   if (typeof text !== "string") return notLink;
   const value = text.trim();
@@ -82,13 +98,13 @@ export function parseOfferInput(text) {
     if (!isPlainObject(envelope) || !isPlainObject(envelope.statement)) return { kind: "invalid", reason: "not_an_envelope" };
     return { kind: "envelope", envelope };
   }
-  const direct = parseOfferUrl(value);
+  const direct = parseOfferUrl(value, allowLocalHttp);
   if (direct) return direct;
   // A link to the check page carries one offer link. It never carries another check page link.
   const page = parseUrl(value);
   if (page && CHECK_PAGE_PATH.test(page.pathname)) {
     const inner = page.searchParams.get("offer");
-    const parsed = inner === null ? null : parseOfferUrl(inner.trim());
+    const parsed = inner === null ? null : parseOfferUrl(inner.trim(), allowLocalHttp);
     if (parsed) return parsed;
   }
   return notLink;
@@ -111,7 +127,7 @@ function publicKey(keys, kid) {
  * the offer contract. That is also true for an offer that expired. statement is given only
  * when signatureValid is true. This function never throws.
  */
-export async function checkOffer(input, { readOffer, readKeys, now = new Date() } = {}) {
+export async function checkOffer(input, { readOffer, readKeys, now = new Date(), allowLocalHttp = false } = {}) {
   if (input?.kind !== "link" && input?.kind !== "envelope") {
     return { state: "invalid", reason: input?.reason ?? "not_an_offer_link", signatureValid: false };
   }
@@ -129,13 +145,17 @@ export async function checkOffer(input, { readOffer, readKeys, now = new Date() 
     if (!isPlainObject(envelope) || envelope.found === false) return unconfirmed("offer_not_found");
   } else {
     envelope = input.envelope;
-    shop = shopOrigin(envelope?.statement?.shop);
+    shop = shopOrigin(envelope?.statement?.shop, { allowLocalHttp });
     ref = typeof envelope?.statement?.ref === "string" ? envelope.statement.ref : undefined;
     // Without a shop origin there is no address for the key. The check asks no site.
     if (!shop) return { state: "unconfirmed", reason: "wrong_shop", signatureValid: false, ref };
   }
 
   const base = { shop, ref, keyUrl: `${shop}${KEY_PATH}` };
+  // Step 2 of OFFER.md comes before the key read: a malformed envelope needs no request.
+  if (!isPlainObject(envelope.statement) || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
+    return { ...base, state: "unconfirmed", reason: "bad_signature", signatureValid: false };
+  }
   let keys;
   try {
     keys = await readKeys(shop);

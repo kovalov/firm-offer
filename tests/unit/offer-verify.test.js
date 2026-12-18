@@ -111,13 +111,33 @@ test("parseOfferInput refuses links that are not offer links", () => {
   }
 });
 
-test("parseOfferInput accepts http only for a shop on this computer", () => {
-  assert.deepEqual(parseOfferInput("http://127.0.0.1:8791/api/offers/7KQ2MXRA"), {
+test("parseOfferInput accepts http for a shop on this computer only when the page allows it", () => {
+  const local = { allowLocalHttp: true };
+  assert.deepEqual(parseOfferInput("http://127.0.0.1:8791/api/offers/7KQ2MXRA", local), {
     kind: "link",
     origin: "http://127.0.0.1:8791",
     ref: "7KQ2MXRA",
   });
-  assert.deepEqual(parseOfferInput("http://localhost:8791/api/offers/7KQ2MXRA").kind, "link");
+  assert.equal(parseOfferInput("http://localhost:8791/api/offers/7KQ2MXRA", local).kind, "link");
+  // The deployed page refuses http, also for this computer.
+  assert.equal(parseOfferInput("http://127.0.0.1:8791/api/offers/7KQ2MXRA").kind, "invalid");
+});
+
+test("parseOfferInput refuses a link whose origin differs from the text that the visitor sees", () => {
+  const hidden = [
+    // Line breaks and tabs inside the host: the URL parser removes them.
+    "https://voltaudio-shop.pages.dev\n\n\n\n\n\n.evil.example/api/offers/7KQ2MXRA",
+    "https://voltaudio-shop.pages.dev\t.evil.example/api/offers/7KQ2MXRA",
+    // U+3002 becomes a dot in the host.
+    "https://voltaudio-shop\u3002evil.example/api/offers/7KQ2MXRA",
+    // A host in other letters becomes punycode.
+    "https://v\u043eltaudio-shop.pages.dev/api/offers/7KQ2MXRA",
+  ];
+  for (const text of hidden) {
+    assert.deepEqual(parseOfferInput(text), { kind: "invalid", reason: "not_an_offer_link" }, JSON.stringify(text));
+    const page = `https://firm-offer.pages.dev/verify.html?offer=${encodeURIComponent(text)}`;
+    assert.deepEqual(parseOfferInput(page), { kind: "invalid", reason: "not_an_offer_link" }, JSON.stringify(page));
+  }
 });
 
 test("parseOfferInput refuses text that is not a string", () => {
@@ -133,7 +153,7 @@ test("offerLink and parseOfferInput give back the same origin and reference", ()
   fc.assert(
     fc.property(origin, refArbitrary, (shopOrigin, ref) => {
       const normalized = new URL(shopOrigin).origin;
-      assert.deepEqual(parseOfferInput(offerLink(normalized, ref)), { kind: "link", origin: normalized, ref });
+      assert.deepEqual(parseOfferInput(offerLink(normalized, ref), { allowLocalHttp: true }), { kind: "link", origin: normalized, ref });
     }),
   );
 });
@@ -235,6 +255,26 @@ test("checkOffer asks no site when the shop in a pasted statement is not an orig
     assert.equal(result.reason, "wrong_shop", String(shop));
     assert.deepEqual(readers.calls, [], String(shop));
   }
+});
+
+test("checkOffer reports bad_signature for a malformed signature before it reads a key", async () => {
+  for (const changes of [{ signature: "bad" }, { kid: 1 }, { signature: undefined }]) {
+    const readers = shopReaders();
+    const result = await checkOffer({ kind: "envelope", envelope: { ...envelope, ...changes } }, { ...readers, now: NOW });
+    assert.equal(result.reason, "bad_signature", JSON.stringify(changes));
+    assert.deepEqual(readers.calls, [], JSON.stringify(changes));
+  }
+});
+
+test("checkOffer refuses a pasted offer of a shop on this computer unless the page allows it", async () => {
+  const local = "http://127.0.0.1:8791";
+  const signed = await signStatement(offerStatement({ shop: local }), k1.privateJwk, "k1");
+  const readers = shopReaders({ keySets: { [local]: () => keys } });
+  const refused = await checkOffer({ kind: "envelope", envelope: signed }, { ...readers, now: NOW });
+  assert.equal(refused.reason, "wrong_shop");
+  assert.deepEqual(readers.calls, []);
+  const allowed = await checkOffer({ kind: "envelope", envelope: signed }, { ...readers, now: NOW, allowLocalHttp: true });
+  assert.equal(allowed.state, "confirmed");
 });
 
 test("checkOffer reports a valid signature for an offer that expired", async () => {

@@ -5,6 +5,7 @@
 // through the shop's action bridge and the key from the shop's own site, as the
 // comparison page does.
 
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 const COMPARE = "http://localhost:8788";
@@ -46,7 +47,8 @@ test("an offer link of a shop gives a confirmed offer with the signed terms", as
 
   const result = page.locator("#verify-result");
   await expect(result).toHaveAttribute("data-state", "confirmed");
-  await expect(page.locator("#verify-verdict")).toHaveText("Confirmed: the shop signed this offer");
+  await expect(page.locator("#verify-verdict")).toHaveText("Confirmed: 127.0.0.1:8791 signed this offer");
+  await expect(page.locator("#verify-origin-note")).toBeHidden();
   await expect(result).toContainText("Halo H3 (halo-h3)");
   await expect(result).toContainText("€149.00");
   await expect(result).toContainText(envelope.statement.delivery_date);
@@ -74,8 +76,36 @@ test("a link to the check page for another shop waits for a click and asks no si
   await page.goto(`${COMPARE}/verify.html?offer=${encodeURIComponent(link)}`);
   await expect(page.locator("html")).toHaveAttribute("data-ready", "true");
   await expect(page.locator("#offer-input")).toHaveValue(link);
+  await expect(page.locator("#verify-pending")).toHaveText(
+    `This check contacts ${UNKNOWN_SHOP}, which is not one of the shops on Firm Offer. Click "Check the offer" to start.`,
+  );
   await page.waitForTimeout(1000);
   await expect(page.locator("#verify-result")).toBeHidden();
+  expect(asked).toEqual([]);
+});
+
+test("an offer that another site signed is confirmed with a note that the site is not a Firm Offer shop", async ({ page }) => {
+  // The test vector of OFFER.md: shop https://shop.example, valid until 2027-01-10T10:30:00Z.
+  const spec = await readFile(new URL("../../OFFER.md", import.meta.url), "utf8");
+  const block = (name) => JSON.parse(spec.match(new RegExp(`<!-- test-vector:${name} -->\\s*\`\`\`json\\n([\\s\\S]*?)\\n\`\`\``))[1]);
+  await page.clock.setFixedTime(new Date("2027-01-10T10:05:00Z"));
+  await page.route("https://shop.example/.well-known/firm-offer-key.json", (route) =>
+    route.fulfill({ json: block("keys"), headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.goto(`${COMPARE}/verify.html`);
+  await check(page, JSON.stringify(block("envelope")));
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#verify-verdict")).toHaveText("Confirmed: shop.example signed this offer");
+  await expect(page.locator("#verify-origin-note")).toHaveText(/shop\.example is not one of the shops on Firm Offer/);
+});
+
+test("a link with hidden line breaks in the host is refused and asks no site", async ({ page }) => {
+  const asked = [];
+  page.on("request", (request) => {
+    if (request.url().includes("evil.example")) asked.push(request.url());
+  });
+  await check(page, `${VOLTA.replace("http:", "https:")}\n\n\n\n\n\n\n.evil.example/api/offers/7KQ2MXRA`);
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "invalid");
   expect(asked).toEqual([]);
 });
 
@@ -102,7 +132,7 @@ test("a signed out-of-stock answer is shown as signed, not as confirmed", async 
   const { link } = await newOffer(request, "drift-buds-2");
   await check(page, link);
   await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "out_of_stock");
-  await expect(page.locator("#verify-verdict")).toHaveText("Signed: the shop says that the item is out of stock");
+  await expect(page.locator("#verify-verdict")).toHaveText("Signed: 127.0.0.1:8791 says that the item is out of stock");
 });
 
 test("an unknown offer code gives offer_not_found", async ({ page }) => {

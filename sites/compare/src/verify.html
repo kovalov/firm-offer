@@ -21,7 +21,8 @@
       <form id="verify-form">
         <label for="offer-input">Offer link or signed offer (JSON)</label>
         <textarea id="offer-input" name="offer" rows="6" spellcheck="false" autocomplete="off" placeholder="https://voltaudio-shop.pages.dev/api/offers/7KQ2MXRA"></textarea>
-        <p class="hint">An offer link has the form <code>https://&lt;shop&gt;/api/offers/&lt;code&gt;</code>. To check, this page reads the offer and the public key from the shop's own site. It sends nothing else.</p>
+        <p class="hint">An offer link has the form <code>https://&lt;shop&gt;/api/offers/&lt;code&gt;</code>. To check, this page reads the offer through the shop's action bridge and the public key from the shop's own site. It sends nothing else.</p>
+        <p id="verify-pending" role="status" hidden></p>
         <button type="submit">Check the offer</button>
       </form>
     </section>
@@ -30,6 +31,7 @@
       <h2 id="result-heading">Result</h2>
       <p id="verify-verdict" class="verdict"></p>
       <p id="verify-reason"></p>
+      <p id="verify-origin-note" hidden></p>
       <dl id="verify-details"></dl>
       <p id="verify-share" hidden>Link to this check: <a id="verify-share-link"></a></p>
     </section>
