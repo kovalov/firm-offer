@@ -160,6 +160,10 @@ describe("signed outcomes and the ledger chain", () => {
     const earlier = await post(worker, "/ledger/answers", { answer: await answer(statement, { kind: "reservation_refused", reason: "out_of_stock", answered_at: at(5) }) });
     assert.deepEqual(await earlier.json(), { id, outcome: "broken", changed: true });
     assert.equal((await allEntries(worker)).length, before + 1);
+    // A signed "broken" is final: the shop cannot erase it with a reservation answer that it
+    // dates even earlier.
+    const backdated = await post(worker, "/ledger/answers", { answer: await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0003", answered_at: at(1) }) });
+    assert.deepEqual(await backdated.json(), { id, outcome: "broken", changed: false });
   });
 
   test("answers that the ledger refuses", async () => {

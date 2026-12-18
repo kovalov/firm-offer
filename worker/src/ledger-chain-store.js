@@ -164,17 +164,21 @@ export async function appendPromise(env, row) {
 
 /**
  * Decide if a new outcome replaces the current outcome of a promise.
- * A signed answer replaces no outcome, an outcome of the watchdog, and a signed answer with a
- * later answer time. The watchdog sets an outcome only where there is none. A demo promise
- * gets no new outcome.
+ * - A demo promise gets no new outcome.
+ * - The watchdog sets an outcome only where there is none.
+ * - A signed answer replaces no outcome and an outcome of the watchdog.
+ * - A signed "broken" is final. The shop sets answered_at itself, so a signed answer with an
+ *   earlier time must not erase a refusal that the shop signed.
+ * - A signed "broken" with an earlier answered_at replaces a signed "kept": the answer with
+ *   the earliest time decides, also when it comes later.
  */
 function replaces(row, { outcome, source, at }) {
   if (row.demo === 1) return false;
   if (row.outcome === null) return true;
-  if (source === "watchdog") return false;
   if (source !== "signed_answer") return false;
   if (row.outcome_source !== "signed_answer") return true;
-  return Date.parse(at) < Date.parse(row.outcome_at) && outcome !== row.outcome;
+  if (row.outcome === "broken") return false;
+  return outcome === "broken" && Date.parse(at) < Date.parse(row.outcome_at);
 }
 
 /**

@@ -19,7 +19,8 @@
 // - a reservation before expires_at gives "kept";
 // - a refusal before expires_at, for any reason except "duplicate", gives "broken";
 // - an answer at or after expires_at, or a "duplicate" refusal, gives no outcome.
-// The answer with the earliest answered_at decides. Only the comparison site gets CORS.
+// A signed "broken" is final. A "broken" with an earlier answered_at replaces a "kept".
+// Only the comparison site gets CORS.
 //
 // Each recorded promise and each outcome is also an entry of the hash chain
 // (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint
