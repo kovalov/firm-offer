@@ -133,6 +133,11 @@ The script checks the key against `worker/ledger-key.json` when that file exists
 
 **Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. No independent witness signs the checkpoints.
 
+### Open offer format
+
+- [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site with this file and the reference code.
+- The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
+
 ### Model
 
 - By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. When a limit stops a call, the buyer sees a message in text.

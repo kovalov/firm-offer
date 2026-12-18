@@ -41,7 +41,7 @@ export function refsInText(text) {
  * Read the offers with these references from the bridge of one shop.
  * Return a map ref -> envelope or { found: false }.
  */
-async function readOffers(shop, refs) {
+export async function readOffers(shop, refs) {
   const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
   const envelopes = new Map();
   try {
@@ -62,7 +62,7 @@ async function readOffers(shop, refs) {
   return envelopes;
 }
 
-async function readKeys(shop) {
+export async function readKeys(shop) {
   try {
     const response = await fetch(new URL(KEY_PATH, shop.origin).href, { cache: "no-store", credentials: "omit" });
     if (!response.ok) return null;
