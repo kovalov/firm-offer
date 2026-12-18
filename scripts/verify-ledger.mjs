@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// Check the public promise ledger of Firm Offer.
+//
+// Usage:
+//   node scripts/verify-ledger.mjs [api-base] [--key <file>] [--save <file>] [--since <file>]
+//
+//   api-base  The site that serves /ledger/*. The default is https://firm-offer.pages.dev.
+//   --key     A JWK Set with the ledger's public key. The default is worker/ledger-key.json,
+//             when that file exists. The key of the ledger must be this key.
+//   --save    Write the signed checkpoint to this file. Keep it: a later run with --since
+//             finds out if the ledger changed an entry that this checkpoint covers.
+//   --since   A checkpoint that an earlier run saved. The chain must still start with the
+//             entries that it covers.
+//
+// The script:
+//   1. gets the ledger key and compares it with the pinned key;
+//   2. checks the signature of the checkpoint (GET /ledger/checkpoint);
+//   3. gets every chain entry (GET /ledger/entries), computes each hash again and checks the
+//      order, the links and that each outcome belongs to an earlier promise of the same shop;
+//   4. checks that the checkpoint names the hash of the entry at its size;
+//   5. replays the chain for each shop and compares it with GET /ledger/promises: so an
+//      outcome that changes in the database but not in the chain is found too;
+//   6. with --since, checks the old checkpoint against the current chain.
+//
+// The last line of the output is "OK: <size> entries, head <hash>" (exit code 0) or
+// "FAIL: <reason>" (exit code 1).
+//
+// What the script cannot find: a change that the operator made before anybody saved a
+// checkpoint, and a promise of a shop that has no entry in the chain.
+
+import { access, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { GENESIS, replayChain, verifyChain, verifyCheckpoint } from "../shared/ledger-chain.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_BASE = "https://firm-offer.pages.dev";
+const DEFAULT_KEY_FILE = path.join(ROOT, "worker/ledger-key.json");
+const PAGE = 500;
+const TIMEOUT_MS = 15_000;
+
+class Failure extends Error {}
+
+function fail(reason) {
+  throw new Failure(reason);
+}
+
+function parseArgs(argv) {
+  const options = { base: DEFAULT_BASE, key: null, save: null, since: null };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--key" || arg === "--save" || arg === "--since") {
+      const value = argv[index + 1];
+      if (!value) fail(`usage: ${arg} needs a file`);
+      options[arg.slice(2)] = value;
+      index += 1;
+    } else if (arg.startsWith("--")) {
+      fail(`usage: unknown option ${arg}`);
+    } else {
+      options.base = arg.replace(/\/$/, "");
+    }
+  }
+  return options;
+}
+
+async function getJson(base, route) {
+  let response;
+  try {
+    response = await fetch(new URL(route, `${base}/`), { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: "application/json" } });
+  } catch (error) {
+    fail(`unreachable: ${base}${route} (${error?.cause?.code ?? error?.message ?? error})`);
+  }
+  if (!response.ok) fail(`status ${response.status} from ${route}`);
+  return response.json();
+}
+
+async function exists(file) {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sameKey(a, b) {
+  const first = a?.keys?.[0];
+  const second = b?.keys?.[0];
+  return Boolean(first && second && first.kid === second.kid && first.x === second.x && first.crv === second.crv);
+}
+
+async function allEntries(base) {
+  const entries = [];
+  let after = 0;
+  for (;;) {
+    const page = await getJson(base, `/ledger/entries?after=${after}&limit=${PAGE}`);
+    entries.push(...page.entries);
+    if (page.next === null) return entries;
+    after = page.next;
+  }
+}
+
+function headAt(entries, size) {
+  return size === 0 ? GENESIS : entries[size - 1]?.hash;
+}
+
+async function main(argv) {
+  const options = parseArgs(argv);
+  const { base } = options;
+
+  // 1. The key.
+  const keys = await getJson(base, "/ledger/key");
+  const keyFile = options.key ?? ((await exists(DEFAULT_KEY_FILE)) ? DEFAULT_KEY_FILE : null);
+  if (keyFile) {
+    const pinned = JSON.parse(await readFile(keyFile, "utf8"));
+    if (!sameKey(keys, pinned)) fail("key_mismatch");
+    console.log(`Key: the same as ${path.relative(process.cwd(), keyFile) || keyFile}.`);
+  } else {
+    console.log("Key: no pinned key file. The check trusts the key that the ledger gives.");
+  }
+
+  // 2. The checkpoint.
+  const checkpoint = await getJson(base, "/ledger/checkpoint");
+  const signed = await verifyCheckpoint(checkpoint, keys);
+  if (!signed.ok) fail(`checkpoint ${signed.reason}`);
+  const { size, head } = signed.statement;
+  console.log(`Checkpoint: ${size} entries, signed at ${signed.statement.issued_at}.`);
+
+  // 3. The chain.
+  const entries = await allEntries(base);
+  const chain = await verifyChain(entries);
+  if (!chain.ok) fail(`${chain.reason} at seq ${chain.seq}`);
+  console.log(`Chain: ${entries.length} entries, each hash computed again.`);
+
+  // 4. The checkpoint names the hash at its size.
+  if (size > entries.length || headAt(entries, size) !== head) fail("checkpoint_mismatch");
+
+  // 5. The chain and the promises API tell the same.
+  const shops = replayChain(entries);
+  for (const [shop, replay] of shops) {
+    const answer = await getJson(base, `/ledger/promises?shop=${encodeURIComponent(shop)}`);
+    const counts = (value) => JSON.stringify([value.count, value.kept, value.broken, value.overdue, value.demo]);
+    const outcomesMatch = answer.promises.every((promise) => replay.outcomes.get(promise.id) === promise.outcome);
+    if (counts(answer) !== counts(replay) || !outcomesMatch) fail(`api_mismatch for ${shop}`);
+  }
+  console.log(`Promises API: the same counts and outcomes as the chain for ${shops.size} shop(s).`);
+
+  // 6. An older checkpoint.
+  if (options.since) {
+    const old = JSON.parse(await readFile(options.since, "utf8"));
+    const oldSigned = await verifyCheckpoint(old, keys);
+    if (!oldSigned.ok) fail(`since checkpoint ${oldSigned.reason}`);
+    const oldSize = oldSigned.statement.size;
+    if (oldSize > entries.length || headAt(entries, oldSize) !== oldSigned.statement.head) fail(`since_mismatch at seq ${oldSize}`);
+    console.log(`Since: the chain still starts with the ${oldSize} entries of the saved checkpoint.`);
+  }
+
+  if (options.save) await writeFile(options.save, `${JSON.stringify(checkpoint, null, 2)}\n`);
+  console.log(`OK: ${entries.length} entries, head ${entries.length === size ? head : headAt(entries, entries.length)}`);
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.log(`FAIL: ${error instanceof Failure ? error.message : `error ${error?.message ?? error}`}`);
+  process.exitCode = 1;
+});

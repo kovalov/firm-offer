@@ -84,7 +84,7 @@ function insertEntry(env, seq, body, hash, createdAt) {
  */
 export async function ensureChain(env) {
   const { results } = await env.DB.prepare(
-    `SELECT id, shop, statement, signature, recorded_at, demo, outcome, outcome_source, outcome_at
+    `SELECT id, shop, statement, signature, recorded_at, demo, outcome, outcome_source, outcome_at, outcome_evidence
      FROM promises
      WHERE id NOT IN (SELECT json_extract(body, '$.promise_id') FROM ledger_entries WHERE json_extract(body, '$.type') = 'promise')
      ORDER BY id`,
@@ -107,7 +107,7 @@ export async function ensureChain(env) {
         outcome: row.outcome,
         source: row.outcome_source ?? (row.demo === 1 ? "demo" : "signed_answer"),
         answeredAt: row.outcome_at ?? null,
-        evidenceSha256: null,
+        evidenceSha256: row.outcome_evidence ? await envelopeSha256(JSON.parse(row.outcome_evidence)) : null,
         recordedAt: row.recorded_at,
       });
       hash = await entryHash(hash, outcome);
