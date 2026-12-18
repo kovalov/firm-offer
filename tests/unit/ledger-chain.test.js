@@ -112,6 +112,24 @@ test("verifyChain finds a gap, a wrong seq in the body and an outcome before its
   assert.deepEqual(await verifyChain(early), { ok: false, seq: 2, reason: "outcome_before_promise" });
 });
 
+test("verifyChain refuses an outcome that does not match its promise", async () => {
+  const otherShop = await chain([promiseBody(1, 1), outcomeBody(2, 1, "kept", NORTH)]);
+  assert.deepEqual(await verifyChain(otherShop), { ok: false, seq: 2, reason: "outcome_mismatch" });
+  const demoOnSigned = await chain([promiseBody(1, 1), outcomeBody(2, 1, "kept", VOLTA, "demo")]);
+  assert.deepEqual(await verifyChain(demoOnSigned), { ok: false, seq: 2, reason: "outcome_mismatch" });
+  const signedOnDemo = await chain([promiseBody(1, 1, VOLTA, true), outcomeBody(2, 1, "kept")]);
+  assert.deepEqual(await verifyChain(signedOnDemo), { ok: false, seq: 2, reason: "outcome_mismatch" });
+  const noEvidence = await chain([promiseBody(1, 1), { ...outcomeBody(2, 1, "kept"), evidence_sha256: null }]);
+  assert.deepEqual(await verifyChain(noEvidence), { ok: false, seq: 2, reason: "outcome_mismatch" });
+  const watchdog = await chain([promiseBody(1, 1), { ...outcomeBody(2, 1, "overdue_unknown", VOLTA, "watchdog"), evidence_sha256: null }]);
+  assert.equal((await verifyChain(watchdog)).ok, true);
+});
+
+test("verifyChain refuses a second promise entry with the same promise_id", async () => {
+  const twice = await chain([promiseBody(1, 1), promiseBody(2, 1)]);
+  assert.deepEqual(await verifyChain(twice), { ok: false, seq: 2, reason: "duplicate_promise" });
+});
+
 test("property: a change of any field of any entry is found at that entry", async () => {
   const entries = await chain(sample());
   await fc.assert(

@@ -45,25 +45,42 @@ export function envelopeSha256(envelope) {
   return sha256Hex(canonicalJson(envelope));
 }
 
+const HEX64 = /^[0-9a-f]{64}$/;
+
+function outcomeMatches(body, promise) {
+  if (body.shop !== promise.shop) return false;
+  if (body.source === "demo") return promise.demo;
+  if (promise.demo) return false;
+  if (body.source === "signed_answer") return typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256);
+  return body.source === "watchdog";
+}
+
 /**
  * Check a list of entries [{ seq, hash, body }] from entry 1.
  *
  * Return { ok: true, size, head } or { ok: false, seq, reason } for the first bad entry.
  * Reasons: gap (seq is not the next number), seq_mismatch (body.seq is not seq), bad_hash,
- * outcome_before_promise (an outcome of a promise that no earlier entry records).
+ * duplicate_promise (a second promise entry with the same promise_id),
+ * outcome_before_promise (an outcome of a promise that no earlier entry records),
+ * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
+ * signed source on a demo promise, or a signed answer without its evidence hash).
  */
 export async function verifyChain(entries) {
   let prev = GENESIS;
-  const promises = new Set();
+  const promises = new Map();
   for (let index = 0; index < entries.length; index += 1) {
     const { seq, hash, body } = entries[index];
     const expected = index + 1;
     if (seq !== expected) return { ok: false, seq, reason: "gap" };
     if (body?.seq !== seq) return { ok: false, seq, reason: "seq_mismatch" };
     if ((await entryHash(prev, body)) !== hash) return { ok: false, seq, reason: "bad_hash" };
-    if (body.type === "promise") promises.add(body.promise_id);
-    else if (body.type !== "outcome" || !promises.has(body.promise_id)) {
+    if (body.type === "promise") {
+      if (promises.has(body.promise_id)) return { ok: false, seq, reason: "duplicate_promise" };
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true });
+    } else if (body.type !== "outcome" || !promises.has(body.promise_id)) {
       return { ok: false, seq, reason: "outcome_before_promise" };
+    } else if (!outcomeMatches(body, promises.get(body.promise_id))) {
+      return { ok: false, seq, reason: "outcome_mismatch" };
     }
     prev = hash;
   }
@@ -76,6 +93,7 @@ export async function verifyChain(entries) {
  * count, kept, broken and overdue count the signed promises. demo counts the demo promises.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
  */
+// Call verifyChain first: replayChain trusts the entries it gets.
 export function replayChain(entries) {
   const promises = new Map();
   for (const { body } of entries) {
