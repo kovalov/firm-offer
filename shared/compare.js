@@ -253,13 +253,29 @@ export function optionLabel(chosen, options) {
 }
 
 /**
+ * Return true when an option belongs to the row of a shop origin.
+ * The option must name the same shop. It must also have the same item id and city as the
+ * statement of the previous row. A previous row without a statement has no item to compare.
+ * setMembers already made the option match the anchor of its set.
+ */
+function isBoundTo(option, origin, previousRow) {
+  const { statement } = option;
+  if (statement.shop !== origin) return false;
+  const previous = previousRow?.statement;
+  if (!isPlainObject(previous)) return true;
+  return isPlainObject(previous.item) && previous.item.id === statement.item.id && previous.city === statement.city;
+}
+
+/**
  * Merge the rows of the options round into the rows of the first round.
  *
  * For each previous row:
  * 1. If its origin is in locked, the row stays. The buyer reserved it or wrote it to the ledger.
- * 2. If the round row is confirmed and has one usable option or more, the picked option
- *    replaces the statement, ref and envelope. The row keeps only the usable options.
- *    It also gets optionCount and optionLabel.
+ * 2. If the round row is confirmed and its options have one member of its set or more,
+ *    the function picks one member. The member must name the row origin as its shop. Its
+ *    item id and city must be equal to those of the previous statement, if there is one.
+ *    Then the member replaces the statement, ref and envelope. The row keeps only the set
+ *    members as its options. It also gets optionCount and optionLabel.
  *    Other fields of the round row stay.
  * 3. Else the row stays and its origin goes into kept.
  * Origins that only the round has get no row. An out_of_stock round row never replaces a
@@ -281,22 +297,25 @@ export function mergeOptionRows(previous, round, limits, locked) {
       continue;
     }
     const roundRow = round?.get(origin);
-    const options =
-      isPlainObject(roundRow) && roundRow.state === "confirmed" && Array.isArray(roundRow.options)
-        ? roundRow.options.filter((option) => isUsableOption(option) && typeof option.ref === "string")
-        : [];
-    if (!options.length) {
+    let options = [];
+    if (isPlainObject(roundRow) && roundRow.state === "confirmed" && Array.isArray(roundRow.options)) {
+      // The round row is the standard option and the anchor of the set.
+      // The anchor has no options field, so a member never holds the option list.
+      const { options: candidates, ...anchor } = roundRow;
+      options = setMembers(anchor, candidates);
+    }
+    const chosen = options.length ? pickOption(options, checked) : null;
+    if (!chosen || !isBoundTo(chosen, origin, row)) {
       rows.set(origin, row);
       kept.push(origin);
       continue;
     }
-    const chosen = pickOption(options, checked);
     rows.set(origin, {
       ...roundRow,
       statement: chosen.statement,
       ref: chosen.ref,
       envelope: chosen.envelope,
-      // The row keeps only the usable options, so the count and the list agree.
+      // The row keeps only the set members, so the count and the list agree.
       options,
       optionCount: options.length,
       optionLabel: optionLabel(chosen, options),

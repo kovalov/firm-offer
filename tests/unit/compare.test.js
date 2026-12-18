@@ -582,10 +582,16 @@ test("optionLabel gives cheapest, fastest and chosen", () => {
   assert.equal(optionLabel(standard, [standard]), "cheapest");
 });
 
+// First round rows for the same item and city as the option sets.
+function previousRow(shop, ref, statementChanges = {}) {
+  const row = confirmed(shop, 14500, addDays(DAY, 3));
+  return { ...row, statement: { ...row.statement, city: "Warsaw", ...statementChanges }, ref, envelope: { old: true } };
+}
+
 function previousRows() {
   return new Map([
-    [SHOP_A, { ...confirmed(SHOP_A, 14500, addDays(DAY, 3)), ref: "OLDREFAA", envelope: { old: true } }],
-    [SHOP_B, { ...confirmed(SHOP_B, 15000, addDays(DAY, 3)), ref: "OLDREFBB", envelope: { old: true } }],
+    [SHOP_A, previousRow(SHOP_A, "OLDREFAA")],
+    [SHOP_B, previousRow(SHOP_B, "OLDREFBB")],
   ]);
 }
 
@@ -643,7 +649,12 @@ test("mergeOptionRows replaces a row with the picked option and its count", () =
   assert.equal(row.optionCount, 3);
   assert.equal(row.optionLabel, "fastest");
   assert.equal(row.badge, "kept");
-  assert.deepEqual(row.options, roundRow.options);
+  // The anchor is the standard member. It keeps the fields of the round row except options.
+  assert.deepEqual(
+    row.options.map((item) => item.ref),
+    roundRow.options.map((item) => item.ref),
+  );
+  assert.equal(row.options[1].options, undefined);
   // A shop that only the round has gets no row.
   assert.ok(!rows.has(SHOP_C));
   assert.deepEqual(kept, [SHOP_B]);
@@ -729,4 +740,51 @@ test("mergeOptionRows never picks an unusable option and counts only the usable 
   assert.equal(row.optionCount, 2);
   assert.deepEqual(row.options, [express, standard]);
   assert.ok(!kept.includes(SHOP_A));
+});
+
+test("mergeOptionRows keeps the row when an option names another shop", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = previousRows();
+  // The options of SHOP_A arrive in the round row of SHOP_B.
+  const round = new Map([[SHOP_B, roundRowWithOptions(SHOP_B, [express, standard, economy])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_B), previous.get(SHOP_B));
+  assert.ok(kept.includes(SHOP_B));
+});
+
+test("mergeOptionRows keeps the row when the option is for another item or city", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = new Map([
+    [SHOP_A, previousRow(SHOP_A, "OLDREFAA", { city: "Kyiv" })],
+    [SHOP_B, previousRow(SHOP_B, "OLDREFBB", { item: { id: "sx-300", title: "Sonar SX-300" } })],
+  ]);
+  const shopB = (item) => ({ ...item, shop: SHOP_B, statement: { ...item.statement, shop: SHOP_B } });
+  const round = new Map([
+    [SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])],
+    [SHOP_B, roundRowWithOptions(SHOP_B, [express, standard, economy].map(shopB))],
+  ]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.equal(rows.get(SHOP_B), previous.get(SHOP_B));
+  assert.deepEqual([...kept].sort(), [SHOP_A, SHOP_B]);
+});
+
+test("mergeOptionRows drops an option that is not a member of the anchor set", () => {
+  const { standard, express } = exampleSet();
+  const otherSet = option("OTHERSA1", "economy", 9000, addDays(DAY, 1), { statement: { set: "ZZZZZZZZ" } });
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, otherSet])]]);
+  const { rows } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A).ref, standard.ref);
+  assert.equal(rows.get(SHOP_A).optionCount, 2);
+});
+
+test("mergeOptionRows replaces a row without a statement when the options match the anchor", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = new Map([[SHOP_A, unconfirmed(SHOP_A, "shop_unreachable")]]);
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A).ref, economy.ref);
+  assert.equal(rows.get(SHOP_A).state, "confirmed");
+  assert.deepEqual(kept, []);
 });
