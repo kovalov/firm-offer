@@ -1,6 +1,6 @@
 // The A2A endpoint of the promise ledger: /a2a (Task 24, step 2).
 //
-// The Agent Card of the comparison site (sites/compare/src/.well-known/agent-card.json)
+// The Agent Card of the comparison site (worker/src/agent-card.template.json)
 // names this endpoint as its JSON-RPC interface of A2A 1.0. The agent has one skill: it
 // reads the ledger of one shop, as GET /ledger/promises?shop= and the MCP tool
 // get_shop_promises do. No model takes part.

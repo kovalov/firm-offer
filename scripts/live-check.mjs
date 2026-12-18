@@ -7,7 +7,8 @@
 // The default run costs nothing. It makes no model call, so it does not use the daily
 // model allowance of the IP address that runs it:
 //   1. Each of the four sites, its agent-manifest.json and its links.json answer 200.
-//   2. The ledger answers 200 with JSON for each shop.
+//   2. The ledger answers 200 with JSON for each shop. The A2A Agent Card has a signature
+//      that the ledger key at its jku verifies (scripts/verify-agent-card.mjs).
 //   3. The model proxy answers a CORS preflight from the comparison site, and refuses a
 //      model that it does not pay for with 400 text/plain. The proxy checks the model before
 //      it counts a call or reads the spend, so these two requests are free.
@@ -38,6 +39,7 @@
 // Exit code: 0 when no check failed, 1 when a check failed, 2 on a bad argument.
 
 import { spawnSync } from "node:child_process";
+import { checkAgentCard as checkSignedCard } from "./verify-agent-card.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -125,6 +127,12 @@ async function checkLedger() {
     } catch {}
     record(`GET ledger for ${shop}`, reply.status === 200 && json, `HTTP ${reply.status}${json ? ", JSON" : ", not JSON"}`);
   }
+}
+
+async function checkAgentCard() {
+  const url = `${PROD.compare}/.well-known/agent-card.json`;
+  const result = await checkSignedCard(url);
+  record(`Agent Card signature ${url}`, result.ok, result.ok ? `kid ${result.kid}` : result.reason);
 }
 
 async function checkProxy() {
@@ -257,6 +265,7 @@ const started = new Date();
 console.log(`Firm Offer live check (${options.env}), ${started.toISOString()}${options.liveModel ? ", with one real model request" : ", no model calls"}`);
 await checkFiles();
 await checkLedger();
+await checkAgentCard();
 await checkProxy();
 checkPartners();
 checkContest(options);
