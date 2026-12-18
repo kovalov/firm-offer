@@ -294,12 +294,13 @@ async function readChain(request, env) {
  *
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
- * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, promises }, or null
- *   when shop is not a bare origin. Each promise has demo and outcome_source.
+ * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
+ *   promises }, or null when shop is not a bare origin. Each promise has demo and outcome_source.
+ *   watchdog.last_run_at is the time of the last watchdog run (watchdog.js), or null before the first run.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
-  const [counts, latest] = await env.DB.batch([
+  const [counts, latest, runs] = await env.DB.batch([
     env.DB.prepare(
       `SELECT COALESCE(SUM(demo = 0), 0) AS count,
               COALESCE(SUM(demo = 0 AND outcome = 'kept'), 0) AS kept,
@@ -313,6 +314,7 @@ export async function shopPromises(env, shop) {
     env.DB.prepare(
       `SELECT id, statement, recorded_at, demo, outcome, outcome_source FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
     ).bind(shop),
+    env.DB.prepare("SELECT last_run_at FROM watchdog_runs WHERE id = 1"),
   ]);
   const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken } = counts.results[0];
   const promises = latest.results.map((row) => {
@@ -330,7 +332,8 @@ export async function shopPromises(env, shop) {
       outcome_source: row.outcome_source,
     };
   });
-  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, promises };
+  const watchdog = { last_run_at: runs.results[0]?.last_run_at ?? null };
+  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, watchdog, promises };
 }
 
 async function readPromises(request, env) {
