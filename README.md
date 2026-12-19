@@ -79,7 +79,7 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 ### Ledger of promises
 
 - The buyer sees the records before the page sends them, and must click "Record".
-- The Worker does not trust the browser. Before it writes a record, it gets the shop's public key from the shop's domain and checks the signature again.
+- The Worker does not trust the browser. Before it writes a record, it gets the shop's public key from the shop's domain and checks the signature again. The two demo shops that sign are an exception: the Worker cannot get a key from another `*.pages.dev` site of the same Cloudflare account, so their public keys are pinned in `SHOP_KEYS` of `worker/wrangler.toml`. `scripts/live-check.mjs` compares the pinned keys with the keys that the shops publish.
 - A second write of the same offer does not make a duplicate. A record with a bad signature gets a refusal.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
 - Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises that are not demo data. `demo` counts the demo records, and each such promise has `demo: true`. A demo record is a promise for a demo item (`DEMO_ITEMS` of the Worker) or a record that the operator added.

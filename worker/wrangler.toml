@@ -51,6 +51,12 @@ COMPARE_ORIGINS = "https://firm-offer.pages.dev,http://localhost:8788"
 # "two buyers, one unit" scenario with them, so the ledger counts their promises and outcomes
 # as demo data. The local origin is for "npm run dev" and the end-to-end tests.
 DEMO_ITEMS = "https://voltaudio-shop.pages.dev#echo-mini,http://127.0.0.1:8791#echo-mini"
+# The public keys of the demo shops, as JSON: { "<shop origin>": { "keys": [ <JWK> ] } }.
+# The Worker runs behind the Pages Functions of the comparison site, and from there it cannot
+# get a key from another *.pages.dev site of the same account (the request fails). So the
+# ledger uses these keys and does not get them from the shops. They are copies of
+# /.well-known/firm-offer-key.json of each shop. After a new shop key, change them here too.
+SHOP_KEYS = '{"https://voltaudio-shop.pages.dev":{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","x":"Crli9_gzoEpz6moZEFoGUSGVO24PaI-MTWoMjTZtK_8"}]},"https://northbeam-electronics.pages.dev":{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","x":"1j0x2LDFy04SCkWTHWeTwX12TKbuASuAu_dx-nOtT8s"}]}}'
 # "true" lets the ledger get a shop key from http://127.0.0.1:<port>. Only for local tests and
 # "npm run dev". In production the ledger gets shop keys only over https.
 ALLOW_LOCAL_HTTP_SHOPS = "false"

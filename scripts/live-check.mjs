@@ -129,6 +129,34 @@ async function checkLedger() {
   }
 }
 
+/**
+ * Compare the shop keys that the Worker pins (SHOP_KEYS in worker/wrangler.toml) with the
+ * keys that the live shops publish. The ledger uses only the pinned key of such a shop, so an
+ * old pinned key makes the ledger refuse every new promise of that shop.
+ */
+async function checkPinnedKeys() {
+  const toml = readFileSync(path.join(ROOT, "worker/wrangler.toml"), "utf8");
+  let pinned = {};
+  try {
+    pinned = JSON.parse(toml.match(/^SHOP_KEYS\s*=\s*'(.*)'\s*$/m)?.[1] ?? "{}");
+  } catch {
+    record("SHOP_KEYS in worker/wrangler.toml", false, "not JSON");
+    return;
+  }
+  for (const shop of SHOPS) {
+    const reply = await request(`${PROD[shop]}/.well-known/firm-offer-key.json`);
+    let live = null;
+    try {
+      live = JSON.parse(reply.text);
+    } catch {}
+    const signs = reply.status === 200 && Array.isArray(live?.keys);
+    const has = Object.hasOwn(pinned, PROD[shop]);
+    if (!signs && !has) continue;
+    const same = signs && has && JSON.stringify(pinned[PROD[shop]].keys) === JSON.stringify(live.keys);
+    record(`pinned key of ${shop} matches its live key`, same, same ? "SHOP_KEYS = /.well-known/firm-offer-key.json" : `pinned ${has ? "yes" : "no"}, live key ${signs ? "yes" : "no"}`);
+  }
+}
+
 async function checkAgentCard() {
   const url = `${PROD.compare}/.well-known/agent-card.json`;
   const result = await checkSignedCard(url);
@@ -265,6 +293,7 @@ const started = new Date();
 console.log(`Firm Offer live check (${options.env}), ${started.toISOString()}${options.liveModel ? ", with one real model request" : ", no model calls"}`);
 await checkFiles();
 await checkLedger();
+await checkPinnedKeys();
 await checkAgentCard();
 await checkProxy();
 checkPartners();
