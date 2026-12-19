@@ -20,11 +20,11 @@ database_name = "firm-offer-api"
 database_id = "3a407b9a-0b7d-4df4-9435-89a0bd7ab473"
 migrations_dir = "migrations"
 
-# The Cron Trigger of the ledger watchdog (src/watchdog.js). The list stays empty in main:
-# a deploy of this file starts the schedule, and only the author decides when. To start it,
-# set crons = ["17 * * * *"] (each hour at minute 17, UTC) in a separate commit.
+# The Cron Trigger of the ledger watchdog (src/watchdog.js): each hour at minute 17, UTC.
+# Apply migration 0004 to the production database before the deploy of this file.
+# To stop the schedule, set crons = [] and deploy the Worker again.
 [triggers]
-crons = []
+crons = ["17 * * * *"]
 
 # The secret OTARI_API_KEY is not in this file. Set it with "wrangler secret put OTARI_API_KEY".
 # The secret LEDGER_SIGNING_JWK (a private Ed25519 JWK, kid "l1") signs the ledger checkpoint.
