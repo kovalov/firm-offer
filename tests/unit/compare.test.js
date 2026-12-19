@@ -812,3 +812,13 @@ test("mergeOptionRows takes the key and the check time of the chosen option", ()
   assert.deepEqual(row.key, chosen.key);
   assert.equal(row.verifiedAt, chosen.verifiedAt);
 });
+
+test("mergeOptionRows keeps the row when the round row has an empty option list", () => {
+  // The page could not read the set. The anchor alone is no option set.
+  const { standard } = exampleSet();
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, { ...roundRowWithOptions(SHOP_A, [standard]), options: [] }]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.ok(kept.includes(SHOP_A));
+});

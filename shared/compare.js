@@ -306,7 +306,8 @@ export function mergeOptionRows(previous, round, limits, locked) {
     }
     const roundRow = round?.get(origin);
     let options = [];
-    if (isPlainObject(roundRow) && roundRow.state === "confirmed" && Array.isArray(roundRow.options)) {
+    // An empty list means that the page could not read the set: the row stays.
+    if (isPlainObject(roundRow) && roundRow.state === "confirmed" && Array.isArray(roundRow.options) && roundRow.options.length > 0) {
       // The round row is the standard option and the anchor of the set.
       // The anchor has no options field, so a member never holds the option list.
       const { options: candidates, ...anchor } = roundRow;

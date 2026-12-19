@@ -128,9 +128,14 @@ function noteWithExpiry(filterText, expiresAt) {
   return td;
 }
 
-// The words before "of N signed options" for each label of optionLabel (compare.js). The
-// code sets the label from the checked prices and dates, never from the shop's terms word.
-const OPTION_LABELS = { cheapest: "Cheapest", fastest: "Fastest", chosen: "Chosen from" };
+// The note for each label of optionLabel (compare.js), for a set of 2 or more checked
+// options. The code sets the label from the checked prices and dates, never from the
+// shop's terms word. A set with one checked option gets no label: there is no choice.
+const OPTION_LABELS = {
+  cheapest: (count) => `Cheapest of ${count} signed options.`,
+  fastest: (count) => `Fastest of ${count} signed options.`,
+  chosen: (count) => `Chosen from ${count} signed options.`,
+};
 
 /**
  * The note of a row that round 2 chose from an option set: why the page chose this offer,
@@ -139,7 +144,8 @@ const OPTION_LABELS = { cheapest: "Cheapest", fastest: "Fastest", chosen: "Chose
 function optionNote(row) {
   const wrap = document.createElement("span");
   wrap.className = "option-choice";
-  wrap.append(document.createTextNode(`${OPTION_LABELS[row.optionLabel] ?? OPTION_LABELS.chosen} of ${row.optionCount} signed options. `));
+  if (row.optionCount < 2) return wrap;
+  wrap.append(document.createTextNode(`${(OPTION_LABELS[row.optionLabel] ?? OPTION_LABELS.chosen)(row.optionCount)} `));
   const others = (row.options ?? []).filter((option) => option.ref !== row.ref);
   if (others.length > 0) {
     const details = document.createElement("details");

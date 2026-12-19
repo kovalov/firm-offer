@@ -165,8 +165,13 @@ async function start() {
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
       // to a checked option of its set (mergeOptionRows in compare.js).
-      const locked = lockedShops(roundBase);
-      const merged = mergeOptionRows(roundBase, rows, shownLimits, locked);
+      // A row that the buyer reserved or recorded during this round (an option row already
+      // shown) is locked too, and it stays as it is shown now.
+      const lockedNow = lockedShops(shownRows);
+      const base = new Map(roundBase);
+      for (const origin of lockedNow) if (base.has(origin)) base.set(origin, shownRows.get(origin));
+      const locked = new Set([...lockedShops(roundBase), ...lockedNow]);
+      const merged = mergeOptionRows(base, rows, shownLimits, locked);
       shownKey = key;
       showTable(merged.rows);
       showRoundNote(

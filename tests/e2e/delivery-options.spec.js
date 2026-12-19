@@ -123,35 +123,32 @@ test("round 2 with a deadline picks the express option of Northbeam", async ({ p
 // Northbeam sells Halo H3 at EUR 145: change only its ref, so its set is not found.
 const breakNorthbeam = (ref, catalog) => (catalog.includes("145") ? "AAAAAAAA" : ref);
 
-// One full run (round 1 and round 2) in a new browser context. Return the normalized shop
-// requests and model prompts, and the refs that the page chose.
+// Replace the values that change from run to run: UUIDs, refs, call ids and times. UUIDs
+// go first: the first part of a UUID can look like a ref (8 digits from 2 to 9).
+function normalize(text) {
+  return text
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
+    .replace(/\b[A-HJ-NP-Z2-9]{8}\b/g, "<ref>")
+    .replace(/stub_\d+/g, "<call>")
+    .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<time>");
+}
+
+// One full run (round 1 and round 2) in a new browser context. Return the shop requests
+// (method, full address with the query, and body), the model prompts, both normalized, and
+// the prices that the page chose.
 async function recordedRun(browser, limits) {
   const context = await browser.newContext({ baseURL: API_ORIGIN });
   const page = await context.newPage();
   const shopRequests = [];
   context.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!SHOP_ORIGINS.includes(url.origin)) return;
-    let keys = "";
-    try {
-      const body = JSON.parse(request.postData() ?? "null");
-      keys = body && typeof body === "object" ? Object.keys(body).sort().join(",") : "";
-    } catch {
-      keys = "text";
-    }
-    shopRequests.push(`${request.method()} ${url.origin}${url.pathname.replace(/[A-Z0-9]{8}/g, "<ref>")} ${keys}`);
+    if (!SHOP_ORIGINS.includes(new URL(request.url()).origin)) return;
+    shopRequests.push(normalize(`${request.method()} ${request.url()} ${request.postData() ?? ""}`));
   });
   await roundOne(page, { limits });
   await roundTwo(page);
   const prices = Object.fromEntries(
     await Promise.all([VOLTA, NORTHBEAM].map(async (origin) => [origin, await row(page, origin).locator('[data-cell="price"]').getAttribute("data-amount-minor")])),
   );
-  const normalize = (text) =>
-    text
-      .replace(/\b[A-HJ-NP-Z2-9]{8}\b/g, "<ref>")
-      .replace(/stub_\d+/g, "<call>")
-      .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<time>")
-      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<uuid>");
   const prompts = page.stubPrompts.map((body) => normalize(JSON.stringify(body.messages)));
   await context.close();
   return { shopRequests: shopRequests.sort(), prompts: prompts.sort(), prices };
@@ -159,14 +156,47 @@ async function recordedRun(browser, limits) {
 
 test("two runs with different limits send the same shop requests and the same model prompts", async ({ browser }) => {
   // The two runs choose different options, so a leak of the limits would change a request.
-  const a = await recordedRun(browser, { maxPrice: "140" });
-  const b = await recordedRun(browser, { deadline: utcDate(2) });
+  // The max price 137 is a number that the page, the prompts and the shops never use.
+  const deadline = utcDate(2);
+  const a = await recordedRun(browser, { maxPrice: "137" });
+  const b = await recordedRun(browser, { deadline });
   expect(a.prices[NORTHBEAM]).toBe("13500");
   expect(b.prices[NORTHBEAM]).toBe("15700");
+  // The capture holds the round 2 requests: the set is made and read at both shops.
+  for (const origin of [VOLTA, NORTHBEAM]) {
+    expect(a.shopRequests.some((line) => line.startsWith(`POST ${origin}/api/offer-options `))).toBe(true);
+    expect(a.shopRequests.some((line) => line.startsWith(`GET ${origin}/api/offers/<ref>/options `))).toBe(true);
+  }
   expect(b.shopRequests).toEqual(a.shopRequests);
   expect(b.prompts).toEqual(a.prompts);
-  // No shop request carries a limit field.
-  for (const line of [...a.shopRequests, ...b.shopRequests]) expect(line).not.toMatch(/deadline|max_price/);
+  // No shop request and no prompt holds a limit, in any written form.
+  const [year, month, day] = deadline.split("-");
+  const forms = ["137", "13700", deadline, `${day}.${month}.${year}`, `${month}/${day}/${year}`, deadline.replaceAll("-", "")];
+  for (const text of [...a.shopRequests, ...b.shopRequests, ...a.prompts, ...b.prompts]) {
+    for (const form of forms) expect(text.includes(form), `"${form}" in ${text.slice(0, 120)}`).toBe(false);
+  }
+});
+
+test("a set that the page cannot read keeps the round 1 row", async ({ page, context }) => {
+  await context.route(`${NORTHBEAM}/api/offers/*/options`, (route) => route.fulfill({ status: 500, body: "{}" }));
+  await roundOne(page, { limits: { maxPrice: "140" } });
+  const before = await row(page, NORTHBEAM).getAttribute("data-ref");
+  await roundTwo(page);
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-ref", before);
+  await expect(row(page, NORTHBEAM)).not.toHaveAttribute("data-options", /.*/);
+  await expect(page.locator("#results-status")).toContainText("No checked delivery options from Northbeam Electronics.");
+  // Volta gave its set, so its row changed.
+  await expect(row(page, VOLTA)).toHaveAttribute("data-options", "2");
+});
+
+test("an option that is neither the cheapest nor the fastest says it was chosen", async ({ page }) => {
+  // Deadline in 3 days: Northbeam express (2 days) and standard (3 days) are on time, and
+  // standard is the cheaper of the two. Economy is cheaper, express is faster.
+  await roundOne(page, { limits: { deadline: utcDate(3) } });
+  await roundTwo(page);
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-option-label", "chosen");
+  await expect(row(page, NORTHBEAM).locator(".option-choice")).toContainText("Chosen from 3 signed options.");
+  await expect(row(page, NORTHBEAM).locator('[data-cell="price"]')).toHaveAttribute("data-amount-minor", "14500");
 });
 
 test("a changed option in the set is never chosen", async ({ page, context }) => {
@@ -184,6 +214,8 @@ test("a changed option in the set is never chosen", async ({ page, context }) =>
   await roundTwo(page);
   await expect(row(page, VOLTA)).toHaveAttribute("data-options", "1");
   await expect(row(page, VOLTA).locator('[data-cell="price"]')).toHaveAttribute("data-amount-minor", "14900");
+  // One checked option is no choice: the note has no label.
+  await expect(row(page, VOLTA).locator(".option-choice")).toHaveText("");
   await expect(row(page, VOLTA)).toHaveAttribute("data-group", "2");
 });
 
@@ -263,11 +295,12 @@ test("the round 2 button is hidden before the first table and disabled while a m
   await page.getByRole("button", { name: "Find firm offers" }).click();
   await answerCards(page);
   await expect(button).toBeVisible();
-  await button.click();
-  // The message runs: a second click sends nothing.
+  // A double click sends one message only.
+  await button.dblclick();
   await expect(button).toBeDisabled();
   await answerCards(page);
   await expect(button).toBeEnabled();
+  await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(2);
 });
 
 test("the round 2 button is hidden after a table from a message typed in the chat", async ({ page }) => {

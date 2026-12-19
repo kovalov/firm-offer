@@ -66,8 +66,8 @@ export async function readOffers(shop, refs) {
 
 /**
  * Read the option set of a standard offer with the read action get_offer_options of the
- * shop's own bridge. Return the list of envelopes, or [] when the shop has no set for
- * this ref, gives a wrong answer or does not answer.
+ * shop's own bridge. Return the list of envelopes. Return null when the shop has no set
+ * for this ref, gives a wrong answer or does not answer.
  */
 async function readOptionSet(shop, ref) {
   const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
@@ -78,9 +78,9 @@ async function readOptionSet(shop, ref) {
       READ_TIMEOUT_MS,
       `${shop.name} did not answer.`,
     );
-    return Array.isArray(answer?.offers) ? answer.offers : [];
+    return Array.isArray(answer?.offers) && answer.offers.length > 0 ? answer.offers : null;
   } catch {
-    return [];
+    return null;
   } finally {
     client.dispose();
   }
@@ -89,8 +89,11 @@ async function readOptionSet(shop, ref) {
 /**
  * Check each envelope of an option set with the keys that verified the standard offer.
  * Return the options that belong to the set of the anchor (setMembers in compare.js).
+ * A set that the page could not read gives no options, not even the anchor. Then the
+ * page keeps the round 1 row of this shop.
  */
 async function checkOptionSet(shop, anchor, envelopes, keys, now) {
+  if (envelopes === null) return [];
   const checked = [];
   for (const envelope of envelopes.slice(0, 8)) {
     const checkedAt = now();
