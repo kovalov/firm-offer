@@ -123,13 +123,16 @@ test("round 2 with a deadline picks the express option of Northbeam", async ({ p
 // Northbeam sells Halo H3 at EUR 145: change only its ref, so its set is not found.
 const breakNorthbeam = (ref, catalog) => (catalog.includes("145") ? "AAAAAAAA" : ref);
 
-// Replace the values that change from run to run: UUIDs, refs, call ids and times. UUIDs
+// Replace the values that change from run to run: UUIDs, refs, call ids, invocation
+// numbers and times. UUIDs
 // go first: the first part of a UUID can look like a ref (8 digits from 2 to 9).
 function normalize(text) {
   return text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
     .replace(/\b[A-HJ-NP-Z2-9]{8}\b/g, "<ref>")
     .replace(/stub_\d+/g, "<call>")
+    // The runtime numbers the agent calls in the order they start. Shops run in parallel.
+    .replace(/cruse-\d+/g, "<invocation>")
     .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<time>");
 }
 
