@@ -388,6 +388,49 @@ describe("a shop with a key pinned in the Worker config (SHOP_KEYS)", () => {
   });
 });
 
+describe("a pinned shop that also serves a key", () => {
+  // The key server counts its requests. The Worker must use only the pinned key and never ask.
+  let hits = 0;
+  let shopJwk;
+  let pinnedJwk;
+  let server;
+  let origin;
+  let worker;
+
+  before(async () => {
+    shopJwk = await newSigningJwk();
+    pinnedJwk = await newSigningJwk();
+    const publicKeys = (key) => ({ keys: [{ kid: "k1", kty: key.kty, crv: key.crv, x: key.x }] });
+    server = http.createServer((request, response) => {
+      hits += 1;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(publicKeys(shopJwk)));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    origin = `http://127.0.0.1:${server.address().port}`;
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      ALLOW_LOCAL_HTTP_SHOPS: "true",
+      LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+      SHOP_KEYS: JSON.stringify({ [origin]: publicKeys(pinnedJwk) }),
+    });
+  });
+
+  after(async () => {
+    await worker?.stop();
+    await new Promise((resolve) => server?.close(resolve) ?? resolve());
+  });
+
+  test("the Worker does not get the key from the shop's site, and the served key does not count", async () => {
+    const served = await post(worker, "/ledger/promises", { envelope: await signStatement(offerFor(origin), shopJwk, "k1") });
+    assert.equal(served.status, 422);
+    assert.deepEqual(await served.json(), { error: "bad_signature" });
+    const pinned = await post(worker, "/ledger/promises", { envelope: await signStatement(offerFor(origin), pinnedJwk, "k1") });
+    assert.equal(pinned.status, 201, await pinned.clone().text());
+    assert.equal(hits, 0);
+  });
+});
+
 describe("the ledger chain on a database from before the chain", () => {
   let worker;
 

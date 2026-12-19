@@ -117,9 +117,9 @@ function keyUrl(shop, env) {
  * Return the JWK Set that SHOP_KEYS pins for a shop origin, or null when the shop has no
  * pinned key. SHOP_KEYS is a JSON object: { "<shop origin>": { "keys": [ <public JWK> ] } }.
  *
- * On production the Worker runs behind the Pages Functions of the comparison site, and from
- * there it cannot get a key from another *.pages.dev site of the same account. So the keys
- * of the demo shops are pinned. A pinned key is the only key of its shop: the Worker does
+ * On production the Worker runs behind the Pages Functions of the comparison site. In that
+ * path its request for the key of another *.pages.dev site of the same account fails (the
+ * same request straight to the Worker works). So the keys of the demo shops are pinned. A pinned key is the only key of its shop: the Worker does
  * not get the shop's key from the shop's site. A new key of such a shop needs a new SHOP_KEYS.
  */
 function pinnedKeys(shop, env) {
@@ -134,7 +134,9 @@ function pinnedKeys(shop, env) {
   }
   if (!isPlainObject(map) || !Object.hasOwn(map, shop)) return null;
   const keys = map[shop];
-  return isPlainObject(keys) && Array.isArray(keys.keys) ? keys : null;
+  if (isPlainObject(keys) && Array.isArray(keys.keys)) return keys;
+  log("ledger_shop_keys_invalid", { shop });
+  return null;
 }
 
 /**
