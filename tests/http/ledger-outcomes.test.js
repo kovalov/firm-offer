@@ -334,6 +334,103 @@ describe("signed outcomes and the ledger chain", () => {
   });
 });
 
+describe("a shop with a key pinned in the Worker config (SHOP_KEYS)", () => {
+  // On production the Worker runs behind the Pages Function of the comparison site and cannot
+  // get the key of a shop on another *.pages.dev site. The key of each demo shop is pinned in
+  // SHOP_KEYS. These shops have no key server: a key fetch would fail.
+  const PINNED = "https://pinned-shop.example";
+  let jwk;
+  let otherJwk;
+  let worker;
+
+  before(async () => {
+    jwk = await newSigningJwk();
+    otherJwk = await newSigningJwk();
+    const keys = (key) => ({ keys: [{ kid: "k1", kty: key.kty, crv: key.crv, x: key.x }] });
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+      SHOP_KEYS: JSON.stringify({ [PINNED]: keys(jwk), "https://wrong-key.example": keys(otherJwk) }),
+    });
+  });
+
+  after(async () => {
+    await worker?.stop();
+  });
+
+  test("a promise and a signed answer of the shop go into the ledger without a key fetch", async () => {
+    const statement = offerFor(PINNED);
+    const recordedResponse = await post(worker, "/ledger/promises", { envelope: await signStatement(statement, jwk, "k1") });
+    assert.equal(recordedResponse.status, 201, await recordedResponse.clone().text());
+    const { id } = await recordedResponse.json();
+    const reservation = await signAnswer(
+      { v: 1, kind: "reservation", ref: statement.ref, shop: PINNED, reservation_id: "RSV-PINNED01", answered_at: new Date().toISOString() },
+      jwk,
+      "k1",
+    );
+    const answered = await post(worker, "/ledger/answers", { answer: reservation });
+    assert.equal(answered.status, 200, await answered.clone().text());
+    assert.deepEqual(await answered.json(), { id, outcome: "kept", changed: true });
+  });
+
+  test("the pinned key is the only key of the shop: another signature gives bad_signature", async () => {
+    const statement = offerFor("https://wrong-key.example");
+    const response = await post(worker, "/ledger/promises", { envelope: await signStatement(statement, jwk, "k1") });
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { error: "bad_signature" });
+  });
+
+  test("a shop that is not pinned still needs its key from its own site", async () => {
+    const statement = offerFor("https://not-pinned.example");
+    const response = await post(worker, "/ledger/promises", { envelope: await signStatement(statement, jwk, "k1") });
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { error: "key_unavailable" });
+  });
+});
+
+describe("a pinned shop that also serves a key", () => {
+  // The key server counts its requests. The Worker must use only the pinned key and never ask.
+  let hits = 0;
+  let shopJwk;
+  let pinnedJwk;
+  let server;
+  let origin;
+  let worker;
+
+  before(async () => {
+    shopJwk = await newSigningJwk();
+    pinnedJwk = await newSigningJwk();
+    const publicKeys = (key) => ({ keys: [{ kid: "k1", kty: key.kty, crv: key.crv, x: key.x }] });
+    server = http.createServer((request, response) => {
+      hits += 1;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(publicKeys(shopJwk)));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    origin = `http://127.0.0.1:${server.address().port}`;
+    worker = await startWorker({
+      COMPARE_ORIGINS: COMPARE,
+      ALLOW_LOCAL_HTTP_SHOPS: "true",
+      LEDGER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+      SHOP_KEYS: JSON.stringify({ [origin]: publicKeys(pinnedJwk) }),
+    });
+  });
+
+  after(async () => {
+    await worker?.stop();
+    await new Promise((resolve) => server?.close(resolve) ?? resolve());
+  });
+
+  test("the Worker does not get the key from the shop's site, and the served key does not count", async () => {
+    const served = await post(worker, "/ledger/promises", { envelope: await signStatement(offerFor(origin), shopJwk, "k1") });
+    assert.equal(served.status, 422);
+    assert.deepEqual(await served.json(), { error: "bad_signature" });
+    const pinned = await post(worker, "/ledger/promises", { envelope: await signStatement(offerFor(origin), pinnedJwk, "k1") });
+    assert.equal(pinned.status, 201, await pinned.clone().text());
+    assert.equal(hits, 0);
+  });
+});
+
 describe("the ledger chain on a database from before the chain", () => {
   let worker;
 

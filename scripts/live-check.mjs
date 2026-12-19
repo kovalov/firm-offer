@@ -129,6 +129,55 @@ async function checkLedger() {
   }
 }
 
+/**
+ * Check the shop keys that the Worker pins (SHOP_KEYS in worker/wrangler.toml). The ledger
+ * uses only the pinned key of such a shop, so an old pinned key makes it refuse every new
+ * promise of that shop. Production only: the local shops have their own keys.
+ *
+ * 1. The pinned keys are the same as the keys that the live shops publish.
+ * 2. A write through the comparison site (Pages Function, then the Worker) gets past the key
+ *    step. The probe has a false signature, so the ledger refuses it and stores nothing. Any
+ *    refusal other than key_unavailable shows that the deployed Worker has the key.
+ */
+async function checkPinnedKeys() {
+  if (LOCAL) return;
+  const toml = readFileSync(path.join(ROOT, "worker/wrangler.toml"), "utf8");
+  let pinned = {};
+  try {
+    pinned = JSON.parse(toml.match(/^SHOP_KEYS\s*=\s*'(.*)'\s*$/m)?.[1] ?? "{}");
+  } catch {
+    record("SHOP_KEYS in worker/wrangler.toml", false, "not JSON");
+    return;
+  }
+  const keyText = (set) =>
+    (Array.isArray(set?.keys) ? set.keys : []).map((key) => [key.kid, key.kty, key.crv, key.x].join("|")).sort().join(",");
+  for (const shop of SHOPS) {
+    const origin = PROD[shop];
+    const reply = await request(`${origin}/.well-known/firm-offer-key.json`);
+    let live = null;
+    try {
+      live = JSON.parse(reply.text);
+    } catch {}
+    const signs = reply.status === 200 && Array.isArray(live?.keys);
+    const has = Object.hasOwn(pinned, origin);
+    if (!signs && !has) continue;
+    const same = signs && has && keyText(pinned[origin]) === keyText(live);
+    record(`pinned key of ${shop} matches its live key`, same, same ? "SHOP_KEYS = /.well-known/firm-offer-key.json" : `pinned ${has ? "yes" : "no"}, live key ${signs ? "yes" : "no"}`);
+    if (!has) continue;
+    const probe = await request(`${PROD.compare}/ledger/promises`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Origin: PROD.compare },
+      body: JSON.stringify({ envelope: { statement: { shop: origin }, kid: "k1", signature: "A".repeat(86) } }),
+    });
+    let error = null;
+    try {
+      error = JSON.parse(probe.text).error ?? null;
+    } catch {}
+    const passed = probe.status === 422 && typeof error === "string" && error !== "key_unavailable";
+    record(`ledger write for ${shop} gets past the key step`, passed, `HTTP ${probe.status}, error ${error ?? "none"} (a false signature: nothing is stored)`);
+  }
+}
+
 async function checkAgentCard() {
   const url = `${PROD.compare}/.well-known/agent-card.json`;
   const result = await checkSignedCard(url);
@@ -265,6 +314,7 @@ const started = new Date();
 console.log(`Firm Offer live check (${options.env}), ${started.toISOString()}${options.liveModel ? ", with one real model request" : ", no model calls"}`);
 await checkFiles();
 await checkLedger();
+await checkPinnedKeys();
 await checkAgentCard();
 await checkProxy();
 checkPartners();

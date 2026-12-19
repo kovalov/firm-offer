@@ -114,6 +114,32 @@ function keyUrl(shop, env) {
 }
 
 /**
+ * Return the JWK Set that SHOP_KEYS pins for a shop origin, or null when the shop has no
+ * pinned key. SHOP_KEYS is a JSON object: { "<shop origin>": { "keys": [ <public JWK> ] } }.
+ *
+ * On production the Worker runs behind the Pages Functions of the comparison site. In that
+ * path its request for the key of another *.pages.dev site of the same account fails (the
+ * same request straight to the Worker works). So the keys of the demo shops are pinned. A pinned key is the only key of its shop: the Worker does
+ * not get the shop's key from the shop's site. A new key of such a shop needs a new SHOP_KEYS.
+ */
+function pinnedKeys(shop, env) {
+  const value = env.SHOP_KEYS;
+  if (value === undefined || value === "") return null;
+  let map;
+  try {
+    map = typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    log("ledger_shop_keys_invalid");
+    return null;
+  }
+  if (!isPlainObject(map) || !Object.hasOwn(map, shop)) return null;
+  const keys = map[shop];
+  if (isPlainObject(keys) && Array.isArray(keys.keys)) return keys;
+  log("ledger_shop_keys_invalid", { shop });
+  return null;
+}
+
+/**
  * Get the shop's JWK Set. Return null when the key is not available.
  */
 async function fetchKeys(url) {
@@ -166,8 +192,9 @@ async function shopKeysFor(envelope, env, cors) {
   if (typeof shop !== "string" || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
     return { refusal: json(422, { error: "bad_signature" }, cors) };
   }
-  const url = keyUrl(shop, env);
-  const keys = url ? await fetchKeys(url) : null;
+  const pinned = pinnedKeys(shop, env);
+  const url = pinned ? null : keyUrl(shop, env);
+  const keys = pinned ?? (url ? await fetchKeys(url) : null);
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
 }
