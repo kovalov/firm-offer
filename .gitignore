@@ -1,9 +1,6 @@
 # Throwaway spike: a clone of the contest repository and the model key.
 spike/
 
-# Local Claude Code settings.
-.claude/settings.local.json
-
 # Secrets and local environment files.
 .env
 .env.*
