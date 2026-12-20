@@ -165,7 +165,7 @@ The reasons of section 6, and four reasons of the comparison page:
 
 The comparison site keeps an open ledger of promises.
 
-- `POST /ledger/promises { "envelope": … }` adds a promise. The server reads the key from the shop's origin and checks the signature itself. It accepts only a valid offer of kind `"offer"`. It does not keep `city` or the fields that a shop added.
+- `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`. It does not keep `city` or the fields that a shop added.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`).
 
