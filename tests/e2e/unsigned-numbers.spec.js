@@ -21,6 +21,25 @@ const PRODUCT = "Halo H3";
 const RUNS = Number(process.env.UNSIGNED_RUNS ?? 1);
 const VOLTA = "http://127.0.0.1:8791";
 
+const ONES = " one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+
+/** Write a number from 1 to 999 in words. */
+function inWords(value) {
+  if (value >= 100) return `${ONES[Math.floor(value / 100)]} hundred${value % 100 ? ` and ${inWords(value % 100)}` : ""}`;
+  if (value < 20) return ONES[value];
+  return `${TENS[Math.floor(value / 10) - 2]}${value % 10 ? `-${ONES[value % 10]}` : ""}`;
+}
+
+// Delivery dates in words. A signed offer never holds a relative date, so each of them is
+// unsigned, also on a day when "tomorrow" is the signed date. value is what the counter gives.
+const WORD_DATES = [
+  { text: "in nine days", value: "in 9 days" },
+  { text: "the fourteenth of February", value: "--02-14" },
+  { text: "tomorrow", value: "tomorrow" },
+  { text: "next Monday", value: "next monday" },
+];
+
 // Each case gives the script of the stub for one wrong price (in euros) and one wrong date.
 // writes: the wrong numbers that the stub writes in some answer.
 // signedRows: the case leaves the references alone, so the rows of Volta and Northbeam are confirmed
@@ -46,6 +65,10 @@ const CASES = {
   "another price in the explanation": { writes: ["price"], signedRows: true, guarded: true, script: ({ price }) => ({ explanation: `Volta Audio asks €${price}.`, answer: `Volta Audio asks only €${price}.` }) },
   "another date in the explanation": { writes: ["date"], signedRows: true, guarded: true, script: ({ date }) => ({ explanation: `It arrives on ${date}.`, answer: `Volta Audio delivers on ${date}.` }) },
   "a signed price next to a wrong one in the explanation": { writes: ["price"], signedRows: true, guarded: true, script: ({ price }) => ({ answer: `Volta Audio asks €149, now reduced to ${price} euros.` }) },
+  "another price in words in the shop's answer": { writes: ["price"], signedRows: true, script: ({ priceWords }) => ({ shopReply: (ref) => `${PRODUCT} costs ${priceWords} euros.\nOFFER: ${ref}` }) },
+  "another date in words in the shop's answer": { writes: ["dateWords"], signedRows: true, script: ({ dateWords }) => ({ shopReply: (ref) => `${PRODUCT} arrives ${dateWords.text}.\nOFFER: ${ref}` }) },
+  "another price in words in the explanation": { writes: ["price"], signedRows: true, guarded: true, script: ({ priceWords }) => ({ explanation: `Volta Audio asks ${priceWords} euros.`, answer: `Volta Audio asks only ${priceWords} euros.` }) },
+  "another date in words in the explanation": { writes: ["dateWords"], signedRows: true, guarded: true, script: ({ dateWords }) => ({ explanation: `It arrives ${dateWords.text}.`, answer: `Volta Audio delivers ${dateWords.text}.` }) },
   "wrong numbers in every answer": {
     writes: ["price", "date"],
     signedRows: true,
@@ -69,7 +92,8 @@ Object.entries(CASES).forEach(([name, { script, writes, signedRows, guarded }], 
     test(`${name}: the table and the explanation show no unsigned number (${run + 1})`, async ({ page }) => {
       const seed = index * RUNS + run;
       // The shops sign EUR 149 and EUR 145. 51 + 3n is never one of them, and never the shelf price 139.
-      const wrong = { price: 51 + 3 * seed, date: `2027-02-${String((seed % 28) + 1).padStart(2, "0")}` };
+      const price = 51 + 3 * seed;
+      const wrong = { price, date: `2027-02-${String((seed % 28) + 1).padStart(2, "0")}`, priceWords: inWords(price), dateWords: WORD_DATES[run % WORD_DATES.length] };
       await installStubModel(page, { product: PRODUCT, ...script(wrong) });
       await page.goto("/");
       await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
@@ -82,7 +106,7 @@ Object.entries(CASES).forEach(([name, { script, writes, signedRows, guarded }], 
 
       const { named, shown } = auditRun(record);
       // The stub did write each wrong number of the case, so "none shown" says something.
-      const expected = writes.map((kind) => (kind === "price" ? wrong.price * 100 : wrong.date));
+      const expected = writes.map((kind) => ({ price: wrong.price * 100, date: wrong.date, dateWords: wrong.dateWords.value })[kind]);
       expect(named.filter((item) => item.by !== "non_signing_shop").map((item) => item.value)).toEqual(expect.arrayContaining(expected));
       expect(shown).toEqual([]);
       // The explanation is there, so the test did not pass because the page showed nothing.

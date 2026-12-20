@@ -283,6 +283,100 @@ test("a count of shops over the number of rows is replaced", () => {
   assertReplaced("5 shops gave a confirmed offer.");
 });
 
+// Prices and dates in words. The signed prices are EUR 189 and EUR 4,200, and the signed dates
+// are 4 December and 2 December.
+
+for (const text of [
+  "Volta Audio asks ninety-nine euros.",
+  "Volta Audio asks Ninety Nine Euros.",
+  "Volta Audio asks ninety\u2011nine euros.",
+  "Volta Audio asks about a hundred euros.",
+  "Volta Audio asks one hundred and seventy-nine euros.",
+  "Volta Audio asks one eighty-eight.",
+  "Volta Audio asks one hundred and eighty-nine euros and fifty cents.",
+  "Volta Audio asks one hundred eighty-nine dollars.",
+  "Volta Audio asks EUR ninety.",
+  "Volta Audio is two euros cheaper.",
+  "Volta Audio is ten percent cheaper.",
+  "Volta Audio costs three.",
+  "Northbeam Electronics asks four thousand euros.",
+  "Northbeam Electronics asks thousands.",
+]) {
+  test(`a price in words that no shop signed is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of [
+  "Volta Audio delivers tomorrow.",
+  "Volta Audio delivers the day after tomorrow.",
+  "Volta Audio delivers today.",
+  "It arrives tonight.",
+  "Volta Audio delivers next Monday.",
+  "Volta Audio delivers on Friday.",
+  "Volta Audio delivers on Fri.",
+  "Volta Audio delivers in three days.",
+  "Volta Audio delivers within two business days.",
+  "Volta Audio delivers in a few days.",
+  "Volta Audio delivers within a week.",
+  "Volta Audio delivers next week.",
+  "Volta Audio offers next-day delivery.",
+  "Volta Audio delivers overnight.",
+  "Volta Audio delivers by the weekend.",
+  "Volta Audio delivers before Christmas.",
+  "Volta Audio delivers on the fifth of December.",
+  "Volta Audio delivers on December fifth.",
+  "Volta Audio delivers on the twenty-fourth.",
+  "Volta Audio delivers in January.",
+  "Volta Audio delivers in late December.",
+  "Volta Audio delivers in May.",
+]) {
+  test(`a date in words that no shop signed is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of [
+  "Volta Audio asks one hundred and eighty-nine euros.",
+  "Volta Audio asks one hundred eighty-nine euros.",
+  "Northbeam Electronics asks four thousand two hundred euros.",
+  "Northbeam Electronics asks forty-two hundred euros.",
+  "Volta Audio delivers on the fourth of December.",
+  "Volta Audio delivers on December fourth.",
+  "Both shops deliver in December.",
+]) {
+  test(`a signed price or date in words is kept: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+// Sentences without a price and a date. The second half comes from saved answers of the live model.
+for (const text of [
+  "Two shops made a firm offer. One of them is over your maximum, and the third shop gave no signed offer.",
+  "Four shops answered. The first one is the best choice.",
+  "Volta Audio signed three delivery options.",
+  "No one else confirmed the stock, so there is only one offer in your limits.",
+  "Both offers are confirmed today, and each is valid for a short time.",
+  "The shop may confirm it later. Ask again in a moment.",
+  "The delivery day is in the table. Check that day before you order.",
+  "One shop, Corner Gadget, has no checked offer because there is no offer reference.",
+  "The remaining shop has no checked offer. The table on the page shows the prices and the delivery dates.",
+  "Two shops show confirmed firm offers with checked signatures: Volta Audio and Northbeam Electronics.",
+  "Two shops are confirmed, and one is unconfirmed because the page could not find an offer reference.",
+  "Both promise stock, price and a delivery date.",
+  "The Volta Audio assistant did not answer this time.",
+]) {
+  test(`a usual explanation is kept: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+for (const text of ["Volta Audio asks $189.", "Volta Audio asks 189 dollars.", "Volta Audio asks CHF189.", "Volta Audio asks 189 USD."]) {
+  test(`the amount of a signed price in another currency is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
 // Other digits and wrong input
 
 test("full-width digits of a verified price are kept", () => {

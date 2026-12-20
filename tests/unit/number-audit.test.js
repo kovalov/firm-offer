@@ -88,6 +88,27 @@ describe("statedNumbers", () => {
     assert.deepEqual(read("€149.00 grand total").prices, [14900]);
   });
 
+  test("reads prices and dates in words", () => {
+    for (const text of ["ninety-nine euros", "Ninety nine Euros", "costs ninety-nine", "EUR ninety-nine"]) assert.deepEqual(read(text).prices, [9900], text);
+    assert.deepEqual(read("a hundred and forty-nine euros").prices, [14900]);
+    assert.deepEqual(read("one thousand two hundred euros").prices, [120000]);
+    assert.deepEqual(read("ninety-nine euros and fifty cents").prices, [9950]);
+    for (const text of ["the thirty-first of December", "December thirty-first", "December thirty-one"]) assert.deepEqual(read(text).dates, ["--12-31"], text);
+    for (const text of ["tomorrow", "next Monday", "on Friday", "in three days", "in 3 days", "within a week", "next week", "next-day delivery", "by the weekend", "It arrives today", "in a few days"]) {
+      assert.equal(read(text).dates.length, 1, text);
+    }
+  });
+
+  test("a small number word and a usual sentence give nothing", () => {
+    for (const text of ["Two shops made an offer, and one did not.", "The first one is the best.", "Three signed offers with different delivery dates.", "The offer is confirmed today.", "The page checks each day."]) {
+      assert.deepEqual(read(text), { prices: [], dates: [], other: [] }, text);
+    }
+  });
+
+  test("a name with a number word keeps its word", () => {
+    assert.deepEqual(statedNumbers("Seven Seas Audio made an offer.", ["Seven Seas Audio"]), { prices: [], dates: [], other: [] });
+  });
+
   test("a date with two readings keeps both", () => {
     assert.deepEqual(read("01/05/2027").dates, ["2027-05-01|2027-01-05"]);
   });
@@ -162,6 +183,9 @@ describe("auditRun", () => {
     assert.deepEqual(shown("It comes on 31 December."), [["explanation", "date", "--12-31"]]);
     for (const text of ["EUR-99", "USD-99", "SEK99", "CZK-99", "01/05/2027"]) assert.equal(shown(text).length, 1, text);
     assert.deepEqual(shown("You save 33 today."), [["explanation", "other", "33"]]);
+    assert.deepEqual(shown("Volta asks ninety-nine euros."), [["explanation", "price", 9900]]);
+    assert.deepEqual(shown("It comes tomorrow."), [["explanation", "date", "tomorrow"]]);
+    assert.deepEqual(shown("Volta asks one hundred and forty-nine euros for the twenty-fourth of December."), []);
     for (const text of ["It comes on 24 December for €149.", "149.00", "EUR149", "**149** euros", "Price: 149", "24/12", "24.12.", "2026/12/24", "12/24/2026", "12/24", "24.12", "24-12", "WH-1000XM5"]) {
       assert.deepEqual(shown(text), [], text);
     }

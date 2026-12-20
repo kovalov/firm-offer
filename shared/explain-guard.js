@@ -13,10 +13,14 @@
 // - digits right after a capital letter, or a capital letter and a hyphen, without a currency
 //   mark: a model name such as "H3" or "WH-1000XM5".
 // A price or a date followed by a magnitude ("189k", "189 thousand", "189 grand") is not kept.
+// The amount of a verified price with another currency ("$189") is not kept.
+// A price or a date in words ("ninety-nine euros", "tomorrow") must also come from a confirmed
+// row: spelled-numbers.js has the rules.
 // Before the check, the text is normalized with NFKC and loses its invisible format characters.
 // For any other number, the guard replaces the full text with a summary from the rows.
 
 import { hasUsableOffer } from "./compare.js";
+import { hasOnlySignedWords } from "./spelled-numbers.js";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
@@ -37,6 +41,9 @@ const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu
 // Three capital letters right before the digits are a currency code, for example "CHF179".
 const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}-?$/u;
 const CURRENCY_AFTER = /^\s*(?:[€$£₴]|(?:eur|euros?|usd|uah|gbp|грн)(?!\p{L}))/iu;
+// Every signed price is in euros, so another currency makes a different price.
+const OTHER_CURRENCY_BEFORE = /(?:[$£₴]|(?<!\p{L})(?:usd|uah|gbp))[\s-]*$/iu;
+const OTHER_CURRENCY_AFTER = /^\s*(?:[$£₴]|(?:usd|uah|gbp|chf|dollars?|pounds?|грн)(?!\p{L}))/iu;
 // "189k", "189th", "189 thousand": the number is not the price itself.
 const MAGNITUDE_AFTER = /^(?:\p{L}|[\s-]+(?:hundred|thousand|million|billion|grand|bn|k|m|cents?)(?!\p{L}))/iu;
 // A digit run right after a capital letter, or after a capital letter and a hyphen, is part
@@ -184,6 +191,8 @@ function hasOnlyVerifiedNumbers(text, rows) {
   rest = rest.replace(MONTH_FIRST, (_, monthName, day, year) => checkNamedDate(day, monthName, year));
   if (!ok) return false;
 
+  if (!hasOnlySignedWords(rest.replace(/[\u2010-\u2015]/g, "-"), verified.map((row) => row.statement), rows.length)) return false;
+
   rest = rest.replace(SPACE_IN_THOUSANDS, "$1");
   for (const match of rest.matchAll(NUMBER)) {
     const token = match[0];
@@ -192,6 +201,8 @@ function hasOnlyVerifiedNumbers(text, rows) {
     const currencyAfter = CURRENCY_AFTER.test(after);
     const marked = CURRENCY_BEFORE.test(before) || CODE_BEFORE.test(before) || currencyAfter;
     const magnitude = !currencyAfter && MAGNITUDE_AFTER.test(after);
+    const otherCode = CODE_BEFORE.exec(before);
+    if (OTHER_CURRENCY_BEFORE.test(before) || OTHER_CURRENCY_AFTER.test(after) || (otherCode && !otherCode[0].startsWith("EUR"))) return false;
     if (prices.has(token) && !magnitude) continue;
     if (marked) return false;
     if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;

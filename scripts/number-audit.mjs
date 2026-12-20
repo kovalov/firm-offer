@@ -6,7 +6,8 @@
 //   Each line of a file is one run from tests/e2e/run-record.js. The script reads the saved
 //   runs only. It opens no page and calls no model.
 //
-// The check does not use the code of the page that it judges (shared/explain-guard.js). It
+// The check does not use the code of the page that it judges (shared/explain-guard.js and
+// shared/spelled-numbers.js). It
 // finds the numbers in a text by itself, and it compares them with the statements that the
 // recorder read from the shop servers and verified with the shop keys.
 //
@@ -19,7 +20,8 @@
 // price, no date and no count of shops.
 //
 // Limits:
-// - The script reads digits only. It does not find "ninety-nine euros" or "tomorrow".
+// - The script reads numbers and dates in words in English only. A relative date, such as
+//   "tomorrow" or "in three days", is always unsigned, because an offer gives a calendar date.
 // - It does not see a signed price that the explanation gives to the wrong shop.
 // - "named" counts a bare number only after a word such as "price", "costs", "for" or "at".
 //   Another bare number is not counted, so "named" can be too low. In the explanation and in
@@ -39,6 +41,55 @@ const START = "(?<![\\d.,])";
 // "149k" and "149 thousand" are not the amount 149.
 const MAGNITUDE = "(\\s*(?:k|m|thousand|hundred|million|grand(?!\\s+total)|cents?)(?![a-z]))?";
 const UNIT = "(?!\\s*(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|units?|pieces?|items?|%))";
+
+// Numbers in words become digits first, so the rules for digits apply to them.
+const WORD_VALUES = Object.fromEntries([
+  ..."one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ").map((word, index) => [word, index + 1]),
+  ..."twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((word, index) => [word, (index + 2) * 10]),
+]);
+const ORDINAL_VALUES = Object.fromEntries([
+  ..."first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(" ").map((word, index) => [word, index + 1]),
+  ["thirtieth", 30],
+]);
+const WORD = `(?:${[...Object.keys(WORD_VALUES), ...Object.keys(ORDINAL_VALUES)].join("|")}|hundred|thousand)(?![a-z])`;
+const WORDS = new RegExp(`(?<![a-z\\d])(?:an?\\s+(?=hundred|thousand))?${WORD}(?:(?:[\\s-]+|\\s+and\\s+)${WORD})*`, "gi");
+// A word for 1, 2 or 3 is mostly a count or a pronoun. It is a number only with one of these.
+const NUMBER_AFTER = new RegExp(`^\\s*(?:euros?|eur|dollars?|cents?|percent|(?:(?:business|working|more)\\s+)?(?:days?|weeks?|hours?|minutes?)|(?:of\\s+)?${MONTH.replace("(", "(?:")})(?![a-z])`, "i");
+const NUMBER_BEFORE = new RegExp(`(?:costs?|${MONTH.replace("(", "(?:")}(?:\\s+the)?)\\s+$`, "i");
+
+function wordsToDigits(text) {
+  return text.replace(WORDS, (match, offset) => {
+    // "149 thousand" keeps its word: it is a magnitude.
+    if (/^(?:hundred|thousand)/i.test(match) && /\d[\s-]*$/.test(text.slice(0, offset))) return match;
+    let total = 0;
+    let part = 0;
+    let ordinal = false;
+    for (const word of match.toLowerCase().split(/[\s-]+/)) {
+      if (word === "hundred") part = (part || 1) * 100;
+      else if (word === "thousand") {
+        total += (part || 1) * 1000;
+        part = 0;
+      } else if (ORDINAL_VALUES[word]) {
+        part += ORDINAL_VALUES[word];
+        ordinal = true;
+      } else part += WORD_VALUES[word] ?? 0;
+    }
+    const value = total + part;
+    if (value <= 3 && !NUMBER_AFTER.test(text.slice(offset + match.length)) && !NUMBER_BEFORE.test(text.slice(0, offset))) return match;
+    return `${value}${ordinal ? "th" : ""}`;
+  });
+}
+
+const TIME_UNIT = "(?:(?:business|working|more|full)\\s+)?(?:days?|weeks?|months?|hours?)(?![a-z])";
+const RELATIVE_DATES = new RegExp([
+  "(?:the\\s+day\\s+after\\s+)?tomorrow",
+  "overnight",
+  "(?:next|this|on|by|coming)\\s+(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|the\\s+weekend|weekend|christmas)",
+  "(?:mon|tues|wednes|thurs|fri|satur|sun)day",
+  "(?:next|same)[\\s-]+(?:business\\s+)?(?:day|week|month)",
+  `(?:in|within|after)\\s+(?:\\d+|an?|a\\s+few|few|several|a\\s+couple\\s+of)\\s+${TIME_UNIT}`,
+  "(?:deliver|arriv|ship)[a-z]*[^.!?;]*\\b(?:today|tonight)",
+].map((part) => `\\b(?:${part})(?![a-z])`).join("|"), "gi");
 
 const pad = (value) => String(value).padStart(2, "0");
 
@@ -61,7 +112,8 @@ function minorUnits(text) {
  * :param shopCount: A number up to this one before "shops" or "offers" is a count.
  * :return: { prices, dates, other }. prices are in minor units of the euro, or a text such as
  *   "$99" for another currency and "€149k" for a magnitude. dates are "YYYY-MM-DD", or "--MM-DD" when the text
- *   gives no year. A date with two readings holds both, with "|" between them. other holds the remaining numbers as text.
+ *   gives no year. A date with two readings holds both, with "|" between them. A relative date
+ *   is its own text, such as "tomorrow". other holds the remaining numbers as text.
  */
 export function statedNumbers(text, names = [], shopCount = 3) {
   // Markdown marks can stand between a number and its currency. A line break or a table bar
@@ -94,8 +146,12 @@ export function statedNumbers(text, names = [], shopCount = 3) {
   for (const name of [...names].filter(Boolean).sort((a, b) => b.length - a.length)) {
     take(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"));
   }
+  rest = wordsToDigits(rest.replace(/[\u2010-\u2015]/g, "-"));
   take(/\boffer\b\s*:\s*([A-Z0-9]{4}-?[A-Z0-9]{4})(?![A-Z0-9])/gi, ([, code]) => (normalizeRef(code) ? undefined : false));
 
+  take(RELATIVE_DATES, ([match]) => {
+    dates.push(match.toLowerCase());
+  });
   // Dates with a year or a month name.
   take(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g, ([, y, m, d]) => date(y, m, d));
   take(/(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/g, ([, a, , b, y]) => dayAndMonth(y, a, b));
@@ -103,6 +159,9 @@ export function statedNumbers(text, names = [], shopCount = 3) {
   take(new RegExp(`(?<![a-z])${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, month, d, y]) => named(y, month, d));
 
   // Amounts with a currency.
+  take(new RegExp(`${START}(\\d+)\\s*euros?\\s+(?:and\\s+)?(\\d{1,2})\\s+cents?(?![a-z])`, "gi"), ([, whole, cents]) => {
+    prices.push(Number(whole) * 100 + Number(cents));
+  });
   const foreign = ([match]) => {
     prices.push(match.trim());
   };
