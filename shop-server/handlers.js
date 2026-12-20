@@ -336,8 +336,9 @@ async function demoVisitor(request, now) {
 }
 
 /**
- * Send a signed stock change to the public ledger. The server sends it, not the page, so a
- * visitor cannot leave it out. Return { recorded: true, seq } or { recorded: false, error }.
+ * Send a signed stock change to the public ledger. The server sends it, not the page, and
+ * waitUntil keeps the call alive when the visitor closes the connection. So a visitor cannot
+ * leave it out. Return { recorded: true, seq } or { recorded: false, error }.
  * A ledger that does not answer does not stop the demo: the shop's own table has the change.
  */
 async function recordInLedger(env, change) {
@@ -368,7 +369,7 @@ async function recordInLedger(env, change) {
  * Return 200 { item_id, stock, source, change, ledger }, 403 for another item, 400 for another
  * number, or 429 with Retry-After over DEMO_LIMITS. A refused change changes nothing.
  */
-export async function handleDemoStock(request, env, demoItemIds, now = new Date()) {
+export async function handleDemoStock(request, env, demoItemIds, waitUntil, now = new Date()) {
   const body = await readJsonBody(request, ["item_id", "stock"], { stock: "number" });
   if (body.refusal) return body.refusal;
   const { item_id: itemId, stock } = body;
@@ -409,7 +410,9 @@ export async function handleDemoStock(request, env, demoItemIds, now = new Date(
     const dayIsOver = day.mine >= DEMO_LIMITS.visitorDay || day.everyone >= DEMO_LIMITS.allDay;
     return json({ error: "too_many_changes" }, 429, { "retry-after": dayIsOver ? "86400" : "60" });
   }
-  return json({ item_id: itemId, stock, source: DEMO_OWNER, change, ledger: await recordInLedger(env, change) });
+  const recorded = recordInLedger(env, change);
+  waitUntil?.(recorded);
+  return json({ item_id: itemId, stock, source: DEMO_OWNER, change, ledger: await recorded });
 }
 
 /**
@@ -444,17 +447,17 @@ function serverError(failure) {
 /**
  * Route a request under /api/ to its handler. An unexpected failure gives 500 JSON.
  * demoItems: the ids of the items whose stock a visitor can change (handleDemoStock). A shop
- * without demo items has no such route.
+ * without demo items has no such route. waitUntil: the function of the Pages context.
  */
-export async function routeApi(request, env, { demoItems = [] } = {}) {
+export async function routeApi(request, env, { demoItems = [], waitUntil } = {}) {
   try {
-    return await dispatchApi(request, env, demoItems);
+    return await dispatchApi(request, env, demoItems, waitUntil);
   } catch (failure) {
     return serverError(failure);
   }
 }
 
-async function dispatchApi(request, env, demoItems) {
+async function dispatchApi(request, env, demoItems, waitUntil) {
   const { pathname } = new URL(request.url);
   const now = requestTime(request, env);
   if (pathname === "/api/items") {
@@ -467,7 +470,7 @@ async function dispatchApi(request, env, demoItems) {
     return request.method === "POST" ? handleReserve(request, env, now) : error(405, "method_not_allowed");
   }
   if (pathname === "/api/demo/stock" && demoItems.length > 0) {
-    return request.method === "POST" ? handleDemoStock(request, env, demoItems, now) : error(405, "method_not_allowed");
+    return request.method === "POST" ? handleDemoStock(request, env, demoItems, waitUntil, now) : error(405, "method_not_allowed");
   }
   const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
   if (match) {

@@ -150,7 +150,7 @@ Any visitor can set the stock of this item to 0, 1 or 5 units in "Shop owner (de
 
 - The number is the units that a buyer can reserve now. A unit that a reservation holds stays held.
 - The shop server accepts only the demo item and these three numbers. One visitor gets 5 changes a minute and 40 a day. All visitors together get 20 a minute and 500 a day.
-- The shop signs each change, and its server sends it to the ledger. The Worker checks the signature and adds an entry of type `demo_stock_change` with the source `demo-owner` to the hash chain. So everybody can see that a visitor changed the stock before a "broken" promise. The entry changes no count.
+- The shop signs each change, and its server sends it to the ledger. The Worker checks the signature and adds an entry of type `demo_stock_change` with the source `demo-owner` to the hash chain. So everybody can see that a visitor changed the stock before a "broken" promise. The entry changes no count. If the ledger does not answer, the page says so, and only the shop's own database has the change.
 
 **Limits.** These outcomes are not real statistics:
 
