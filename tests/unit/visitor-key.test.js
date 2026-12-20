@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { visitorKey } from "../../worker/src/proxy.js";
+import { visitorKey } from "../../shared/visitor-key.js";
 
 test("visitorKey keeps an IPv4 address as it is", () => {
   assert.equal(visitorKey("203.0.113.9"), "203.0.113.9");

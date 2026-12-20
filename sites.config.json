@@ -23,6 +23,7 @@
       "dir": "sites/shop-corner",
       "protocol": "corner-gadget",
       "port": 8793,
+      "shared": true,
       "shopSite": ["common"]
     }
   },

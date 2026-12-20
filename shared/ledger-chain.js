@@ -1,6 +1,7 @@
 // The hash chain of the promise ledger.
 //
-// Each change of the ledger is one entry: a recorded promise or a new outcome of a promise.
+// Each change of the ledger is one entry: a recorded promise, a new outcome of a promise, or a
+// change of the stock of a demo item (demo_stock_change), which a visitor made as "shop owner".
 // An entry has a number (seq, from 1 without gaps), a body (the public data of the change)
 // and a hash. The hash of entry n is the SHA-256 of the hash of entry n - 1, a new line and
 // the canonical JSON of the body of entry n, as lower-case hex. Entry 1 uses GENESIS (64
@@ -14,6 +15,7 @@
 // module. It runs in Workers and in Node and uses only Web APIs.
 
 import { canonicalJson } from "./canonical-json.js";
+import { DEMO_OWNER, DEMO_STOCK_LEVELS } from "./offer.js";
 
 export const GENESIS = "0".repeat(64);
 
@@ -58,6 +60,17 @@ function outcomeMatches(body, promise) {
   return body.source === "watchdog" && !promise.demo;
 }
 
+// A stock change has the source "demo-owner" and the hash of the shop's signed change.
+function isStockChange(body) {
+  return (
+    typeof body.shop === "string" && body.shop !== "" &&
+    typeof body.item_id === "string" && body.item_id !== "" &&
+    body.source === DEMO_OWNER &&
+    DEMO_STOCK_LEVELS.includes(body.stock) &&
+    typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256)
+  );
+}
+
 /**
  * Check a list of entries [{ seq, hash, body }] from entry 1.
  *
@@ -68,7 +81,8 @@ function outcomeMatches(body, promise) {
  * outcome_before_promise (an outcome of a promise that no earlier entry records),
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
  * signed answer on a promise without a signature or without its evidence hash, or a watchdog
- * outcome on a demo promise).
+ * outcome on a demo promise), bad_stock_change (a demo_stock_change without the source
+ * "demo-owner", an allowed level or its evidence hash).
  */
 export async function verifyChain(entries) {
   let prev = GENESIS;
@@ -79,8 +93,10 @@ export async function verifyChain(entries) {
     if (seq !== expected) return { ok: false, seq, reason: "gap" };
     if (body?.seq !== seq) return { ok: false, seq, reason: "seq_mismatch" };
     if ((await entryHash(prev, body)) !== hash) return { ok: false, seq, reason: "bad_hash" };
-    if (body.type !== "promise" && body.type !== "outcome") return { ok: false, seq, reason: "unknown_type" };
-    if (body.type === "promise") {
+    if (!["promise", "outcome", "demo_stock_change"].includes(body.type)) return { ok: false, seq, reason: "unknown_type" };
+    if (body.type === "demo_stock_change") {
+      if (!isStockChange(body)) return { ok: false, seq, reason: "bad_stock_change" };
+    } else if (body.type === "promise") {
       if (promises.has(body.promise_id)) return { ok: false, seq, reason: "duplicate_promise" };
       // A signed promise has the hash of its signed statement. Only a demo promise can have none.
       const signed = typeof body.signed_sha256 === "string" && HEX64.test(body.signed_sha256);
@@ -101,6 +117,7 @@ export async function verifyChain(entries) {
  * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken }, outcomes }.
  * count, kept, broken and overdue count the promises that are not demo. demo counts the demo promises.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
+ * A demo_stock_change changes no count.
  */
 // Call verifyChain first: replayChain trusts the entries it gets.
 export function replayChain(entries) {

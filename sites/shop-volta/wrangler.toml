@@ -11,7 +11,16 @@ OFFER_TTL_MINUTES = "30"
 RESERVATION_HOLD_MINUTES = "15"
 
 # The production database (Task 9). Local runs use the same id for their local file.
+# Deploy does not create tables. After a change of shop-server/schema.sql, run this command
+# in this folder before the deploy. It is safe to run again:
+#   npx wrangler d1 execute DB --remote --file ../../shop-server/schema.sql
+# Without the table demo_stock_changes only "Shop owner (demo)" fails.
 [[d1_databases]]
 binding = "DB"
 database_name = "voltaudio-shop"
 database_id = "febd5bba-eb5a-4a1f-817f-ed25cb6a7869"
+
+# "Shop owner (demo)" sends each signed stock change to the public ledger (shop-server/handlers.js).
+[[services]]
+binding = "LEDGER"
+service = "firm-offer-api"

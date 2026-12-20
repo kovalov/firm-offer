@@ -39,7 +39,11 @@
             <input name="max_price_eur" type="number" min="1" step="1">
           </label>
           <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
-          <button type="submit" disabled>Find firm offers</button>
+          <div class="request-actions">
+            <button type="submit" disabled>Find firm offers</button>
+            <button type="button" id="try-demo" disabled>Try it in 60 seconds</button>
+          </div>
+          <p class="private-note">"Try it in 60 seconds" asks the demo shops for Sonar SX-200 to Kyiv. You still allow each shop.</p>
           <p id="model-notice" role="alert" hidden></p>
         </form>
         <div class="state-legend">
@@ -50,6 +54,7 @@
             <li data-legend-state="unconfirmed"><span class="state-word">Not confirmed</span> The page has no signed offer that passed the check. Do not count on this shop.</li>
           </ul>
         </div>
+        <p id="rogue-switch" class="rogue-switch">Demo: what happens when a shop lies to the AI model? <a href="?rogue=1">Turn on the rogue shop demo</a></p>
       </section>
 
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">

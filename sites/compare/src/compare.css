@@ -75,7 +75,10 @@ button { font: inherit; }
   background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer;
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
-#request-form button { grid-column: 1 / -1; justify-self: start; }
+.request-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+#request-form #try-demo { color: var(--text); background: var(--card); border-color: rgba(17, 24, 39, 0.2); }
+#request-form #try-demo:hover:not(:disabled) { background: var(--raised); }
+#request-form #try-demo:disabled { color: var(--muted); }
 #request-form button:hover:not(:disabled), #ledger-confirm:hover { background: var(--accent-hover); }
 #request-form button:active:not(:disabled), #ledger-confirm:active { transform: scale(0.98); }
 #request-form button:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
@@ -121,6 +124,16 @@ button { font: inherit; }
 .state-legend h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; }
 #state-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 14px; line-height: 20px; }
 #state-legend .state-word { margin-right: 4px; font-weight: 600; }
+
+/* The rogue shop demo (rogue-demo.js): the switch under the legend, the notice above the page
+   and the text that the shop sent, under the explanation. */
+.rogue-switch { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; line-height: 20px; }
+.rogue-switch a, #rogue-demo a { color: var(--accent); }
+#rogue-demo { margin: 0 0 24px; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--text); font-size: 14px; line-height: 20px; }
+#rogue-demo p { margin: 0; }
+#rogue-sent { margin: 16px 0 0; font-size: 14px; line-height: 20px; }
+#rogue-sent > summary { color: var(--text-2); cursor: pointer; }
+#rogue-sent pre { margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 12px/16px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* "Signature verified" in the note of a confirmed row, under the countdown: plain text
    with a check mark, no container. It opens to the terms that the shop signed and the key that passed the
@@ -266,7 +279,7 @@ button { font: inherit; }
   .layout { gap: 24px; }
   section[aria-labelledby="request-heading"], #results, .assistant { padding: 16px; border-radius: 12px; }
   #request-form { grid-template-columns: 1fr; }
-  #request-form button { justify-self: stretch; }
+  #request-form button { flex: 1 1 100%; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
 
   #results-table, #results-table tbody, #results-table tr, #results-table th, #results-table td { display: block; }

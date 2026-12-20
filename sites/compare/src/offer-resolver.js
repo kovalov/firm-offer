@@ -41,11 +41,12 @@ export function refsInText(text) {
 }
 
 /**
- * Read the offers with these references from the bridge of one shop.
+ * Read the offers with these references from the bridge of one shop. shop.bridge is the path
+ * of another bridge page on the shop's origin (rogue-demo.js).
  * Return a map ref -> envelope or { found: false }.
  */
 export async function readOffers(shop, refs) {
-  const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
+  const client = new ActionBridgeClient(new URL(shop.bridge ?? BRIDGE_PATH, shop.origin).href, shop.name);
   const envelopes = new Map();
   try {
     await withTimeout(client.connect(false), READ_TIMEOUT_MS, `The bridge of ${shop.name} did not answer.`);

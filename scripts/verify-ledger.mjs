@@ -14,6 +14,7 @@
 //   --demo-items  The demo items, "<shop origin>#<item id>" separated by commas. The default
 //             is DEMO_ITEMS in worker/wrangler.toml. A signed promise that the chain marks as
 //             demo must be for one of these items: the demo label must not hide a real promise.
+//             Each stock change (demo_stock_change) must be for one of these items too.
 //
 // The script:
 //   1. gets the ledger key and compares it with the pinned key;
@@ -160,6 +161,7 @@ async function main(argv) {
     if (body.type === "promise" && body.demo === true && body.signed_sha256 !== null && !listed.has(`${body.shop}#${body.item?.id}`)) {
       fail(`unlisted_demo at seq ${seq}`);
     }
+    if (body.type === "demo_stock_change" && !listed.has(`${body.shop}#${body.item_id}`)) fail(`unlisted_demo at seq ${seq}`);
   }
 
   // 4. The checkpoint names the hash at its size.

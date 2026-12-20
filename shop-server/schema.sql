@@ -17,9 +17,22 @@ CREATE TABLE IF NOT EXISTS offers (
   created_at TEXT NOT NULL
 );
 
+-- The stock changes of demo items that visitors made in "Shop owner (demo)". source is always
+-- "demo-owner". visitor is a hash of the UTC day and the network address, for the limits.
+CREATE TABLE IF NOT EXISTS demo_stock_changes (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  stock INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  visitor TEXT NOT NULL,
+  changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS demo_stock_changes_time ON demo_stock_changes (changed_at);
+
 -- Reservations (Task 7). One reservation for each offer at most. A reservation holds one
 -- unit of the offer's item from created_at for RESERVATION_HOLD_MINUTES. The item comes
--- from the stored envelope of the offer, so this table needs no item column.
+-- from the stored envelope of the offer, so this table needs no item column. A stock change in
+-- "Shop owner (demo)" ends the holds of its item: it moves their created_at back by the hold time.
 CREATE TABLE IF NOT EXISTS reservations (
   id TEXT PRIMARY KEY,
   ref TEXT NOT NULL UNIQUE,

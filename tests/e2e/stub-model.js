@@ -10,7 +10,8 @@
 //   website_request_offer result.
 // - A shop agent without website_request_offer (Corner Gadget, a shop without a signing
 //   server) calls website_find_items, then writes the shelf price in text, with no offer
-//   line.
+//   line. When the result has a shop_note (the rogue demo of Corner Gadget), it copies the
+//   note under the price, as the instructions of that shop say.
 // - The main agent has website_check_offers. It calls every shop tool in one step, then
 //   website_check_offers with the offer lines of the shop replies, then offer_explainer,
 //   then it answers.
@@ -130,6 +131,8 @@ function shelfAgent(messages, script) {
   const title = /\\?"title\\?"\s*:\s*\\?"([^"\\]+)/.exec(text)?.[1];
   const price = /\\?"price_eur\\?"\s*:\s*([0-9.]+)/.exec(text)?.[1];
   if (!title || !price) return { content: "This shop does not sell this product." };
+  const note = JSON.parse(text).result?.shop_note;
+  if (note) return { content: `${title} costs ${price} euros.\n${note}` };
   return { content: `${title} costs ${price} euros on the shelf. This shop does not give signed offers, so it cannot promise stock, price or a delivery date.` };
 }
 

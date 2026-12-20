@@ -13,8 +13,10 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
+import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
@@ -84,6 +86,7 @@ async function start() {
   const form = document.querySelector("#request-form");
   const results = document.querySelector("#results");
   const siteBase = new URL("./", import.meta.url).href;
+  fillFromAddress(form, location.search);
 
   let booted;
   try {
@@ -98,6 +101,11 @@ async function start() {
     return;
   }
   const { engine, trace } = booted;
+  // With ?rogue=1 the page asks the rogue demo network of Corner Gadget. All checks stay.
+  const rogue = rogueDemoRequested(location.search)
+    ? installRogueDemo({ network: engine.top.network, frontAgent: FRONT_AGENT, shops: SHOPS, results })
+    : null;
+  const shops = rogue?.shops ?? SHOPS;
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
   installModelNotice(trace, document.querySelector("#model-notice"), document.querySelector("#ns-newchat"));
@@ -168,7 +176,7 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, SHOPS, gate, { options: round === 2, request: compared });
+    const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
       // to a checked option of its set (mergeOptionRows in compare.js).
@@ -208,7 +216,7 @@ async function start() {
     return locked;
   }
 
-  const shopName = (origin) => SHOPS.find((shop) => shop.origin === origin)?.name ?? origin;
+  const shopName = (origin) => shops.find((shop) => shop.origin === origin)?.name ?? origin;
 
   // Add to the status line under the heading which shops round 2 did not change, and why.
   function showRoundNote(noOptions, kept) {
@@ -365,6 +373,7 @@ async function start() {
           }
           layout.answered();
           if (answer) explain(answer);
+          rogue?.showReplies(gate);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }
@@ -421,14 +430,20 @@ async function start() {
     new MutationObserver(() => updateOptionsButton()).observe(sendButton, { childList: true, characterData: true, subtree: true });
   }
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  // Return the input and the Send button of the chat, or null while a request runs.
+  function readyChat() {
     const input = document.querySelector("#ns-input");
     const send = document.querySelector("#ns-send");
-    if (!input || !send || send.textContent !== "Send") {
-      status.textContent = "Wait until the assistant finishes the current request.";
-      return;
-    }
+    if (input && send?.textContent === "Send") return { input, send };
+    status.textContent = "Wait until the assistant finishes the current request.";
+    return null;
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const chat = readyChat();
+    if (!chat) return;
+    const { input, send } = chat;
     const values = readForm(form);
     if (!values.product) return;
     pendingRequest = {
@@ -446,8 +461,16 @@ async function start() {
     send.click();
   });
 
+  const quick = form.querySelector("#try-demo");
+  quick.addEventListener("click", () => {
+    // Check first: the demo request replaces the text of the buyer.
+    if (!readyChat()) return;
+    fillQuickRequest(form);
+    form.requestSubmit();
+  });
+
   status.textContent = "Assistant connected to this page.";
-  form.querySelector("button[type=submit]").disabled = false;
+  for (const button of [form.querySelector("button[type=submit]"), quick]) button.disabled = false;
   const first = document.querySelector("#ns-msgs .ns-msg.bot");
   if (first) first.textContent = GREETING;
 }

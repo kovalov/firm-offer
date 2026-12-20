@@ -18,7 +18,7 @@ const REASONS = {
   wrong_shop: "The offer is signed for another shop.",
   city_mismatch: "The shop's signed offer is for another delivery city.",
   item_mismatch: "The shop's signed offer is for an item that does not match your product.",
-  key_unavailable: "The public key of the shop is not available.",
+  key_unavailable: "The shop sent a signed offer, but the page found no public key of the shop to check it.",
   shop_unreachable: "The shop did not answer.",
   consent_declined: "You declined to contact this shop.",
   skipped_by_runtime: "The assistant runtime stopped the call to this shop: a limit for one request, or a call that loops back.",
