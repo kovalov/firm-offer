@@ -26,8 +26,10 @@ async function findItems({ query }) {
   return { items: items.map(({ id, title, price_eur }) => ({ id, title, price_eur })) };
 }
 
-async function requestOffer({ item_id, city }) {
-  const response = await fetch(api("/api/offers"), {
+// Send one offer request to the shop server. A 400 answer gives the refusal of
+// request_offer, so the page and the agent get the same reason for both actions.
+async function postOfferRequest(path, { item_id, city }) {
+  const response = await fetch(api(path), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ item_id, city }),
@@ -39,11 +41,24 @@ async function requestOffer({ item_id, city }) {
       : body?.error === "unknown_city"
         ? `${SHOP_NAME} delivers only to ${CITIES.join(", ")}.`
         : "The shop refused the request.";
-    return { ok: false, reason, field: body?.error === "unknown_city" ? "city" : "item_id" };
+    return { refusal: { ok: false, reason, field: body?.error === "unknown_city" ? "city" : "item_id" } };
   }
   if (response.status !== 201) throw new Error(`The shop server answered ${response.status}.`);
-  const { ref, kind } = await response.json();
+  return { body: await response.json() };
+}
+
+async function requestOffer(input) {
+  const { refusal, body } = await postOfferRequest("/api/offers", input);
+  if (refusal) return refusal;
+  const { ref, kind } = body;
   return { ref, kind };
+}
+
+async function requestOptions(input) {
+  const { refusal, body } = await postOfferRequest("/api/offer-options", input);
+  if (refusal) return refusal;
+  const { ref, kind, count } = body;
+  return { ref, kind, count };
 }
 
 async function getOffer({ ref }) {
@@ -51,6 +66,14 @@ async function getOffer({ ref }) {
   if (response.status === 404) return { found: false };
   if (!response.ok) throw new Error(`The shop server answered ${response.status}.`);
   return response.json();
+}
+
+async function getOfferOptions({ ref }) {
+  const response = await fetch(api(`/api/offers/${encodeURIComponent(ref)}/options`));
+  if (response.status === 404) return { found: false };
+  if (!response.ok) throw new Error(`The shop server answered ${response.status}.`);
+  const { offers } = await response.json();
+  return { offers };
 }
 
 /**
@@ -128,6 +151,57 @@ export function offerActions(extra = {}) {
         additionalProperties: false,
       },
       execute: getOffer,
+      ...extra,
+    },
+    {
+      name: "request_options",
+      description:
+        "Get firm offers with different delivery dates for one catalog item and one delivery city. " +
+        "The shop server signs two or three offers from its live stock. " +
+        "They are a faster offer, the standard offer and a later offer at a lower price. " +
+        "Each offer is valid for 30 minutes. " +
+        "Returns ref (the offer code of the standard offer), kind and count (the number of signed offers). " +
+        "Changes no stock and reserves nothing. Call it also when the item has no stock.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          item_id: {
+            type: "string",
+            maxLength: 64,
+            description: "The item id from a website_find_items result.",
+          },
+          city: {
+            type: "string",
+            enum: CITIES,
+            description: "The delivery city from the request.",
+          },
+        },
+        required: ["item_id", "city"],
+        additionalProperties: false,
+      },
+      execute: requestOptions,
+      ...extra,
+    },
+    {
+      name: "get_offer_options",
+      description:
+        "Read the signed offers of one set by the offer code of the standard offer. " +
+        "Returns offers (a list of signed offers) or found false. Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ref: {
+            type: "string",
+            maxLength: 32,
+            description: "The offer code from a website_request_options result.",
+          },
+        },
+        required: ["ref"],
+        additionalProperties: false,
+      },
+      execute: getOfferOptions,
       ...extra,
     },
   ];

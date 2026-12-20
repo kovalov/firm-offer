@@ -17,6 +17,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 
+// The shop's word for the delivery terms of one option in a set of options.
+export const OFFER_TERMS = ["express", "standard", "economy"];
+
 /**
  * A check failed with a reason from the contract.
  */
@@ -133,8 +136,17 @@ function checkStatementShape(statement) {
   if (issued === null || expires === null || expires <= issued) fail();
   const alternative = field("alternative");
   if (alternative !== null && !isItem(alternative)) fail();
+  // An option of a set has both set and terms. A statement can also have neither of them.
+  const hasSet = isPlainObject(statement) && Object.hasOwn(statement, "set");
+  const hasTerms = isPlainObject(statement) && Object.hasOwn(statement, "terms");
 
   if (field("kind") === "offer") {
+    if (hasSet !== hasTerms) fail();
+    if (hasSet) {
+      const set = field("set");
+      if (typeof set !== "string" || !REF_PATTERN.test(set)) fail();
+      if (!OFFER_TERMS.includes(field("terms"))) fail();
+    }
     const price = field("price");
     const amount = own(price, "amount_minor");
     const currency = own(price, "currency");
@@ -144,6 +156,8 @@ function checkStatementShape(statement) {
     return "confirmed";
   }
   if (field("kind") === "out_of_stock") {
+    // Only an offer can be an option of a set.
+    if (hasSet || hasTerms) fail();
     if (field("price") !== null || field("delivery_date") !== null) fail();
     return "out_of_stock";
   }

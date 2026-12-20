@@ -22,6 +22,8 @@
 // script fields, all optional:
 // - product, city: what the shop agent asks its shop for. Default "Sonar SX-200", "Kyiv".
 // - corruptRef(ref): change the ref before the shop agent writes it.
+// - optionsRef(ref, catalog): the same for the ref of website_request_options (round 2).
+//   catalog is the text of the website_find_items result, so a test can change one shop only.
 // - offerLine(ref): the line that the shop agent writes. Default "OFFER: <ref>".
 // - carryRefs(refs): change the list that the main agent gives to website_check_offers.
 // - checkWithShops: the main agent also calls website_check_offers (with no refs) first, in the
@@ -32,6 +34,11 @@
 // - answer: the final answer of the main agent. Default: a text without numbers.
 // Any other agent, such as a test shop, answers that it made a firm offer. The text is
 // false on purpose: the page must not take a row state from a model's text.
+//
+// Round 2: when the last user message asks for "delivery options", the main agent calls only
+// volta_audio and northbeam_electronics, and a shop agent calls website_request_options in
+// place of website_request_offer. The main agent looks only at the work after the last user
+// message, so the shop replies of round 1 do not count in round 2.
 //
 // The main agent calls the shops only when the last user message asks for a firm offer.
 // For "check the offers again" it calls only website_check_offers, with no refs. For any
@@ -82,17 +89,31 @@ function toolResult(messages, name) {
   return [...messages].reverse().find((message) => message.role === "tool" && message.name === name);
 }
 
-function shopAgent(messages, script) {
+// The messages after the last user message: the work of the current visitor message.
+function sinceLastUser(messages) {
+  const index = messages.map((message) => message.role).lastIndexOf("user");
+  return index < 0 ? messages : messages.slice(index);
+}
+
+function lastUserText(messages) {
+  return contentText([...messages].reverse().find((message) => message.role === "user")?.content);
+}
+
+function shopAgent(messages, tools, script) {
+  // A request for delivery options uses website_request_options, when the shop has it.
+  const options = /delivery options/i.test(lastUserText(messages)) && tools.includes("website_request_options");
+  const action = options ? "website_request_options" : "website_request_offer";
   const found = toolResult(messages, "website_find_items");
   if (!found) return { tool_calls: [call("website_find_items", { query: script.product ?? "Sonar SX-200" })] };
-  const offer = toolResult(messages, "website_request_offer");
+  const offer = toolResult(messages, action);
   if (!offer) {
     const item = /\\?"id\\?"\s*:\s*\\?"([^"\\]+)/.exec(contentText(found.content));
-    return { tool_calls: [call("website_request_offer", { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv" })] };
+    return { tool_calls: [call(action, { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv" })] };
   }
   const match = /\\?"ref\\?"\s*:\s*\\?"([A-Z0-9]{8})/.exec(contentText(offer.content));
   if (!match) return { content: "The shop did not give an offer." };
-  const ref = script.corruptRef ? script.corruptRef(match[1]) : match[1];
+  const changeRef = options ? script.optionsRef : script.corruptRef;
+  const ref = changeRef ? changeRef(match[1], contentText(found.content)) : match[1];
   const line = script.offerLine ? script.offerLine(ref) : `OFFER: ${ref}`;
   return { content: `The shop made a firm offer for the item.\n${line}` };
 }
@@ -108,7 +129,8 @@ function shelfAgent(messages, script) {
   return { content: `${title} costs ${price} euros on the shelf. This shop does not give signed offers, so it cannot promise stock, price or a delivery date.` };
 }
 
-function mainAgent(messages, tools, script) {
+function mainAgent(allMessages, tools, script) {
+  const messages = sinceLastUser(allMessages);
   const allShopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
   const shopTools = script.shops
     ? script.shops.filter((name) => allShopTools.includes(name))
@@ -121,6 +143,12 @@ function mainAgent(messages, tools, script) {
       return { tool_calls: [call("website_check_offers", { refs: [] })] };
     }
     if (/check the offers again/i.test(text)) return { content: "I checked the offers again." };
+    if (/delivery options/i.test(text)) {
+      // Round 2 asks only the two signing shops, as the instructions of the main agent say.
+      const request = `Delivery options for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
+      const signing = shopTools.filter((name) => name === "volta_audio" || name === "northbeam_electronics");
+      return { tool_calls: signing.map((name, index) => call(name, { request }, index)) };
+    }
     if (!/firm offer/i.test(text)) return { content: "You are welcome." };
     const request = `Firm offer for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
     const first = script.checkWithShops ? [call("website_check_offers", { refs: [] }, 0)] : [];
@@ -147,7 +175,7 @@ function mainAgent(messages, tools, script) {
 function reply(body, script) {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
   const messages = body.messages ?? [];
-  if (tools.includes("website_request_offer")) return shopAgent(messages, script);
+  if (tools.includes("website_request_offer")) return shopAgent(messages, tools, script);
   if (tools.includes("website_check_offers")) return mainAgent(messages, tools, script);
   if (tools.includes("website_find_items")) return shelfAgent(messages, script);
   return { content: "One shop made a firm offer. The table on the page shows the price and the delivery date." };

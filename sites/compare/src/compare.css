@@ -159,20 +159,34 @@ button { font: inherit; }
 .expiry { display: block; color: var(--text-2); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .expiry[data-expired="true"] { color: var(--unconfirmed); }
 
-#results-table [data-action="reserve"], #ledger-record, #ledger-cancel {
+#results-table [data-action="reserve"], #ledger-record, #ledger-cancel, #options-button {
   height: 36px; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text);
   background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px; cursor: pointer;
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
-#results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-cancel:hover { background: var(--raised); }
-#results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled) { transform: scale(0.98); }
-:is(#results-table [data-action="reserve"], #ledger-record):disabled { color: var(--muted); cursor: not-allowed; }
+#results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-cancel:hover, #options-button:hover:not(:disabled) { background: var(--raised); }
+#results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled), #options-button:active:not(:disabled) { transform: scale(0.98); }
+:is(#results-table [data-action="reserve"], #ledger-record, #options-button):disabled { color: var(--muted); cursor: not-allowed; }
 /* The button is 36px high. 4px above and below it give the 44px of a row with one line of
    text, so the button does not make its row taller and stays centered on the line. */
 #results-table td[data-cell="reserve"] { padding-top: 4px; padding-bottom: 4px; }
 .reserve-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 #results-explanation { margin: 16px -12px 0; padding: 12px; color: var(--text-2); font-size: 14px; line-height: 20px; background: var(--raised); border-radius: 8px; }
+
+/* Round 2: the button that asks the signing shops for delivery options, and its note.
+   The note shows only with the button. */
+#options-panel { display: grid; gap: 4px; justify-items: start; margin-top: 16px; }
+#options-button[hidden] + .options-note { display: none; }
+.options-note { margin: 0; max-width: 640px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.option-choice { display: block; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.option-list { display: inline; }
+.option-list > summary { display: inline; color: var(--accent); cursor: pointer; list-style: none; }
+.option-list > summary::-webkit-details-marker { display: none; }
+.option-list > summary::after { content: " ▸" / ""; color: var(--muted); }
+.option-list[open] > summary::after { content: " ▾" / ""; }
+.option-list > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.option-list ul { margin: 4px 0 0; padding: 0 0 0 16px; }
 
 /* The ledger: a button, its status and the note about demo data. */
 /* The line above the ledger button is as wide as the table rows and the explanation. */

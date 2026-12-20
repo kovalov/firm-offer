@@ -72,6 +72,28 @@ Each site has its own origin, so the browser treats each shop as a separate part
 7. A ranking rule in code orders the rows. The deadline and the maximum price apply only to confirmed offers. An offer outside the buyer's limits stays in the table with the reason.
 8. The second agent, `offer_explainer`, explains the result in words. It gets states and reasons only, no prices and no dates. If its text has a number that the page did not check, a guard replaces the whole text with a summary from the table rows.
 
+### Second round: signed delivery options
+
+After the first table, the buyer can click "Ask for delivery options". This sends a second message. The text of this message names only the product and the city. The deadline and the maximum price stay in private page context, as in the first round.
+
+1. The front agent asks only the two signing shops, Volta Audio and Northbeam Electronics. The runtime shows a new consent card for each shop.
+2. The shop agent calls the read action `request_options`. The shop server signs two or three offers for the item and the city. They are a faster offer at a higher price, the standard offer, and a later offer at a lower price. Each offer is a normal signed offer with its own code. Two signed fields, `set` and `terms`, mark it as a member of one set (see `OFFER.md`).
+3. The shop agent returns one code, the code of the standard offer. The model carries only this code, as in the first round.
+4. Code on the comparison site reads the whole set with the read action `get_offer_options` from the bridge of the same shop. It reads the full set always, whatever the limits are. It checks the signature of each offer, and it keeps only offers of the same shop, item, city and set.
+5. A rule in code (`pickOption` in `shared/compare.js`) picks one offer for each shop. First it takes the offers inside the deadline and the maximum price, then the lowest price, then the earliest date. The note says why: "Cheapest", "Fastest" or "Chosen from" the set. The code makes this label from the checked prices and dates, not from the shop's words.
+6. The chosen offer is a normal signed promise. "Record" and "Reserve" use it, and the ledger sets its stock outcome as for any other offer.
+
+A row that the buyer reserved or recorded does not change in the second round. A shop that gives no set that the page can check keeps its first row.
+
+Limits of the second round:
+
+- The shop learns which offer the buyer chose when the buyer reserves or records it. The shop never gets the deadline or the maximum price, but the choice tells it something about them.
+- The outcome of the delivery date is demo data, as in the first round. An option does not hold a unit of stock.
+- The second round uses about 10 more model calls.
+- In 10 live runs of the second round on a local build (19 December 2026), 19 of 20 shop agents signed options. The other agent got an error from the model service. When a shop gives no options, the first row stays, and the page names the shop.
+- The instructions for the second round add a new failure to the first round: a shop agent sometimes answers with text and signs no offer. We made live runs of the first round on local builds (19 and 20 December 2026, one product, one city). Without these instructions, all 80 shop agents called `request_offer`, and the page confirmed 77 of 80 offers. With them, 4 of 59 agents that had no model service error answered with text and made no call. Three of these four asked for the city, which the request already gave. The page confirmed 55 of 60 offers, and one of the five failures was the model service error. The difference in confirmed offers is too small to prove an effect. A second wording of the instructions was not better: 4 of 40 agents made no call. A failed row shows "Not confirmed", never a false promise.
+- The test `two runs with different limits send the same shop requests and the same model prompts` in `tests/e2e/delivery-options.spec.js` checks that the limits do not reach a shop or the model.
+
 ### Code enforces consent
 
 The runtime asks the buyer before each call to a shop network. The runtime does not stop the page's own code from a direct call to a shop's bridge. Firm Offer adds this limit itself. `sites/compare/src/consent-gate.js` records each answer on a consent card for the current request. The page calls a shop's bridge only when the runtime called that shop in this request and the buyer allowed it. "Allow" counts for this request only. "Always allow" counts only for a shop that the runtime called in this request. The test `resolveRefs never calls a shop that is not allowed` in `tests/e2e/consent-gate.spec.js` checks this.

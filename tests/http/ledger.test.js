@@ -256,6 +256,18 @@ describe("promise ledger", () => {
     ]);
   });
 
+  test("POST /ledger/promises accepts an offer with set and terms", async () => {
+    // A unique price finds the record in GET, because GET does not show the ref.
+    const statement = statementFor(keyServer.origin, { price: { amount_minor: 20917, currency: "EUR" }, set: newRef(), terms: "express" });
+    const envelope = await signStatement(statement, keyServer.jwk, "k1");
+    const response = await postPromise(worker, { envelope });
+    assert.equal(response.status, 201, await response.clone().text());
+    const body = await (await getPromises(worker, keyServer.origin)).json();
+    const recorded = body.promises.filter((promise) => promise.price?.amount_minor === 20917);
+    assert.equal(recorded.length, 1, JSON.stringify(body.promises));
+    assert.equal(recorded[0].delivery_date, statement.delivery_date);
+  });
+
   test("a signed offer from a second shop is recorded with that shop's key", async () => {
     const envelope = await signStatement(statementFor(keyServer.origin), keyServer.jwk, "k1");
     const response = await postPromise(worker, { envelope });

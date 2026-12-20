@@ -16,6 +16,7 @@ import { resolveRefs } from "./offer-resolver.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
+import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { linkParts } from "./shared/explain-links.js";
 import { SHOPS } from "./shops.js";
@@ -59,6 +60,8 @@ function replaceAnswerBubble(text) {
   return () => observer.disconnect();
 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
+const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
 
 const GREETING = "Fill in the form, or name a product and a delivery city here. I ask each shop for a firm offer after you agree.";
 
@@ -103,6 +106,12 @@ async function start() {
   // typed in the chat has no form data.
   let request = null;
   let pendingRequest = null;
+  // The round of the current message: 1 for a form or chat request, 2 for the delivery
+  // options that the "Ask for delivery options" button asks for. Only the button sets 2.
+  let round = 1;
+  let pendingRound = 1;
+  // The rows of the table when round 2 started. Round 2 merges its options into them.
+  let roundBase = null;
   // The references that the model gave to check_offers in this message, and the number
   // of the message, so a late result does not show under the next request.
   let runRefs = [];
@@ -152,7 +161,25 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, SHOPS, gate);
+    const rows = await resolveRefs(refs, SHOPS, gate, { options: round === 2 });
+    if (rows.size > 0 && started === message && round === 2 && roundBase) {
+      // Round 2 keeps the request and the limits of the shown table. A shop row changes only
+      // to a checked option of its set (mergeOptionRows in compare.js).
+      // A row that the buyer reserved or recorded during this round (an option row already
+      // shown) is locked too, and it stays as it is shown now.
+      const lockedNow = lockedShops(shownRows);
+      const base = new Map(roundBase);
+      for (const origin of lockedNow) if (base.has(origin)) base.set(origin, shownRows.get(origin));
+      const locked = new Set([...lockedShops(roundBase), ...lockedNow]);
+      const merged = mergeOptionRows(base, rows, shownLimits, locked);
+      shownKey = key;
+      showTable(merged.rows);
+      showRoundNote(
+        merged.kept.filter((origin) => rows.has(origin)),
+        [...locked].filter((origin) => rows.has(origin)),
+      );
+      return merged.rows;
+    }
     if (rows.size > 0 && started === message) {
       shownRequest = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
@@ -160,6 +187,45 @@ async function start() {
       showTable(rows);
     }
     return rows;
+  }
+
+  // The shops whose row round 2 must not replace: a reservation is open or done, the promise
+  // is recorded, or a signed answer to its reservation waits for the record.
+  function lockedShops(rows) {
+    const locked = new Set();
+    for (const [origin, row] of rows) {
+      if (!row.ref) continue;
+      const status = reservations.get(row.ref)?.status;
+      if (status === "pending" || status === "reserved" || ledger.locked(origin, row.ref)) locked.add(origin);
+    }
+    return locked;
+  }
+
+  const shopName = (origin) => SHOPS.find((shop) => shop.origin === origin)?.name ?? origin;
+
+  // Add to the status line under the heading which shops round 2 did not change, and why.
+  function showRoundNote(noOptions, kept) {
+    const status = results.querySelector("#results-status");
+    const parts = [status.textContent];
+    if (kept.length > 0) parts.push(`Your reserved or recorded offer stays for ${kept.map(shopName).join(", ")}.`);
+    const missing = noOptions.filter((origin) => !kept.includes(origin));
+    if (missing.length > 0) parts.push(`No checked delivery options from ${missing.map(shopName).join(", ")}.`);
+    status.textContent = parts.join(" ");
+  }
+
+  // The "Ask for delivery options" button shows after a table from the form with a row of a
+  // signing shop that round 2 can still change: a confirmed row, or a row whose offer
+  // expired. Round 2 can replace an expired row only with a new signed option.
+  const optionsButton = document.querySelector("#options-button");
+  function updateOptionsButton() {
+    if (!optionsButton) return;
+    const locked = lockedShops(shownRows);
+    const candidate = [...shownRows].some(
+      ([origin, row]) =>
+        (row.state === "confirmed" || row.reason === "expired") && SIGNING_SHOPS.has(row.shop?.id) && !locked.has(origin),
+    );
+    optionsButton.hidden = !(shownRequest?.fromForm && candidate);
+    optionsButton.disabled = document.querySelector("#ns-send")?.textContent !== "Send";
   }
 
   // Order and draw these rows with the limits of the shown request.
@@ -176,6 +242,7 @@ async function start() {
     renderResults(results, shownRanked, shownRequest, { onExpire: expireRow });
     redrawReserve();
     ledger.tableChanged();
+    updateOptionsButton();
   }
 
   function isExpired(row) {
@@ -215,7 +282,11 @@ async function start() {
     }
     // The same shape as an "unconfirmed" row of resolveRefs, with the ref of the offer:
     // no statement, so no price.
-    showTable(new Map(shownRows).set(shop, { shop: row.shop, state: "unconfirmed", reason: "expired", ref: row.ref }));
+    // The item and the city of the old offer stay, so round 2 can replace the row only with
+    // an option for the same item and city (mergeOptionRows in compare.js).
+    showTable(new Map(shownRows).set(shop, {
+      shop: row.shop, state: "unconfirmed", reason: "expired", ref: row.ref, item: row.statement.item, city: row.statement.city,
+    }));
     // An explanation that the model wrote for the old table can call the offer firm. Show
     // the code's summary of the rows instead (a text that is not a string gives it).
     const explanation = results.querySelector("#results-explanation");
@@ -251,6 +322,10 @@ async function start() {
       showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
+      round = pendingRound;
+      pendingRound = 1;
+      roundBase = round === 2 ? shownRows : null;
+      updateOptionsButton();
       if (!request) {
         // A message typed in the chat has no form limits. Do not keep the old ones.
         delete engine.slyData.deadline;
@@ -304,8 +379,30 @@ async function start() {
     }).finally(() => {
       reserving = false;
       redrawReserve();
+      updateOptionsButton();
     });
   });
+
+  // Round 2. The text names only the product and the city of the shown table. The limits of
+  // that table go back into engine.slyData, never into the text, so no shop and no model
+  // prompt gets them. The text and the shops that it asks do not depend on the limits.
+  optionsButton?.addEventListener("click", () => {
+    const input = document.querySelector("#ns-input");
+    const send = document.querySelector("#ns-send");
+    if (!input || !send || send.textContent !== "Send" || !shownRequest?.fromForm) return;
+    optionsButton.disabled = true;
+    pendingRequest = shownRequest;
+    pendingRound = 2;
+    engine.slyData.deadline = shownLimits.deadline;
+    engine.slyData.max_price_eur = shownLimits.maxPriceMinor === null ? null : shownLimits.maxPriceMinor / 100;
+    input.value = `Ask the shops for delivery options for ${shownRequest.product} delivered to ${shownRequest.city}.`;
+    send.click();
+  });
+  // The button is usable only while the runtime waits for a message (its Send button).
+  const sendButton = document.querySelector("#ns-send");
+  if (sendButton) {
+    new MutationObserver(() => updateOptionsButton()).observe(sendButton, { childList: true, characterData: true, subtree: true });
+  }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -322,7 +419,9 @@ async function start() {
       city: values.city,
       deadline: values.deadline,
       maxPriceMinor: values.maxPriceEur === null ? null : Math.round(values.maxPriceEur * 100),
+      fromForm: true,
     };
+    pendingRound = 1;
     // Private limits of the buyer. No agent prompt and no shop request gets them.
     engine.slyData.deadline = values.deadline;
     engine.slyData.max_price_eur = values.maxPriceEur;

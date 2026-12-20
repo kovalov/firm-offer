@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { rankRows } from "../../shared/compare.js";
+import { mergeOptionRows, optionLabel, pickOption, rankRows, setMembers } from "../../shared/compare.js";
 
 // Set FC_NUM_RUNS to run the properties more times, for example FC_NUM_RUNS=20000.
 const NUM_RUNS = Number(process.env.FC_NUM_RUNS ?? 300);
@@ -428,4 +428,397 @@ test("property: rankRows does not change its input", async () => {
     }),
     { numRuns: NUM_RUNS },
   );
+});
+
+// Option set rules for the delivery options round.
+
+const SET_REF = "5HJ8KPQA";
+const DAY = "2026-12-20";
+
+function addDays(date, days) {
+  const value = new Date(`${date}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+// A verified option. The signature is not real: the option rules take verified options only.
+function option(ref, terms, amountMinor, deliveryDate, changes = {}) {
+  const statementChanges = changes.statement ?? {};
+  return {
+    shop: SHOP_A,
+    state: "confirmed",
+    ref,
+    envelope: { statement: ref, signature: `sig-${ref}` },
+    ...changes.row,
+    statement: statement(SHOP_A, {
+      ref,
+      set: SET_REF,
+      terms,
+      city: "Warsaw",
+      price: { amount_minor: amountMinor, currency: "EUR" },
+      delivery_date: deliveryDate,
+      ...statementChanges,
+    }),
+  };
+}
+
+// The set from the plan: express €157 at D+2, standard €145 at D+3, economy €135 at D+7.
+function exampleSet() {
+  return {
+    standard: option(SET_REF, "standard", 14500, addDays(DAY, 3)),
+    express: option("EXPR3SAA", "express", 15700, addDays(DAY, 2)),
+    economy: option("ECON7SAA", "economy", 13500, addDays(DAY, 7)),
+  };
+}
+
+test("setMembers drops a member of another set, item, city or shop, an unconfirmed member and a duplicate ref", () => {
+  const { standard, express, economy } = exampleSet();
+  const otherSet = option("OTHERSA1", "economy", 13000, addDays(DAY, 7), { statement: { set: "ZZZZZZZZ" } });
+  const otherItem = option("OTHERIT1", "economy", 13000, addDays(DAY, 7), {
+    statement: { item: { id: "sx-300", title: "Sonar SX-300" } },
+  });
+  const otherCity = option("OTHERCI1", "economy", 13000, addDays(DAY, 7), { statement: { city: "Kyiv" } });
+  const otherShop = option("OTHERSH1", "economy", 13000, addDays(DAY, 7), { statement: { shop: SHOP_B } });
+  const notConfirmed = { ...option("UNCONF01", "economy", 13000, addDays(DAY, 7)), state: "unconfirmed", reason: "bad_signature" };
+  const notOffer = option("NOTOFFER", "economy", 13000, addDays(DAY, 7), { statement: { kind: "out_of_stock" } });
+  const wrongRef = option("WRONGREF", "economy", 13000, addDays(DAY, 7), { statement: { ref: "OTHERREF" } });
+  // The duplicate has other terms. Thus only the ref check drops it.
+  const duplicate = option("EXPR3SAA", "economy", 9900, addDays(DAY, 1));
+
+  const members = setMembers(standard, [
+    otherSet,
+    otherItem,
+    otherCity,
+    otherShop,
+    notConfirmed,
+    notOffer,
+    wrongRef,
+    express,
+    duplicate,
+    economy,
+  ]);
+  assert.deepEqual(
+    members.map((member) => member.ref),
+    ["EXPR3SAA", SET_REF, "ECON7SAA"],
+  );
+  assert.equal(members[0], express);
+});
+
+test("setMembers keeps at most one member for each terms and at most three", () => {
+  const { standard, express, economy } = exampleSet();
+  const secondExpress = option("EXPR2SAA", "express", 15000, addDays(DAY, 2));
+  const secondEconomy = option("ECON2SAA", "economy", 12000, addDays(DAY, 8));
+  const noTerms = option("NOTERMS1", undefined, 11000, addDays(DAY, 9));
+  const members = setMembers(standard, [economy, secondEconomy, express, secondExpress, noTerms, standard]);
+  assert.deepEqual(
+    members.map((member) => member.ref),
+    ["EXPR3SAA", SET_REF, "ECON7SAA"],
+  );
+});
+
+test("setMembers keeps other fields of a member without a change", () => {
+  const { standard, express } = exampleSet();
+  const withBadge = { ...express, badge: { level: "test" } };
+  const members = setMembers(standard, [withBadge]);
+  assert.equal(members[0], withBadge);
+  assert.deepEqual(members[0].badge, { level: "test" });
+});
+
+test("setMembers gives no member for an anchor that is not a confirmed offer", () => {
+  const { express } = exampleSet();
+  assert.deepEqual(setMembers({ shop: SHOP_A, state: "unconfirmed", reason: "no_offer_ref" }, [express]), []);
+});
+
+test("pickOption picks the cheapest option in the limits", () => {
+  const { standard, express, economy } = exampleSet();
+  const chosen = pickOption([express, standard, economy], { deadline: null, maxPriceMinor: 14000 });
+  assert.equal(chosen, economy);
+});
+
+test("pickOption with a deadline picks the cheapest option on time", () => {
+  const { standard, express, economy } = exampleSet();
+  const limits = { deadline: addDays(DAY, 2), maxPriceMinor: null };
+  assert.equal(pickOption([economy, standard, express], limits), express);
+  // With both limits no option is in the limits. Express and economy each break one limit. Economy is cheaper.
+  assert.equal(pickOption([economy, standard, express], { deadline: addDays(DAY, 2), maxPriceMinor: 14000 }), economy);
+});
+
+test("pickOption with no option in the limits picks the one with fewer broken limits", () => {
+  const { standard, express, economy } = exampleSet();
+  // Deadline D+3 and max 13000: all prices are too high. Express and standard break one limit.
+  // Economy also breaks the deadline. Standard is cheaper than express.
+  const chosen = pickOption([economy, standard, express], { deadline: addDays(DAY, 3), maxPriceMinor: 13000 });
+  assert.equal(chosen, standard);
+});
+
+test("pickOption with no limits picks the cheapest option", () => {
+  const { standard, express, economy } = exampleSet();
+  assert.equal(pickOption([express, standard, economy], NO_LIMITS), economy);
+});
+
+test("pickOption breaks a tie by the earlier date, then by ref", () => {
+  const early = option("BBBBBBBB", "express", 14000, addDays(DAY, 1));
+  const late = option("AAAAAAAA", "standard", 14000, addDays(DAY, 4));
+  const sameAsLate = option("CCCCCCCC", "economy", 14000, addDays(DAY, 4));
+  assert.equal(pickOption([late, sameAsLate, early], NO_LIMITS), early);
+  assert.equal(pickOption([sameAsLate, late], NO_LIMITS), late);
+});
+
+test("pickOption throws TypeError for an empty list, a bad option or bad limits", () => {
+  const { standard } = exampleSet();
+  assert.throws(() => pickOption([], NO_LIMITS), TypeError);
+  assert.throws(() => pickOption("x", NO_LIMITS), TypeError);
+  assert.throws(() => pickOption([{ shop: SHOP_A, state: "unconfirmed", reason: "x" }], NO_LIMITS), TypeError);
+  assert.throws(() => pickOption([standard], { deadline: "2026-02-30", maxPriceMinor: null }), TypeError);
+  assert.throws(() => pickOption([standard], { deadline: null, maxPriceMinor: -1 }), TypeError);
+});
+
+test("optionLabel gives cheapest, fastest and chosen", () => {
+  const { standard, express, economy } = exampleSet();
+  const all = [express, standard, economy];
+  assert.equal(optionLabel(economy, all), "cheapest");
+  assert.equal(optionLabel(express, all), "fastest");
+  assert.equal(optionLabel(standard, all), "chosen");
+  assert.equal(optionLabel(standard, [standard]), "cheapest");
+});
+
+// First round rows for the same item and city as the option sets.
+function previousRow(shop, ref, statementChanges = {}) {
+  const row = confirmed(shop, 14500, addDays(DAY, 3));
+  return { ...row, statement: { ...row.statement, city: "Warsaw", ...statementChanges }, ref, envelope: { old: true } };
+}
+
+function previousRows() {
+  return new Map([
+    [SHOP_A, previousRow(SHOP_A, "OLDREFAA")],
+    [SHOP_B, previousRow(SHOP_B, "OLDREFBB")],
+  ]);
+}
+
+function roundRowWithOptions(shop, options) {
+  const standard = options.find((item) => item.statement.terms === "standard") ?? options[0];
+  return { shop, state: "confirmed", statement: standard.statement, ref: standard.ref, envelope: standard.envelope, options };
+}
+
+test("mergeOptionRows keeps a locked row", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set([SHOP_A]));
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.ok(!kept.includes(SHOP_A));
+});
+
+test("mergeOptionRows keeps the row when the round row is out_of_stock", () => {
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, outOfStock(SHOP_A)]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.equal(rows.get(SHOP_A).state, "confirmed");
+  assert.ok(kept.includes(SHOP_A));
+});
+
+test("mergeOptionRows keeps the row when the round row is unconfirmed and lists it in kept", () => {
+  const previous = previousRows();
+  const round = new Map([
+    [SHOP_A, unconfirmed(SHOP_A, "bad_signature")],
+    [SHOP_B, { ...confirmed(SHOP_B, 9000, addDays(DAY, 1)) }],
+  ]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  // A confirmed round row without options never throws and never replaces the row.
+  assert.equal(rows.get(SHOP_B), previous.get(SHOP_B));
+  assert.deepEqual([...kept].sort(), [SHOP_A, SHOP_B]);
+});
+
+test("mergeOptionRows replaces a row with the picked option and its count", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = previousRows();
+  const roundRow = { ...roundRowWithOptions(SHOP_A, [express, standard, economy]), badge: "kept" };
+  const round = new Map([
+    [SHOP_A, roundRow],
+    [SHOP_C, roundRowWithOptions(SHOP_C, [standard])],
+  ]);
+  const { rows, kept } = mergeOptionRows(previous, round, { deadline: addDays(DAY, 2), maxPriceMinor: null }, new Set());
+  const row = rows.get(SHOP_A);
+  assert.equal(row.shop, SHOP_A);
+  assert.equal(row.state, "confirmed");
+  assert.equal(row.statement, express.statement);
+  assert.equal(row.ref, express.ref);
+  assert.equal(row.envelope, express.envelope);
+  assert.equal(row.optionCount, 3);
+  assert.equal(row.optionLabel, "fastest");
+  assert.equal(row.badge, "kept");
+  // The anchor is the standard member. It keeps the fields of the round row except options.
+  assert.deepEqual(
+    row.options.map((item) => item.ref),
+    roundRow.options.map((item) => item.ref),
+  );
+  assert.equal(row.options[1].options, undefined);
+  // A shop that only the round has gets no row.
+  assert.ok(!rows.has(SHOP_C));
+  assert.deepEqual(kept, [SHOP_B]);
+  // The input maps do not change.
+  assert.equal(previous.get(SHOP_A).ref, "OLDREFAA");
+});
+
+// Properties of pickOption
+
+const optionListArbitrary = fc
+  .uniqueArray(
+    fc.record({
+      ref: fc.stringMatching(/^[A-Z0-9]{8}$/),
+      amount: fc.integer({ min: 1, max: 30000 }),
+      days: fc.integer({ min: 0, max: 20 }),
+    }),
+    { minLength: 1, maxLength: 5, selector: (item) => item.ref },
+  )
+  .map((items) => items.map((item, index) => option(item.ref, ["express", "standard", "economy"][index % 3], item.amount, addDays(DAY, item.days))));
+
+const limitsArbitrary = fc.record({
+  deadline: fc.option(fc.integer({ min: 0, max: 20 }).map((days) => addDays(DAY, days)), { nil: null }),
+  maxPriceMinor: fc.option(fc.integer({ min: 0, max: 30000 }), { nil: null }),
+});
+
+function optionInLimits(item, { deadline, maxPriceMinor }) {
+  const { delivery_date: date, price } = item.statement;
+  return (deadline === null || date <= deadline) && (maxPriceMinor === null || price.amount_minor <= maxPriceMinor);
+}
+
+test("property: pickOption does not depend on the input order", async () => {
+  await fc.assert(
+    fc.property(
+      optionListArbitrary.chain((options) => fc.tuple(fc.constant(options), fc.shuffledSubarray(options, { minLength: options.length }))),
+      limitsArbitrary,
+      ([options, shuffled], limits) => {
+        assert.equal(pickOption(shuffled, limits), pickOption(options, limits));
+      },
+    ),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: pickOption gives one of the input options", async () => {
+  await fc.assert(
+    fc.property(optionListArbitrary, limitsArbitrary, (options, limits) => {
+      assert.ok(options.includes(pickOption(options, limits)));
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: if an option is in the limits, pickOption gives an option in the limits", async () => {
+  await fc.assert(
+    fc.property(optionListArbitrary, limitsArbitrary, (options, limits) => {
+      fc.pre(options.some((item) => optionInLimits(item, limits)));
+      assert.ok(optionInLimits(pickOption(options, limits), limits));
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("property: with no limits pickOption gives the lowest price", async () => {
+  await fc.assert(
+    fc.property(optionListArbitrary, (options) => {
+      const lowest = Math.min(...options.map((item) => item.statement.price.amount_minor));
+      assert.equal(pickOption(options, NO_LIMITS).statement.price.amount_minor, lowest);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("mergeOptionRows never picks an unusable option and counts only the usable options", () => {
+  const { standard, express } = exampleSet();
+  const cheapInUsd = option("USDPRICE", "economy", 100, addDays(DAY, 1), {
+    statement: { price: { amount_minor: 100, currency: "USD" } },
+  });
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, cheapInUsd])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  const row = rows.get(SHOP_A);
+  assert.equal(row.ref, standard.ref);
+  assert.equal(row.optionCount, 2);
+  assert.deepEqual(row.options, [express, standard]);
+  assert.ok(!kept.includes(SHOP_A));
+});
+
+test("mergeOptionRows keeps the row when an option names another shop", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = previousRows();
+  // The options of SHOP_A arrive in the round row of SHOP_B.
+  const round = new Map([[SHOP_B, roundRowWithOptions(SHOP_B, [express, standard, economy])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_B), previous.get(SHOP_B));
+  assert.ok(kept.includes(SHOP_B));
+});
+
+test("mergeOptionRows keeps the row when the option is for another item or city", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = new Map([
+    [SHOP_A, previousRow(SHOP_A, "OLDREFAA", { city: "Kyiv" })],
+    [SHOP_B, previousRow(SHOP_B, "OLDREFBB", { item: { id: "sx-300", title: "Sonar SX-300" } })],
+  ]);
+  const shopB = (item) => ({ ...item, shop: SHOP_B, statement: { ...item.statement, shop: SHOP_B } });
+  const round = new Map([
+    [SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])],
+    [SHOP_B, roundRowWithOptions(SHOP_B, [express, standard, economy].map(shopB))],
+  ]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.equal(rows.get(SHOP_B), previous.get(SHOP_B));
+  assert.deepEqual([...kept].sort(), [SHOP_A, SHOP_B]);
+});
+
+test("mergeOptionRows drops an option that is not a member of the anchor set", () => {
+  const { standard, express } = exampleSet();
+  const otherSet = option("OTHERSA1", "economy", 9000, addDays(DAY, 1), { statement: { set: "ZZZZZZZZ" } });
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, otherSet])]]);
+  const { rows } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A).ref, standard.ref);
+  assert.equal(rows.get(SHOP_A).optionCount, 2);
+});
+
+test("mergeOptionRows replaces a row without a statement when the options match the anchor", () => {
+  const { standard, express, economy } = exampleSet();
+  const previous = new Map([[SHOP_A, unconfirmed(SHOP_A, "shop_unreachable")]]);
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A).ref, economy.ref);
+  assert.equal(rows.get(SHOP_A).state, "confirmed");
+  assert.deepEqual(kept, []);
+});
+
+test("mergeOptionRows keeps an expired row when the options are for another item or city", () => {
+  const { standard, express, economy } = exampleSet();
+  // expireRow on the page keeps the item and the city of the expired offer on the row.
+  const expired = (fields) => ({ ...unconfirmed(SHOP_A, "expired"), ref: "OLDREFAA", ...fields });
+  const round = new Map([[SHOP_A, roundRowWithOptions(SHOP_A, [express, standard, economy])]]);
+  const otherItem = new Map([[SHOP_A, expired({ item: { id: "sx-300", title: "Sonar SX-300" }, city: standard.statement.city })]]);
+  const otherCity = new Map([[SHOP_A, expired({ item: standard.statement.item, city: "Odesa" })]]);
+  const same = new Map([[SHOP_A, expired({ item: standard.statement.item, city: standard.statement.city })]]);
+  assert.equal(mergeOptionRows(otherItem, round, NO_LIMITS, new Set()).rows.get(SHOP_A), otherItem.get(SHOP_A));
+  assert.equal(mergeOptionRows(otherCity, round, NO_LIMITS, new Set()).rows.get(SHOP_A), otherCity.get(SHOP_A));
+  assert.equal(mergeOptionRows(same, round, NO_LIMITS, new Set()).rows.get(SHOP_A).state, "confirmed");
+});
+
+test("mergeOptionRows takes the key and the check time of the chosen option", () => {
+  const { standard, express, economy } = exampleSet();
+  const withProof = (item, at) => ({ ...item, key: { kid: "k1", thumbprint: `T-${item.ref}`, url: "u" }, verifiedAt: at });
+  const options = [withProof(express, "2027-01-10T10:00:01.000Z"), withProof(standard, "2027-01-10T10:00:00.000Z"), withProof(economy, "2027-01-10T10:00:02.000Z")];
+  const round = new Map([[SHOP_A, { ...roundRowWithOptions(SHOP_A, options), key: options[1].key, verifiedAt: options[1].verifiedAt }]]);
+  const row = mergeOptionRows(previousRows(), round, NO_LIMITS, new Set()).rows.get(SHOP_A);
+  const chosen = options.find((option) => option.ref === row.ref);
+  assert.deepEqual(row.key, chosen.key);
+  assert.equal(row.verifiedAt, chosen.verifiedAt);
+});
+
+test("mergeOptionRows keeps the row when the round row has an empty option list", () => {
+  // The page could not read the set. The anchor alone is no option set.
+  const { standard } = exampleSet();
+  const previous = previousRows();
+  const round = new Map([[SHOP_A, { ...roundRowWithOptions(SHOP_A, [standard]), options: [] }]]);
+  const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
+  assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
+  assert.ok(kept.includes(SHOP_A));
 });
