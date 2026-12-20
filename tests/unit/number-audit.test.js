@@ -146,6 +146,7 @@ describe("statedNumbers", () => {
       "You get it by the third.": "---03",
       "Volta delivers your confirmed order today.": "delivers your confirmed order today",
       "It arrives on Sept. three.": "--09-03",
+      "It comes today with the offer.": "comes today",
       "It arrives within days.": "within days",
       "It arrives at the weekend.": "weekend",
       "It arrives a couple of days later.": "a couple of days",

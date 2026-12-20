@@ -46,7 +46,7 @@ const DURATION = "(?:(?:more|full|business|working|calendar|short)\\s+)?(?:days?
 const SHORT_TIME = "(?:minutes?|hours?)(?!\\p{L})";
 const DELIVERS = "(?:deliver|arriv|ship|dispatch)\\p{L}*";
 // "You can get a firm offer today" is no delivery.
-const GETS = "(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!\\p{L})(?!(?:\\s+\\p{L}+){0,3}\\s+(?:offers?|answers?|reply)(?!\\p{L}))";
+const GETS = "(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!\\p{L})(?!(?:\\s+(?!today|tonight)\\p{L}+){0,3}\\s+(?:offers?|answers?|reply)(?!\\p{L}))";
 // "Today" is no delivery in "the dates that the page checked today".
 const TODAY = "(?<!(?:confirmed|checked|signed|verified|answered)\\s+)(?:today|tonight)(?!\\p{L})";
 // Up to this many words between two words of one part of a sentence. "and" starts a new part.

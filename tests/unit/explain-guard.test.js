@@ -365,6 +365,8 @@ for (const text of [
   "Today Volta Audio ships it.",
   "Volta Audio delivers within an hour.",
   "It comes today.",
+  "It comes today with the offer.",
+  "You get it tonight without an answer.",
   "Both shops can deliver by the third.",
   "Delivery by the third.",
   "You get it by the third.",

@@ -112,7 +112,7 @@ const RELATIVE_DATES = new RegExp([
   "(?:about\\s+an?|an?)\\s+(?:day|week|month)(?:\\s+from\\s+now)?",
   "fortnight",
   `(?:deliver|arriv|ship)[a-z]*${SOME_WORDS}\\s+${NOT_CHECKED}(?:today|tonight)`,
-  `(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!(?:\\s+[a-z]+){0,3}\\s+(?:offer|answer))${SOME_WORDS}\\s+${NOT_CHECKED}(?:today|tonight)`,
+  `(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!(?:\\s+(?!today|tonight)[a-z]+){0,3}\\s+(?:offer|answer))${SOME_WORDS}\\s+${NOT_CHECKED}(?:today|tonight)`,
   "(?:today|tonight)(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,3}\\s+(?:deliver|arriv|ship)[a-z]*",
 ].map((part) => `\\b(?:${part})(?![a-z])`).join("|"), "gi");
 
