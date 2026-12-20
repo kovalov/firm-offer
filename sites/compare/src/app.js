@@ -20,7 +20,9 @@ import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
+import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
+import { isAllowanceMessage } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -114,6 +116,9 @@ async function start() {
   // typed in the chat has no form data.
   let request = null;
   let pendingRequest = null;
+  // What the page compares with each signed offer. For a message typed in the chat the page
+  // knows only a city that the message names.
+  let compared = { product: null, city: null };
   // The round of the current message: 1 for a form or chat request, 2 for the delivery
   // options that the "Ask for delivery options" button asks for. Only the button sets 2.
   let round = 1;
@@ -133,6 +138,8 @@ async function start() {
   let shownLimits = { deadline: null, maxPriceMinor: null };
   // The text of the main agent's answer in this message.
   let answer = null;
+  // True when an agent of this page got the message about the free allowance in this message.
+  let limited = false;
   // Stops a wait for the answer bubble of the last message (replaceAnswerBubble).
   let stopBubbleWait = () => {};
   // The reservations of this page, by offer ref. A new table keeps them, so a row that the
@@ -169,7 +176,7 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, shops, gate, { options: round === 2 });
+    const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
       // to a checked option of its set (mergeOptionRows in compare.js).
@@ -189,7 +196,7 @@ async function start() {
       return merged.rows;
     }
     if (rows.size > 0 && started === message) {
-      shownRequest = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
+      shownRequest = request ?? { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
       shownKey = key;
       showTable(rows);
@@ -268,9 +275,11 @@ async function start() {
     const expired = shownRanked.some((row) => row.reason === "expired");
     const passes = !expired && !guardExplanation(shown, shownRanked).replaced && !guardExplanation(text, shownRanked).replaced;
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
-    showExplanation(results, guarded);
-    // The chat must not show numbers that the table does not show.
-    if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
+    // After the limit message, the answer does not explain the offers: show no explanation.
+    showExplanation(results, limited ? null : guarded);
+    // The chat must not show numbers that the table does not show. The limit message has no
+    // numbers, and the buyer must see it.
+    if (guarded.replaced && !isAllowanceMessage(text)) stopBubbleWait = replaceAnswerBubble(guarded.text);
   }
 
   // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
@@ -314,6 +323,10 @@ async function start() {
 
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
+    // The message about the free allowance is not an answer about the offers. The chat and the
+    // notice under the form show it (model-notice.js). When offer_explainer gets it, the main
+    // agent can repeat it in other words, so explain() then shows no explanation.
+    if (detail?.kind === "agent_result" && detail.origin === location.host && isAllowanceMessage(detail.text)) limited = true;
     if (detail?.kind === "agent_result" && detail.origin === location.host && detail.agent === FRONT_AGENT) {
       answer = String(detail.text ?? "");
       return;
@@ -326,10 +339,14 @@ async function start() {
       ledger.newMessage();
       layout.working();
       answer = null;
+      limited = false;
       stopBubbleWait();
       showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
+      compared = request
+        ? { product: request.product, city: request.city }
+        : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
       round = pendingRound;
       pendingRound = 1;
       roundBase = round === 2 ? shownRows : null;

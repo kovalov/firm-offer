@@ -140,6 +140,14 @@ test("a correct price with a wrong date is replaced", () => {
   assertReplaced("Volta Audio sells it for €189 with delivery on 2026-12-05.");
 });
 
+test("a day without a month must be the day of a signed date", () => {
+  assertReplaced("Volta Audio delivers on the 3rd.");
+  assertReplaced("Volta Audio delivers by the 24th.");
+  assertReplaced("Volta Audio delivers on the 3rd with free delivery.");
+  assertKept("Volta Audio delivers on the 4th with free delivery.");
+  assertKept("Volta Audio delivers on the 4th.");
+});
+
 test("a wrong date with a month name is replaced", () => {
   assertReplaced("Volta Audio delivers on December 5.");
 });
@@ -283,6 +291,218 @@ test("a count of shops over the number of rows is replaced", () => {
   assertReplaced("5 shops gave a confirmed offer.");
 });
 
+// Prices and dates in words. The signed prices are EUR 189 and EUR 4,200, and the signed dates
+// are 4 December and 2 December.
+
+for (const text of [
+  "Volta Audio asks ninety-nine euros.",
+  "Volta Audio asks Ninety Nine Euros.",
+  "Volta Audio asks ninety\u2011nine euros.",
+  "Volta Audio asks about a hundred euros.",
+  "Volta Audio asks one hundred and seventy-nine euros.",
+  "Volta Audio asks one eighty-eight.",
+  "Volta Audio asks one hundred and eighty-nine euros and fifty cents.",
+  "Volta Audio asks one hundred eighty-nine dollars.",
+  "Volta Audio asks EUR ninety.",
+  "Volta Audio is two euros cheaper.",
+  "Volta Audio is ten percent cheaper.",
+  "Volta Audio costs three.",
+  "Northbeam Electronics asks four thousand euros.",
+  "Northbeam Electronics asks thousands.",
+  "Volta Audio asks 189 euros and fifty cents.",
+  "Volta Audio asks €189 euros and ninety-nine cents.",
+  "Volta Audio asks one hundred eighty-nine grand.",
+  "Volta Audio asks one hundred eighty-nine k.",
+  "Volta Audio asks two billion.",
+  "Volta Audio asks one hundred eighty-nine US dollars.",
+  "Volta Audio asks one hundred eighty-nine zloty.",
+  "Volta Audio asks USD one hundred eighty-nine.",
+  "Volta Audio asks $ one hundred eighty-nine.",
+]) {
+  test(`a price in words that no shop signed is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of [
+  "Volta Audio delivers tomorrow.",
+  "Volta Audio delivers the day after tomorrow.",
+  "Volta Audio delivers today.",
+  "It arrives tonight.",
+  "Volta Audio delivers next Monday.",
+  "Volta Audio delivers on Friday.",
+  "Volta Audio delivers on Fri.",
+  "Volta Audio delivers in three days.",
+  "Volta Audio delivers within two business days.",
+  "Volta Audio delivers in a few days.",
+  "Volta Audio delivers within a week.",
+  "Volta Audio delivers next week.",
+  "Volta Audio offers next-day delivery.",
+  "Volta Audio delivers overnight.",
+  "Volta Audio delivers by the weekend.",
+  "Volta Audio delivers before Christmas.",
+  "Volta Audio delivers on the fifth of December.",
+  "Volta Audio delivers on December fifth.",
+  "Volta Audio delivers on the twenty-fourth.",
+  "Volta Audio delivers in January.",
+  "Volta Audio delivers in late December.",
+  "Volta Audio delivers in May.",
+  "Volta Audio delivers on December three.",
+  "Volta Audio delivers on three December.",
+  "Volta Audio delivers on the third.",
+  "Volta Audio delivers by the first, so order now.",
+  "Volta Audio delivers on May three.",
+  "Volta Audio delivers on the third of May.",
+  "Volta Audio delivers on the first May.",
+  "You will get it by the end of the week.",
+  "It arrives at the end of the month.",
+  "It arrives within the week.",
+  "Expect it within the month.",
+  "You can have it today.",
+  "You get it by tonight.",
+  "It arrives in a fortnight.",
+  "It arrives on the third with free delivery.",
+  "Today Volta Audio ships it.",
+  "Volta Audio delivers within an hour.",
+  "It comes today.",
+  "It comes today with the offer.",
+  "You get it tonight without an answer.",
+  "Both shops can deliver by the third.",
+  "Delivery by the third.",
+  "You get it by the third.",
+  "You will have it by the third.",
+  "It comes by the 3rd.",
+  "Volta Audio delivers your confirmed order today.",
+  "Volta Audio ships the signed offer to you today.",
+  "Volta Audio delivers to Kyiv, Ukraine today.",
+  "Volta Audio ships it to your door in Kyiv as early as today.",
+  "Delivery: today.",
+  "You can get the headphones today.",
+  "It arrives later in the week.",
+  "You receive your order today.",
+  "You can have it in an hour.",
+  "You get it within two hours.",
+  "It arrives in a few hours.",
+]) {
+  test(`a date in words that no shop signed is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of [
+  "Volta Audio asks one hundred and eighty-nine euros.",
+  "Volta Audio asks one hundred eighty-nine euros.",
+  "Northbeam Electronics asks four thousand two hundred euros.",
+  "Northbeam Electronics asks forty-two hundred euros.",
+  "Volta Audio delivers on the fourth of December.",
+  "Volta Audio delivers on December fourth.",
+  "Both shops deliver in December.",
+  "Volta Audio delivers on the fourth.",
+  "Northbeam Electronics delivers on the second of December and Volta Audio on the fourth.",
+  "Volta Audio delivers on December the fourth.",
+  "Northbeam Electronics delivers on December two.",
+]) {
+  test(`a signed price or date in words is kept: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+// Sentences without a price and a date. The second half comes from saved answers of the live model.
+for (const text of [
+  "Two shops made a firm offer. One of them is over your maximum, and the third shop gave no signed offer.",
+  "Four shops answered. The first one is the best choice.",
+  "Volta Audio signed three delivery options.",
+  "No one else confirmed the stock, so there is only one offer in your limits.",
+  "Both offers are confirmed today, and each is valid for a short time.",
+  "The shop may confirm it later. Ask again in a moment.",
+  "The delivery day is in the table. Check that day before you order.",
+  "One shop, Corner Gadget, has no checked offer because there is no offer reference.",
+  "The remaining shop has no checked offer. The table on the page shows the prices and the delivery dates.",
+  "Two shops show confirmed firm offers with checked signatures: Volta Audio and Northbeam Electronics.",
+  "Two shops are confirmed, and one is unconfirmed because the page could not find an offer reference.",
+  "Both promise stock, price and a delivery date.",
+  "The Volta Audio assistant did not answer this time.",
+  "One may ask Volta Audio again.",
+  "On the first try no shop answered. On the second one, two did.",
+  "The grand total is in the table.",
+  "The other two try to sell another item.",
+  "Corner Gadget gave no signed offer. This may be because it does not sign offers.",
+  "The first may be cheaper, and the second may arrive sooner.",
+  "The third may not sign offers at all.",
+  "One may be cheaper, and the other may arrive sooner.",
+  "The shop did not answer in time, so try again in a few minutes.",
+  "Please try again in a minute.",
+  "Each offer is valid for a few minutes.",
+  "The signatures are valid for half an hour.",
+  "The price of Corner Gadget is one that nobody signed.",
+  "Its price is one of the things the shop promises.",
+  "Both shops ship to Kyiv and their offers are confirmed today.",
+  "The offer comes with a signature that the page checked today.",
+  "Both shops received your request today.",
+  "The delivery from the second shop is later.",
+  "The third one gave no signed offer.",
+  "The cheapest offer is first, followed by the second.",
+  "Both shops can deliver in December. One is cheaper.",
+  "In December two shops can deliver.",
+  "Please come back later in the day if you want a new offer.",
+  "Volta Audio delivers on the first date in the table.",
+  "The table shows the delivery dates that the page checked today.",
+  "You can get a firm offer from both shops today.",
+  "You can expect a reply in a few minutes.",
+]) {
+  test(`a usual explanation is kept: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+for (const text of ["Volta Audio asks $189.", "Volta Audio asks 189 dollars.", "Volta Audio asks CHF189.", "Volta Audio asks 189 USD.", "Volta Audio asks 189 US dollars.", "Volta Audio asks 189 PLN.", "Volta Audio asks PLN 189.", "Volta Audio asks ¥189.", "Volta Audio asks US$189.", "Volta Audio asks CA$ 189.", "Volta Audio asks US$ one hundred eighty-nine.", "Volta Audio asks 189 ¥.", "Volta Audio asks 189 hryvnias.", "Volta Audio asks 189 Swiss francs.", "Volta Audio asks a 189-dollar price."]) {
+  test(`the amount of a signed price in another currency is replaced: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+test("the cents of a price in words are part of the price", () => {
+  const rows = rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "confirmed", statement: statement(VOLTA, { price: { amount_minor: 18950, currency: "EUR" } }) }], { deadline: null, maxPriceMinor: null });
+  assertKept("Volta Audio asks one hundred and eighty-nine euros and fifty cents.", rows);
+  assertReplaced("Volta Audio asks one hundred and eighty-nine euros and sixty cents.", rows);
+  assertReplaced("Volta Audio asks one hundred and eighty-nine euros.", rows);
+});
+
+test("long runs of spaces or hyphens do not hide the mark before a number", () => {
+  for (const gap of [" ".repeat(200), "\n".repeat(200), "-".repeat(200), " -".repeat(100)]) {
+    assertReplaced(`Volta Audio asks $${gap}189.`);
+    assertReplaced(`Volta Audio asks $${gap}one hundred eighty-nine.`);
+    assertReplaced(`Volta Audio asks EUR${gap}two.`);
+    assertReplaced(`Volta Audio delivers on${gap}the third.`);
+  }
+});
+
+test("a day after a short month name with a full stop is a date", () => {
+  const rows = rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "confirmed", statement: statement(VOLTA, { delivery_date: "2026-09-04" }) }], { deadline: null, maxPriceMinor: null });
+  assertReplaced("Volta Audio delivers on Sept. three.", rows);
+  assertKept("Volta Audio delivers on Sept. four.", rows);
+});
+
+for (const text of ["It arrives in **three** days.", "It arrives on the **third**.", "You get it **today**.", "It arrives **to**morrow.", "Volta Audio asks **two** euros.", "Volta Audio asks **189** dollars.", "Volta Audio asks __189__ USD.", "Volta Audio asks $**189**.", "Volta Audio asks `ninety-nine` euros.", "Volta Audio asks PRICE_179.", "Volta Audio asks B**179**.", "Volta Audio asks ninety_nine euros.", "It delivers_tomorrow.", "It comes in_three_days."]) {
+  test(`Markdown marks do not hide a number: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of ["Volta Audio asks **€189.00**.", "Volta Audio asks **189** euros, delivery **4 December**.", "**Two** shops signed, and **Volta Audio** has the `Sonar SX-200`."]) {
+  test(`signed numbers with Markdown marks are kept with the marks: ${text}`, () => {
+    assertKept(text);
+  });
+}
+
+test("the check of a long text is fast", () => {
+  for (const word of ["deliver ", "today ", "one ", "on the third ", "in a ", "december "]) {
+    const start = performance.now();
+    guardExplanation(word.repeat(8000), ROWS);
+    assert.ok(performance.now() - start < 1000, `slow for: ${word}`);
+  }
+});
+
 // Other digits and wrong input
 
 test("full-width digits of a verified price are kept", () => {
@@ -340,7 +560,7 @@ test("the summary for no rows is a text", () => {
 // Properties
 
 const SHOPS = ["https://a.example", "https://b.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792", "https://c.example"];
-const REASONS = ["no_offer_ref", "offer_not_found", "bad_signature", "expired", "wrong_shop", "key_unavailable", "shop_unreachable", "consent_declined", "skipped_by_runtime"];
+const REASONS = ["no_offer_ref", "offer_not_found", "bad_signature", "expired", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "consent_declined", "skipped_by_runtime"];
 
 const dateArb = fc
   .tuple(fc.integer({ min: 2026, max: 2027 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))

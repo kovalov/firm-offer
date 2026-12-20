@@ -26,6 +26,9 @@
 // - optionsRef(ref, catalog): the same for the ref of website_request_options (round 2).
 //   catalog is the text of the website_find_items result, so a test can change one shop only.
 // - offerLine(ref): the line that the shop agent writes. Default "OFFER: <ref>".
+// - offerArgs: more arguments for website_request_offer, such as a price that the model made up.
+// - shopReply(ref): the whole answer of the shop agent. ref is null when the shop gave no offer.
+// - explanation: the answer of offer_explainer. Default: a text without numbers.
 // - carryRefs(refs): change the list that the main agent gives to website_check_offers.
 // - checkWithShops: the main agent also calls website_check_offers (with no refs) first, in the
 //   step that calls the shops, and does not call it again.
@@ -109,9 +112,10 @@ function shopAgent(messages, tools, script) {
   const offer = toolResult(messages, action);
   if (!offer) {
     const item = /\\?"id\\?"\s*:\s*\\?"([^"\\]+)/.exec(contentText(found.content));
-    return { tool_calls: [call(action, { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv" })] };
+    return { tool_calls: [call(action, { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv", ...script.offerArgs })] };
   }
   const match = /\\?"ref\\?"\s*:\s*\\?"([A-Z0-9]{8})/.exec(contentText(offer.content));
+  if (script.shopReply) return { content: script.shopReply(match?.[1] ?? null) };
   if (!match) return { content: "The shop did not give an offer." };
   const changeRef = options ? script.optionsRef : script.corruptRef;
   const ref = changeRef ? changeRef(match[1], contentText(found.content)) : match[1];
@@ -181,7 +185,7 @@ function reply(body, script) {
   if (tools.includes("website_request_offer")) return shopAgent(messages, tools, script);
   if (tools.includes("website_check_offers")) return mainAgent(messages, tools, script);
   if (tools.includes("website_find_items")) return shelfAgent(messages, script);
-  return { content: "One shop made a firm offer. The table on the page shows the price and the delivery date." };
+  return { content: script.explanation ?? "One shop made a firm offer. The table on the page shows the price and the delivery date." };
 }
 
 export async function installStubModel(page, script = {}) {

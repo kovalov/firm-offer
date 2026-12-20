@@ -13,10 +13,14 @@
 // - digits right after a capital letter, or a capital letter and a hyphen, without a currency
 //   mark: a model name such as "H3" or "WH-1000XM5".
 // A price or a date followed by a magnitude ("189k", "189 thousand", "189 grand") is not kept.
+// The amount of a verified price with another currency ("$189") is not kept.
+// A price or a date in words ("ninety-nine euros", "tomorrow") must also come from a confirmed
+// row: spelled-numbers.js has the rules.
 // Before the check, the text is normalized with NFKC and loses its invisible format characters.
 // For any other number, the guard replaces the full text with a summary from the rows.
 
 import { hasUsableOffer } from "./compare.js";
+import { OTHER_CURRENCY_AFTER, OTHER_CURRENCY_BEFORE, hasOnlySignedWords, isDayOfMonth } from "./spelled-numbers.js";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
@@ -31,6 +35,7 @@ const NUMBER = /\d+(?:[.,:/-]\d+)*/g;
 const OTHER_NUMBER = /(?![0-9])\p{N}/u;
 const INVISIBLE = /\p{Cf}/gu;
 const MARK_AFTER_DIGIT = /\d\p{M}/u;
+const MARKDOWN_MARKS = /[*_`~]/g;
 const LETTER = /\p{L}/u;
 const SPACE_IN_THOUSANDS = /(\d) (?=\d{3}(?!\d))/g;
 const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu;
@@ -53,6 +58,8 @@ const REASON_TEXT = {
   bad_signature: "the signed offer did not pass the check",
   expired: "the offer expired",
   wrong_shop: "the offer came from a different shop",
+  city_mismatch: "the signed offer is for another delivery city",
+  item_mismatch: "the signed offer is for an item that does not match your product",
   key_unavailable: "the key of the shop was not available",
   shop_unreachable: "the shop did not answer",
   consent_declined: "you did not let the site ask this shop",
@@ -114,6 +121,18 @@ function clean(text) {
   return text.normalize("NFKC").replace(INVISIBLE, "");
 }
 
+/**
+ * Make each run of spaces and hyphens short. The check reads only the last characters before a
+ * number, so a long run could hide a currency mark.
+ */
+function shortGaps(text) {
+  return text.replace(/[\s-]{2,}/g, (run) => {
+    if (run.includes("\n")) return "\n";
+    if (!run.includes("-")) return " ";
+    return /\s/.test(run) ? " - " : "-";
+  });
+}
+
 /** The shop name when it has a letter, else the host. A name of digits only could hide a price. */
 function shopLabel(row) {
   const name = typeof row.shopName === "string" ? row.shopName.trim() : "";
@@ -162,6 +181,14 @@ function hasOnlyVerifiedNumbers(text, rows) {
   for (const name of namesOf(rows)) {
     rest = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
+  // Read the text without its Markdown marks, and also with a space for each mark. The first
+  // reading finds "**to**morrow". The second one finds "PRICE_179", which is no model name.
+  return ["", " "].every((gap) => hasOnlySignedNumbers(shortGaps(rest.replace(MARKDOWN_MARKS, gap)), rows));
+}
+
+/** The check of hasOnlyVerifiedNumbers for a text without names and Markdown marks. */
+function hasOnlySignedNumbers(text, rows) {
+  let rest = text;
   // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
   if (OTHER_NUMBER.test(rest)) return false;
   // A mark after a digit, for example U+034F or U+FE0F, can join digits that look like one number.
@@ -184,19 +211,29 @@ function hasOnlyVerifiedNumbers(text, rows) {
   rest = rest.replace(MONTH_FIRST, (_, monthName, day, year) => checkNamedDate(day, monthName, year));
   if (!ok) return false;
 
+  if (!hasOnlySignedWords(rest.replace(/[\u2010-\u2015]/g, "-"), verified.map((row) => row.statement), rows.length)) return false;
+
   rest = rest.replace(SPACE_IN_THOUSANDS, "$1");
   for (const match of rest.matchAll(NUMBER)) {
     const token = match[0];
-    const before = rest.slice(0, match.index);
+    const before = rest.slice(Math.max(0, match.index - 80), match.index);
     const after = rest.slice(match.index + token.length);
     const currencyAfter = CURRENCY_AFTER.test(after);
     const marked = CURRENCY_BEFORE.test(before) || CODE_BEFORE.test(before) || currencyAfter;
     const magnitude = !currencyAfter && MAGNITUDE_AFTER.test(after);
+    const otherCode = CODE_BEFORE.exec(before);
+    if (OTHER_CURRENCY_BEFORE.test(before) || OTHER_CURRENCY_AFTER.test(after) || (otherCode && !otherCode[0].startsWith("EUR"))) return false;
     if (prices.has(token) && !magnitude) continue;
     if (marked) return false;
     if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;
     if (dates.has(token) && !magnitude) continue;
-    const countable = ORDINAL_AFTER.test(after) || COUNT_NOUN_AFTER.test(after);
+    // "On the 3rd." is a day, not a count.
+    const ordinal = ORDINAL_AFTER.exec(after);
+    if (ordinal && isDayOfMonth(before, after.slice(ordinal[0].length))) {
+      if (!days.some(([, , day]) => day === Number(token))) return false;
+      continue;
+    }
+    const countable = ordinal || COUNT_NOUN_AFTER.test(after);
     if (/^\d+$/.test(token) && Number(token) <= rows.length && countable) continue;
     return false;
   }

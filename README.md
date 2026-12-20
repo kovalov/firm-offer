@@ -27,7 +27,7 @@ Each shop gets one of three states:
 
 | State | When |
 |---|---|
-| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, and the offer did not expire. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item or the shop's reservation window is open. |
+| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, and the offer did not expire. The offer is also for the city and the product in your form. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item or the shop's reservation window is open. |
 | **Not confirmed** | Any check failed, or the shop gave no signed offer. The row gives the reason in one line, for example "The shop gave no signed offer." or "You declined to contact this shop." |
 | **Out of stock** | The shop's server said that it has no stock. The row can show an alternative item from the shop. |
 
@@ -108,7 +108,7 @@ Each site has its own origin, so the browser treats each shop as a separate part
 3. The shop agent maps the request to an item in its catalog. It calls the read action `request_offer` of its own bridge. The shop server checks live stock and signs an offer: item, price, delivery date for the city, issue time and expiry time (30 minutes). The stock does not change.
 4. The shop agent returns a short offer code in its text. The model carries only this code.
 5. Code on the comparison site gets the offer with the read action `get_offer` from the bridge of the same shop. It calls only a domain that the buyer allowed in this request. It never uses an address from the model's text.
-6. Code checks the Ed25519 signature over the canonical JSON of the offer with the shop's key from `/.well-known/firm-offer-key.json` on the shop's domain. It also checks the shop, the expiry time and every field.
+6. Code checks the Ed25519 signature over the canonical JSON of the offer with the shop's key from `/.well-known/firm-offer-key.json` on the shop's domain. It also checks the shop, the expiry time and every field. Then it compares the signed city and item with the buyer's form. For a message typed in the chat it compares the city, if the message names one, and the row shows what the shop signed. The agent of a shop is a model, and it can ask its shop for the wrong city. A signed offer for another city or item stays "Not confirmed".
 7. A ranking rule in code orders the rows. The deadline and the maximum price apply only to confirmed offers. An offer outside the buyer's limits stays in the table with the reason.
 8. The second agent, `offer_explainer`, explains the result in words. It gets states and reasons only, no prices and no dates. If its text has a number that the page did not check, a guard replaces the whole text with a summary from the table rows.
 
@@ -211,7 +211,7 @@ The script checks the key against `worker/ledger-key.json` when that file exists
 
 ### Model
 
-- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. When a limit stops a call, the buyer sees a message in text.
+- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. When a limit stops a call, the proxy answers with a normal assistant message that asks the buyer for an own key. The page shows it in the chat and under the form.
 - The buyer can add an own key in the assistant panel. Then model calls go to the key router of the runtime, not to the proxy. The shop networks run on the buyer's router too. No request to a shop contains the key.
 
 ## Interoperability checks (section 6 of the profile)
