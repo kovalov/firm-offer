@@ -103,6 +103,7 @@ export async function readRun(page, info) {
   });
 
   const signed = [];
+  let fault;
   for (const shop of seen.shops) {
     const refs = new Set(seen.rows.filter((row) => row.shop === shop.origin && row.ref).map((row) => row.ref));
     for (const { origin, text } of seen.texts) {
@@ -117,9 +118,15 @@ export async function readRun(page, info) {
       const ref = /"ref":"([A-Z0-9]{8})"/.exec(tool.result ?? "")?.[1];
       if (ref) refs.add(ref);
     }
-    const offers = await signedOffers(shop, refs);
-    shop.signs = offers.signs;
-    signed.push(...offers.signed);
+    try {
+      const offers = await signedOffers(shop, refs);
+      shop.signs = offers.signs;
+      signed.push(...offers.signed);
+    } catch (error) {
+      // The run was made, and it can have cost money: keep what the page and the models gave.
+      // The audit cannot judge it, so "error" puts it in failed_runs.
+      fault = error.message;
+    }
   }
-  return { ...info, ...seen, signed };
+  return { ...info, ...seen, signed, ...(fault ? { error: fault } : {}) };
 }

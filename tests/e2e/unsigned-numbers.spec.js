@@ -76,6 +76,7 @@ Object.entries(CASES).forEach(([name, { script, writes, signedRows, guarded }], 
       await sendForm(page, { product: PRODUCT, city: "Kyiv" });
       await expect(page.locator("#results-rows tr")).toHaveCount(3);
       const record = await readRun(page, { label: "adversarial stub", case: name, run: seed + 1, product: PRODUCT, city: "Kyiv" });
+      expect(record.error).toBeUndefined();
       records.push(record);
       if (process.env.UNSIGNED_OUT) appendFileSync(process.env.UNSIGNED_OUT, `${JSON.stringify(record)}\n`);
 

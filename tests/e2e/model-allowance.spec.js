@@ -129,6 +129,19 @@ test("the limit of offer_explainer does not become the explanation when the main
   await expect(page.locator("#results-explanation")).toBeHidden();
 });
 
+test("with the limit of offer_explainer, the chat still shows no price that the page did not check", async ({ page }) => {
+  await installStubModel(page, { shops: ["volta_audio"], answer: "Volta Audio asks only €99." });
+  await refuse(page, (tools) => tools.length === 0);
+  await openPage(page);
+
+  await sendForm(page);
+
+  await expect(page.locator(VOLTA_ROW)).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator('#ns-msgs [data-guarded="replaced"]')).toHaveCount(1);
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+  await expect(page.locator("#results-explanation")).toBeHidden();
+});
+
 test("the notice goes away when the next request starts", async ({ page }) => {
   await installStubModel(page, { shops: ["volta_audio"] });
   let refuseCalls = true;

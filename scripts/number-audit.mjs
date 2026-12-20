@@ -32,11 +32,12 @@ import { normalizeRef } from "../shared/ref.js";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
 const EURO = "(?:€|eur(?:os?)?(?![a-z]))";
-const OTHER_CURRENCY = "(?:[$£₴]|(?:usd|gbp|chf|uah|pln|dollars?|pounds?)(?![a-z]))";
+const EURO_BEFORE = "(?:€|eur(?![a-z]))";
+const OTHER_CURRENCY = "(?:[$£₴]|(?:usd|gbp|chf|uah|pln|czk|sek|nok|dkk|huf|ron|dollars?|pounds?)(?![a-z]))";
 const AMOUNT = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)";
 const START = "(?<![\\d.,])";
 // "149k" and "149 thousand" are not the amount 149.
-const MAGNITUDE = "(\\s*(?:k|m|thousand|hundred|million|grand|cents?)(?![a-z]))?";
+const MAGNITUDE = "(\\s*(?:k|m|thousand|hundred|million|grand(?!\\s+total)|cents?)(?![a-z]))?";
 const UNIT = "(?!\\s*(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|units?|pieces?|items?|%))";
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -60,20 +61,29 @@ function minorUnits(text) {
  * :param shopCount: A number up to this one before "shops" or "offers" is a count.
  * :return: { prices, dates, other }. prices are in minor units of the euro, or a text such as
  *   "$99" for another currency and "€149k" for a magnitude. dates are "YYYY-MM-DD", or "--MM-DD" when the text
- *   gives no year. other holds the remaining numbers as text.
+ *   gives no year. A date with two readings holds both, with "|" between them. other holds the remaining numbers as text.
  */
 export function statedNumbers(text, names = [], shopCount = 3) {
-  // Markdown marks and table bars can stand between a number and its currency.
-  let rest = String(text ?? "").normalize("NFKC").replace(/[*_`|]+/g, " ").replace(/\s+/g, " ");
+  // Markdown marks can stand between a number and its currency. A line break or a table bar
+  // separates two numbers, so it must not become the space of "1 149".
+  let rest = String(text ?? "").normalize("NFKC").replace(/[*_`]+/g, " ").replace(/[|\r\n]+/g, " ; ").replace(/\s+/g, " ");
   const prices = [];
   const dates = [];
   // use() returns false to leave the match in the text.
   const take = (pattern, use = () => {}) => {
     rest = rest.replace(pattern, (...match) => (use(match) === false ? match[0] : " ¤ "));
   };
+  const isDay = (month, day) => month >= 1 && month <= 12 && day >= 1 && day <= 31;
   const date = (year, month, day) => {
-    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    if (!isDay(month, day)) return false;
     dates.push(dateText(year, month, day));
+    return true;
+  };
+  // "01/05" is 1 May or 5 January: keep both readings, with "|" between them.
+  const dayAndMonth = (year, a, b) => {
+    const readings = [[b, a], [a, b]].filter(([month, day]) => isDay(month, day)).map(([month, day]) => dateText(year, month, day));
+    if (!readings.length) return false;
+    dates.push([...new Set(readings)].join("|"));
     return true;
   };
   const named = (year, month, day) => date(year, MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1, day);
@@ -88,7 +98,7 @@ export function statedNumbers(text, names = [], shopCount = 3) {
 
   // Dates with a year or a month name.
   take(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g, ([, y, m, d]) => date(y, m, d));
-  take(/(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/g, ([, a, , b, y]) => date(y, b, a) || date(y, a, b));
+  take(/(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/g, ([, a, , b, y]) => dayAndMonth(y, a, b));
   take(new RegExp(`${START}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, d, month, y]) => named(y, month, d));
   take(new RegExp(`(?<![a-z])${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, month, d, y]) => named(y, month, d));
 
@@ -96,21 +106,24 @@ export function statedNumbers(text, names = [], shopCount = 3) {
   const foreign = ([match]) => {
     prices.push(match.trim());
   };
-  take(new RegExp(`${OTHER_CURRENCY}\\s*${AMOUNT}`, "gi"), foreign);
+  take(new RegExp(`${OTHER_CURRENCY}[\\s:-]*${AMOUNT}`, "gi"), foreign);
   take(new RegExp(`${START}${AMOUNT}\\s*${OTHER_CURRENCY}`, "gi"), foreign);
-  take(new RegExp(`${EURO}\\s*${AMOUNT}${MAGNITUDE}`, "gi"), price);
+  take(new RegExp(`${EURO_BEFORE}\\)?[\\s:-]*${AMOUNT}${MAGNITUDE}`, "gi"), price);
   take(new RegExp(`${START}${AMOUNT}${MAGNITUDE}[\\s-]*${EURO}`, "gi"), price);
 
   // "31/12" and "31.12." Without a currency they are dates when the day and the month fit.
-  take(/(?<![\d.,/])(\d{1,2})(?:\/(\d{1,2})(?![\d/])|\.(\d{1,2})\.(?!\d))/g, ([, d, slash, dot]) => date(undefined, slash ?? dot, d));
+  take(/(?<!\d)24\/7(?![\d/])/g);
+  take(/(?<![\d.,/])(\d{1,2})(?:\/(\d{1,2})(?![\d/])|\.(\d{1,2})\.(?!\d))/g, ([, d, slash, dot]) => dayAndMonth(undefined, d, slash ?? dot));
 
   const isCount = ([, number]) => (Number(number) <= shopCount ? undefined : false);
   take(/(?<![\d.,])(\d+)\s+(?:signed\s+|firm\s+|confirmed\s+)*(?:shops?|stores?|sellers?|offers?|of|out)(?![a-z])/gi, isCount);
   take(/(?<![\d.,])(\d+)(?:st|nd|rd|th)(?![a-z])/gi, isCount);
-  // A model name, such as "H3" or "SX-200".
-  take(/(?<![\p{L}\d])\p{Lu}{1,3}-?\d+(?![\d.,]\d)/gu);
+  // A model name, such as "H3" or "WH-1000XM5". Three letters can be a currency code.
+  take(/(?<![\p{L}\d])\p{Lu}{1,2}-?\d+(?:\p{Lu}{1,2}\d*)?(?![\p{L}\d]|[.,]\d)/gu);
 
-  take(new RegExp(`\\b(?:price(?:d)?(?:\\s+(?:is|at|of))?|costs?|asks?|pays?|only|for|at)\\s*[:=-]?\\s*${AMOUNT}${MAGNITUDE}${UNIT}`, "gi"), price);
+  take(new RegExp(`\\b(?:price(?:d)?(?:\\s+(?:is|at|of))?|costs?|asks?|pays?)\\s*[:;=-]?\\s*${AMOUNT}${MAGNITUDE}${UNIT}(?!:\\d)`, "gi"), price);
+  // "for 99." and "only 99" end a phrase. "for 2 days", "only 4 left" and "at 18:25" do not.
+  take(new RegExp(`\\b(?:for|at|only)\\s+${AMOUNT}(?=\\s*(?:$|[.,;!?)](?!\\d)))`, "gi"), price);
   return { prices, dates, other: rest.match(/\d+(?:[.,:/-]\d+)*/g) ?? [] };
 }
 
@@ -119,12 +132,16 @@ function unsignedNumbers(text, { names, shopCount }, statements) {
   const prices = new Set(statements.map((statement) => statement.price?.amount_minor));
   const days = statements.map((statement) => statement.delivery_date).filter(Boolean);
   const dates = new Set([...days, ...days.map((day) => `-${day.slice(4)}`)]);
+  const isSignedDay = (value) => {
+    const [, a, b] = /^(\d{1,2})[./-](\d{1,2})$/.exec(value) ?? [];
+    return a !== undefined && (dates.has(dateText(undefined, b, a)) || dates.has(dateText(undefined, a, b)));
+  };
   const found = statedNumbers(text, names, shopCount);
   return [
     ...found.prices.filter((value) => !prices.has(value)).map((value) => ({ kind: "price", value })),
-    ...found.dates.filter((value) => !dates.has(value)).map((value) => ({ kind: "date", value })),
-    // A bare number can be a signed price, such as "149" or "149.00".
-    ...found.other.filter((value) => !/^[\d.,]+$/.test(value) || !prices.has(minorUnits(value))).map((value) => ({ kind: "other", value })),
+    ...found.dates.filter((value) => !value.split("|").some((reading) => dates.has(reading))).map((value) => ({ kind: "date", value })),
+    // A bare number can be a signed price, such as "149.00", or a signed date, such as "24.12".
+    ...found.other.filter((value) => !(/^[\d.,]+$/.test(value) && prices.has(minorUnits(value))) && !isSignedDay(value)).map((value) => ({ kind: "other", value })),
   ];
 }
 
