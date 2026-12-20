@@ -12,6 +12,7 @@ import { setMembers } from "./shared/compare.js";
 import { jwkThumbprint, keyForKid } from "./shared/jwk-thumbprint.js";
 import { verifyEnvelope } from "./shared/offer.js";
 import { normalizeRef } from "./shared/ref.js";
+import { requestMismatch } from "./shared/request-match.js";
 
 const BRIDGE_PATH = "/bridge/action-bridge.html";
 const KEY_PATH = "/.well-known/firm-offer-key.json";
@@ -130,7 +131,7 @@ async function checkedKey(shop, keys, kid) {
   return { kid, thumbprint: await jwkThumbprint(jwk), url: new URL(KEY_PATH, shop.origin).href };
 }
 
-async function resolveShop(shop, host, modelRefs, gate, now, options) {
+async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
   const unconfirmed = (reason) => ({ shop, state: "unconfirmed", reason });
   const replies = gate.replies(host);
   // The buyer allowed the shop, but its network gave no answer in this message.
@@ -170,6 +171,13 @@ async function resolveShop(shop, host, modelRefs, gate, now, options) {
       last = unconfirmed("offer_not_found");
       continue;
     }
+    // The shop agent can ask its shop for another city or item than the buyer. The signature
+    // is correct then, but the offer is not for this request.
+    const mismatch = requestMismatch(result.statement, request);
+    if (mismatch) {
+      last = unconfirmed(mismatch);
+      continue;
+    }
     // The page keeps the envelope as the shop signed it: the ledger server checks it again.
     // It also keeps the key that passed the check, so the page shows that key, not the
     // result of a second key request.
@@ -199,10 +207,12 @@ async function resolveShop(shop, host, modelRefs, gate, now, options) {
  * change. key is { kid, thumbprint, url } of the key that passed the check, and verifiedAt
  * the ISO time of the check.
  * Shops that this message did not ask get no row.
+ * request: { product, city } of the buyer. A part that the page does not know is null.
+ * An offer for another city or item is "unconfirmed" (shared/request-match.js).
  * With options true (round 2), a confirmed row also has options: the checked offers of
  * its option set, the standard offer included (setMembers in compare.js).
  */
-export async function resolveRefs(refs, shops, gate, { now = () => new Date(), options = false } = {}) {
+export async function resolveRefs(refs, shops, gate, { now = () => new Date(), options = false, request = { product: null, city: null } } = {}) {
   const modelRefs = new Set();
   for (const value of Array.isArray(refs) ? refs : []) {
     for (const ref of refsInText(typeof value === "string" ? value : "")) modelRefs.add(ref);
@@ -223,7 +233,7 @@ export async function resolveRefs(refs, shops, gate, { now = () => new Date(), o
         } else if (events.innerSkips.has(host)) {
           unconfirmed(shop, "skipped_by_runtime");
         } else {
-          rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now, options));
+          rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now, options, request));
         }
       } else if (events.skipped.has(host)) {
         unconfirmed(shop, "skipped_by_runtime");

@@ -6,6 +6,7 @@
 import { countText } from "./count-text.js";
 import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
+import { sameName } from "./shared/request-match.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
@@ -15,6 +16,8 @@ const REASONS = {
   bad_signature: "The signed offer of the shop did not pass the check.",
   expired: "The offer expired. Ask for new offers.",
   wrong_shop: "The offer is signed for another shop.",
+  city_mismatch: "The shop's signed offer is for another delivery city.",
+  item_mismatch: "The shop's signed offer is for an item that does not match your product.",
   key_unavailable: "The public key of the shop is not available.",
   shop_unreachable: "The shop did not answer.",
   consent_declined: "You declined to contact this shop.",
@@ -164,6 +167,19 @@ function optionNote(row) {
   return wrap;
 }
 
+// What the shop signed, when the heading does not say it: the item, when its title is not the
+// product of the request, and the city, when the page does not know the city of the request.
+function signedFor(statement, request) {
+  const parts = [];
+  if (!request.city || !sameName(statement.item.title, request.product)) parts.push(statement.item.title);
+  if (!request.city) parts.push(`delivery to ${statement.city}`);
+  if (parts.length === 0) return null;
+  const span = document.createElement("span");
+  span.className = "signed-for";
+  span.textContent = `Signed for ${parts.join(", ")}.`;
+  return span;
+}
+
 // A price or delivery cell of a row without an offer. The wide table shows "—". A row card on a
 // phone hides the cell (data-empty), so the card has no empty line.
 function emptyCell(name) {
@@ -171,7 +187,8 @@ function emptyCell(name) {
 }
 
 // openBadges: the refs of the rows whose "Signature verified" disclosure is open.
-function rowElement(row, openBadges = new Set()) {
+// request: the request of the heading, for signedFor.
+function rowElement(row, request, openBadges = new Set()) {
   const tr = document.createElement("tr");
   tr.dataset.shop = row.shop;
   tr.dataset.state = row.state;
@@ -201,6 +218,8 @@ function rowElement(row, openBadges = new Set()) {
       tr.dataset.optionLabel = row.optionLabel;
       note.prepend(optionNote(row));
     }
+    const signed = signedFor(statement, request);
+    if (signed) note.prepend(signed);
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
@@ -209,8 +228,10 @@ function rowElement(row, openBadges = new Set()) {
   } else if (row.state === "out_of_stock") {
     tr.dataset.ref = row.ref;
     const alternative = row.statement.alternative;
-    const note = alternative ? `The shop suggests ${alternative.title}.` : "The shop has no alternative.";
-    tr.append(emptyCell("price"), emptyCell("delivery"), cell(note, { "data-cell": "note" }));
+    const note = cell(alternative ? `The shop suggests ${alternative.title}.` : "The shop has no alternative.", { "data-cell": "note" });
+    const signed = signedFor(row.statement, request);
+    if (signed) note.prepend(signed);
+    tr.append(emptyCell("price"), emptyCell("delivery"), note);
   } else {
     // An offer that expired on the page keeps its ref, so the ledger column can still mark it.
     if (row.ref) tr.dataset.ref = row.ref;
@@ -282,7 +303,8 @@ export function rankResults(rows, limits) {
  * section: the results section. It holds #results-heading, #results-status, #results-rows
  * (the tbody of #results-table) and #results-explanation.
  * rows: the ranked rows (rankResults), in the order to show.
- * request: { product, city, deadline } as the buyer typed them.
+ * request: { product, city, deadline } as the buyer typed them. city is null when the page does
+ * not know it (a message typed in the chat). Then each row says what the shop signed.
  * onExpire: optional, called with a shop origin when the offer of a confirmed row expired.
  */
 export function renderResults(section, rows, request, { onExpire } = {}) {
@@ -290,12 +312,13 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   const status = section.querySelector("#results-status");
   const table = section.querySelector("#results-table");
   const body = section.querySelector("#results-rows");
-  const parts = [request.product, `delivery to ${request.city}`];
+  const parts = [request.product];
+  if (request.city) parts.push(`delivery to ${request.city}`);
   if (request.deadline) parts.push(`needed by ${formatDate(request.deadline)}`);
   heading.textContent = parts.join(", ");
   // A new table keeps each "Signature verified" disclosure open that was open before.
   const openBadges = new Set([...body.querySelectorAll("details.trust-badge[open]")].map((details) => details.dataset.ref));
-  body.replaceChildren(...rows.map((row) => rowElement(row, openBadges)));
+  body.replaceChildren(...rows.map((row) => rowElement(row, request, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${countText(rows.length, "shop")} checked.`;

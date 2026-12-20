@@ -18,6 +18,7 @@ import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
+import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
 import { isAllowanceMessage } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
@@ -107,6 +108,9 @@ async function start() {
   // typed in the chat has no form data.
   let request = null;
   let pendingRequest = null;
+  // What the page compares with each signed offer. For a message typed in the chat the page
+  // knows only a city that the message names.
+  let compared = { product: null, city: null };
   // The round of the current message: 1 for a form or chat request, 2 for the delivery
   // options that the "Ask for delivery options" button asks for. Only the button sets 2.
   let round = 1;
@@ -164,7 +168,7 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, SHOPS, gate, { options: round === 2 });
+    const rows = await resolveRefs(refs, SHOPS, gate, { options: round === 2, request: compared });
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
       // to a checked option of its set (mergeOptionRows in compare.js).
@@ -184,7 +188,7 @@ async function start() {
       return merged.rows;
     }
     if (rows.size > 0 && started === message) {
-      shownRequest = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
+      shownRequest = request ?? { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
       shownKey = key;
       showTable(rows);
@@ -332,6 +336,9 @@ async function start() {
       showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
+      compared = request
+        ? { product: request.product, city: request.city }
+        : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
       round = pendingRound;
       pendingRound = 1;
       roundBase = round === 2 ? shownRows : null;
