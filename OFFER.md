@@ -38,9 +38,23 @@ A statement is a JSON object with these fields:
 | `expires_at` | string | The end of the promise, in the same form. It MUST be later than `issued_at` |
 | `alternative` | object or null | Another item that the shop suggests, `{ "id", "title" }`, or `null` |
 
-A shop MAY add other fields. A checker ignores them. The ledger does not keep them.
+A shop MAY add other fields. A checker ignores them. The ledger does not keep them. The names `set` and `terms` are reserved: a shop MUST NOT use them for other data.
 
-Two optional fields for delivery variants (draft, not final). `set`: the `ref` of the standard offer of a set of variants. `terms`: `"express"`, `"standard"` or `"economy"`. A statement without these fields stays valid.
+Two optional fields mark one offer of a set of delivery options:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `set` | string | The `ref` of the standard offer of the set, in the same alphabet as `ref`. The standard offer has its own `ref` here |
+| `terms` | string | `"express"`, `"standard"` or `"economy"` |
+
+The rules for these two fields:
+
+1. A statement has both fields or neither field. A statement without them stays valid.
+2. Only a statement of kind `"offer"` can have them.
+3. `null` is not a valid value for either field.
+4. A statement that breaks one of these rules fails with `bad_signature`, also when the signature is correct.
+
+Each offer of a set is a full offer with its own `ref` and its own signature. A buyer can record or reserve any one of them as a normal offer.
 
 A statement of kind `"offer"` is a promise. It is not a reservation: the shop does not hold a unit for the buyer. If the item sells out while the offer is valid, the shop broke its promise.
 

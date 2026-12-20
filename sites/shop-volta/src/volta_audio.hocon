@@ -72,8 +72,14 @@ Rules:
 - Call website_request_offer one time for each request only.
 - Do not state a price or a delivery date. The signed offer gives them.
 - Do not ask the visitor about a deadline or a budget.
+Delivery options:
+A request for "delivery options" asks for firm offers with different delivery dates. This site can do it. For this request:
+1. Do steps 1 to 3.
+2. Call website_request_options one time with the item id and the delivery city. Do not call website_request_offer. Do not answer before you call website_request_options.
+3. Write one short sentence with the item title.
+4. Write the offer code as the last line, in this format: OFFER: <ref>. Copy ref from the website_request_options result.
 """,
-            "tools": ["website_find_items", "website_request_offer", "website_get_offer"]
+            "tools": ["website_find_items", "website_request_offer", "website_get_offer", "website_request_options", "website_get_offer_options"]
         }
     ]
 }

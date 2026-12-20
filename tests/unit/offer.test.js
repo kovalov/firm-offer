@@ -443,3 +443,69 @@ test("check order: a changed price in an offer of another shop gives bad_signatu
   envelope.statement = { ...envelope.statement, price: { amount_minor: 100, currency: "EUR" } };
   assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
 });
+
+// Delivery options: an offer can carry the optional signed fields set and terms.
+
+const TERMS = ["express", "standard", "economy"];
+
+function optionStatement(changes = {}) {
+  return offerStatement({ set: "5HJ8KPQA", terms: "economy", ...changes });
+}
+
+test("OFFER_TERMS lists express, standard and economy", async () => {
+  const offer = await import("../../shared/offer.js");
+  assert.deepEqual(offer.OFFER_TERMS, TERMS);
+});
+
+test("an offer with set and terms verifies as confirmed and keeps both fields", async () => {
+  const statement = optionStatement();
+  const result = await check(await signed(statement));
+  assert.equal(result.state, "confirmed");
+  assert.equal(result.statement.set, "5HJ8KPQA");
+  assert.equal(result.statement.terms, "economy");
+});
+
+test("set without terms, terms without set, terms fast, set abc, set on out_of_stock: signStatement throws TypeError", async () => {
+  const wrong = {
+    "set without terms": offerStatement({ set: "5HJ8KPQA" }),
+    "terms without set": offerStatement({ terms: "economy" }),
+    "terms fast": optionStatement({ terms: "fast" }),
+    "set abc": optionStatement({ set: "abc" }),
+    "set on out_of_stock": outOfStockStatement({ set: "5HJ8KPQA", terms: "economy" }),
+    "set null": optionStatement({ set: null }),
+    "terms null": optionStatement({ terms: null }),
+  };
+  for (const [name, statement] of Object.entries(wrong)) {
+    await assert.rejects(signed(statement), TypeError, name);
+  }
+});
+
+test("a signed statement with a bad terms value gives bad_signature", async () => {
+  const envelope = await signed(optionStatement());
+  // The raw signature is good, but the statement does not follow the contract.
+  const changed = await signedRaw({ ...envelope.statement, terms: "fast" });
+  assert.deepEqual(await check(changed), { state: "unconfirmed", reason: "bad_signature" });
+  const outOfStock = await signedRaw(outOfStockStatement({ set: "5HJ8KPQA", terms: "economy" }));
+  assert.deepEqual(await check(outOfStock), { state: "unconfirmed", reason: "bad_signature" });
+});
+
+test("property: a change to set or terms of a signed option gives bad_signature", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      refArbitrary,
+      fc.constantFrom(...TERMS),
+      fc.oneof(
+        refArbitrary.map((value) => ["set", value]),
+        fc.constantFrom(...TERMS).map((value) => ["terms", value]),
+      ),
+      async (set, terms, [field, replacement]) => {
+        const envelope = await signed(optionStatement({ set, terms }));
+        assert.equal((await check(envelope)).state, "confirmed");
+        fc.pre(envelope.statement[field] !== replacement);
+        const result = await check({ ...envelope, statement: { ...envelope.statement, [field]: replacement } });
+        assert.deepEqual(result, { state: "unconfirmed", reason: "bad_signature" }, `${field} ${replacement}`);
+      },
+    ),
+    { numRuns: 300 },
+  );
+});

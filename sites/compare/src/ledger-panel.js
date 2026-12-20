@@ -103,9 +103,10 @@ function countLink(shop, text) {
  *   #ledger-dialog, #ledger-dialog-list, #ledger-confirm and #ledger-cancel.
  * currentRows: a function that returns the rows that the table shows now: Map
  *   shopOrigin -> RowResult of offer-resolver.js.
- * Return { newMessage, tableChanged, answered }. Call newMessage() when a new message starts,
+ * Return { newMessage, tableChanged, answered, locked }. Call newMessage() when a new message starts,
  * so the next table reads the counts again. Call tableChanged() after each new table. Call
  * answered(shopOrigin, ref, answer) with the shop's signed answer after a reservation.
+ * locked(shopOrigin, ref) says if the promise is recorded or has an answer that waits.
  */
 export function installLedgerPanel(section, { currentRows }) {
   const body = section.querySelector("#results-rows");
@@ -262,5 +263,14 @@ export function installLedgerPanel(section, { currentRows }) {
     await Promise.all([...new Set(records.map((record) => record.envelope.statement.shop))].map(load));
   });
 
-  return { newMessage, tableChanged, answered };
+  /**
+   * Return true when the promise shop + ref is recorded, or when a signed answer to its
+   * reservation waits for the record. The delivery options round never replaces such a row.
+   */
+  function locked(shop, ref) {
+    const key = recordKey(shop, ref);
+    return recorded.has(key) || pendingAnswers.has(key);
+  }
+
+  return { newMessage, tableChanged, answered, locked };
 }

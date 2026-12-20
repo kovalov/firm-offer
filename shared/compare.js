@@ -1,6 +1,8 @@
 // Comparison rule: the order of the rows in the result table.
 // This module is pure. It runs in the browser, in Pages Functions and in Node.
 
+import { OFFER_TERMS } from "./offer.js";
+
 /**
  * @typedef {object} RowResult
  * @property {string} shop  The origin of the shop, for example "https://voltaudio-shop.pages.dev".
@@ -42,14 +44,14 @@ export function hasUsableOffer(row) {
   );
 }
 
-function checkOptions(options) {
+function checkOptions(options, name = "rankRows") {
   const deadline = options?.deadline ?? null;
   const maxPriceMinor = options?.maxPriceMinor ?? null;
   if (deadline !== null && !isCalendarDate(deadline)) {
-    throw new TypeError("rankRows: deadline must be null or a real date as YYYY-MM-DD");
+    throw new TypeError(`${name}: deadline must be null or a real date as YYYY-MM-DD`);
   }
   if (maxPriceMinor !== null && !(Number.isSafeInteger(maxPriceMinor) && maxPriceMinor >= 0)) {
-    throw new TypeError("rankRows: maxPriceMinor must be null or an integer that is 0 or more");
+    throw new TypeError(`${name}: maxPriceMinor must be null or an integer that is 0 or more`);
   }
   return { deadline, maxPriceMinor };
 }
@@ -129,4 +131,207 @@ export function rankRows(rows, options) {
   }
   const limits = checkOptions(options);
   return rows.map((row) => rankOne(row, limits)).sort(compareRanked);
+}
+
+// Option set rules for the delivery options round.
+
+/**
+ * @typedef {RowResult & { state: "confirmed", statement: object, ref: string, envelope: object }} Option
+ *
+ * An Option is a verified signed offer of one shop. Other fields, for example trust badges,
+ * stay on the option without change.
+ */
+
+// The order of the shop terms in a set. The page stores the terms word, but never shows it.
+const TERMS_ORDER = OFFER_TERMS;
+const MAX_SET_SIZE = 3;
+
+/** Return true when an option is a confirmed offer with a usable price and date. */
+function isUsableOption(option) {
+  return isPlainObject(option) && option.state === "confirmed" && option.statement?.kind === "offer" && hasUsableOffer(option);
+}
+
+/**
+ * Select the members of the option set of an anchor offer.
+ *
+ * The anchor is the standard option. Its ref is the code of the set. The function checks
+ * the anchor first, then the candidates in their order. A member must be a confirmed usable
+ * offer with statement.set equal to anchor.ref and statement.ref equal to its ref. Its shop,
+ * item id and city must be equal to the anchor's. A member must have the terms express,
+ * standard or economy. The function keeps the first member for each ref and for each terms.
+ * The result has 3 members or less, in the order express, standard, economy.
+ * An anchor that is not a confirmed usable offer gives no member.
+ *
+ * @param {Option} anchor
+ * @param {Option[]} candidates
+ * @returns {Option[]}
+ */
+export function setMembers(anchor, candidates) {
+  if (!isUsableOption(anchor) || typeof anchor.ref !== "string") return [];
+  const base = anchor.statement;
+  const byTerms = new Map();
+  const refs = new Set();
+  for (const candidate of [anchor, ...(Array.isArray(candidates) ? candidates : [])]) {
+    if (!isUsableOption(candidate)) continue;
+    const { statement } = candidate;
+    if (statement.set !== anchor.ref || statement.ref !== candidate.ref) continue;
+    if (statement.shop !== base.shop || statement.city !== base.city) continue;
+    if (!isPlainObject(statement.item) || !isPlainObject(base.item) || statement.item.id !== base.item.id) continue;
+    if (!TERMS_ORDER.includes(statement.terms)) continue;
+    if (refs.has(candidate.ref) || byTerms.has(statement.terms)) continue;
+    refs.add(candidate.ref);
+    byTerms.set(statement.terms, candidate);
+  }
+  return TERMS_ORDER.filter((terms) => byTerms.has(terms))
+    .map((terms) => byTerms.get(terms))
+    .slice(0, MAX_SET_SIZE);
+}
+
+/** Count the buyer's limits that an option breaks: 0, 1 or 2. */
+function brokenLimits(option, { deadline, maxPriceMinor }) {
+  const { delivery_date: date, price } = option.statement;
+  let count = 0;
+  if (deadline !== null && date > deadline) count += 1;
+  if (maxPriceMinor !== null && price.amount_minor > maxPriceMinor) count += 1;
+  return count;
+}
+
+/**
+ * Pick one option of a set for the buyer's limits.
+ *
+ * Options in the limits come first. When no option is in the limits, the option with fewer
+ * broken limits comes first. Then the lower price wins, then the earlier date, then the
+ * ref by UTF-16 code unit. With no limits the cheapest option wins.
+ * The result does not depend on the order of the input.
+ * The function throws TypeError for an empty list, an option that is not a confirmed usable
+ * offer, or bad limits.
+ *
+ * @param {Option[]} options
+ * @param {{ deadline: string | null, maxPriceMinor: number | null }} limits
+ * @returns {Option}
+ */
+export function pickOption(options, limits) {
+  if (!Array.isArray(options) || options.length === 0) {
+    throw new TypeError("pickOption: options must be an array with one option or more");
+  }
+  for (let i = 0; i < options.length; i += 1) {
+    if (!isUsableOption(options[i]) || typeof options[i].ref !== "string") {
+      throw new TypeError("pickOption: each option must be a confirmed offer with a price in EUR and a date");
+    }
+  }
+  const checked = checkOptions(limits, "pickOption");
+  let best = options[0];
+  for (const option of options.slice(1)) {
+    if (compareOptions(option, best, checked) < 0) best = option;
+  }
+  return best;
+}
+
+function compareOptions(a, b, limits) {
+  const broken = brokenLimits(a, limits) - brokenLimits(b, limits);
+  if (broken !== 0) return broken;
+  const price = a.statement.price.amount_minor - b.statement.price.amount_minor;
+  if (price !== 0) return price;
+  const date = compareText(a.statement.delivery_date, b.statement.delivery_date);
+  if (date !== 0) return date;
+  return compareText(a.ref, b.ref);
+}
+
+/**
+ * Give the label of a chosen option from its verified numbers.
+ * "cheapest": no other option has a lower price.
+ * "fastest": another option has a lower price, but no other option has an earlier date.
+ * "chosen": all other cases.
+ *
+ * @param {Option} chosen
+ * @param {Option[]} options
+ * @returns {"cheapest" | "fastest" | "chosen"}
+ */
+export function optionLabel(chosen, options) {
+  const { price, delivery_date: date } = chosen.statement;
+  if (!options.some((option) => option.statement.price.amount_minor < price.amount_minor)) return "cheapest";
+  if (!options.some((option) => option.statement.delivery_date < date)) return "fastest";
+  return "chosen";
+}
+
+/**
+ * Return true when an option belongs to the row of a shop origin.
+ * The option must name the same shop. It must also have the same item id and city as the
+ * statement of the previous row. A previous row without a statement can keep the item and
+ * the city of its old offer in its own item and city fields (an expired row does). Then
+ * the option must match them. A row without a statement and without these fields has
+ * nothing to compare. setMembers already made the option match the anchor of its set.
+ */
+function isBoundTo(option, origin, previousRow) {
+  const { statement } = option;
+  if (statement.shop !== origin) return false;
+  const previous = isPlainObject(previousRow?.statement)
+    ? previousRow.statement
+    : isPlainObject(previousRow) && (Object.hasOwn(previousRow, "item") || Object.hasOwn(previousRow, "city"))
+      ? previousRow
+      : null;
+  if (previous === null) return true;
+  return isPlainObject(previous.item) && previous.item.id === statement.item.id && previous.city === statement.city;
+}
+
+/**
+ * Merge the rows of the options round into the rows of the first round.
+ *
+ * For each previous row:
+ * 1. If its origin is in locked, the row stays. The buyer reserved it or wrote it to the ledger.
+ * 2. If the round row is confirmed and its options have one member of its set or more,
+ *    the function picks one member. The member must name the row origin as its shop. Its
+ *    item id and city must be equal to those of the previous statement, if there is one.
+ *    Then the member replaces the statement, ref and envelope. The row keeps only the set
+ *    members as its options. It also gets optionCount and optionLabel.
+ *    Other fields of the round row stay.
+ * 3. Else the row stays and its origin goes into kept.
+ * Origins that only the round has get no row. An out_of_stock round row never replaces a
+ * confirmed row. The function does not change its input. It throws TypeError for bad limits only.
+ *
+ * @param {Map<string, RowResult>} previous
+ * @param {Map<string, RowResult>} round
+ * @param {{ deadline: string | null, maxPriceMinor: number | null }} limits
+ * @param {Set<string>} locked
+ * @returns {{ rows: Map<string, RowResult>, kept: string[] }}
+ */
+export function mergeOptionRows(previous, round, limits, locked) {
+  const checked = checkOptions(limits, "mergeOptionRows");
+  const rows = new Map();
+  const kept = [];
+  for (const [origin, row] of previous) {
+    if (locked?.has(origin)) {
+      rows.set(origin, row);
+      continue;
+    }
+    const roundRow = round?.get(origin);
+    let options = [];
+    // An empty list means that the page could not read the set: the row stays.
+    if (isPlainObject(roundRow) && roundRow.state === "confirmed" && Array.isArray(roundRow.options) && roundRow.options.length > 0) {
+      // The round row is the standard option and the anchor of the set.
+      // The anchor has no options field, so a member never holds the option list.
+      const { options: candidates, ...anchor } = roundRow;
+      options = setMembers(anchor, candidates);
+    }
+    const chosen = options.length ? pickOption(options, checked) : null;
+    if (!chosen || !isBoundTo(chosen, origin, row)) {
+      rows.set(origin, row);
+      kept.push(origin);
+      continue;
+    }
+    rows.set(origin, {
+      ...roundRow,
+      statement: chosen.statement,
+      ref: chosen.ref,
+      envelope: chosen.envelope,
+      // The proof of the check (trust badge) must be the proof of the chosen offer.
+      ...(Object.hasOwn(chosen, "key") ? { key: chosen.key } : {}),
+      ...(Object.hasOwn(chosen, "verifiedAt") ? { verifiedAt: chosen.verifiedAt } : {}),
+      // The row keeps only the set members, so the count and the list agree.
+      options,
+      optionCount: options.length,
+      optionLabel: optionLabel(chosen, options),
+    });
+  }
+  return { rows, kept };
 }

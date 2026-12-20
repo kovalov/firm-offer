@@ -128,6 +128,42 @@ function noteWithExpiry(filterText, expiresAt) {
   return td;
 }
 
+// The note for each label of optionLabel (compare.js), for a set of 2 or more checked
+// options. The code sets the label from the checked prices and dates, never from the
+// shop's terms word. A set with one checked option gets no label: there is no choice.
+const OPTION_LABELS = {
+  cheapest: (count) => `Cheapest of ${count} signed options.`,
+  fastest: (count) => `Fastest of ${count} signed options.`,
+  chosen: (count) => `Chosen from ${count} signed options.`,
+};
+
+/**
+ * The note of a row that round 2 chose from an option set: why the page chose this offer,
+ * and the price and date of each other signed option of the set.
+ */
+function optionNote(row) {
+  const wrap = document.createElement("span");
+  wrap.className = "option-choice";
+  if (row.optionCount < 2) return wrap;
+  wrap.append(document.createTextNode(`${(OPTION_LABELS[row.optionLabel] ?? OPTION_LABELS.chosen)(row.optionCount)} `));
+  const others = (row.options ?? []).filter((option) => option.ref !== row.ref);
+  if (others.length > 0) {
+    const details = document.createElement("details");
+    details.className = "option-list";
+    const summary = document.createElement("summary");
+    summary.textContent = "Other options";
+    const list = document.createElement("ul");
+    for (const option of others) {
+      const item = document.createElement("li");
+      item.textContent = `${formatPrice(option.statement.price)}, delivery by ${formatDate(option.statement.delivery_date)}`;
+      list.append(item);
+    }
+    details.append(summary, list);
+    wrap.append(details);
+  }
+  return wrap;
+}
+
 // A price or delivery cell of a row without an offer. The wide table shows "—". A row card on a
 // phone hides the cell (data-empty), so the card has no empty line.
 function emptyCell(name) {
@@ -160,6 +196,11 @@ function rowElement(row, openBadges = new Set()) {
     // cells stay one line, also in the phone card.
     const note = noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
     if (row.key) note.append(trustBadge(row, { open: openBadges.has(row.ref) }));
+    if (row.optionCount) {
+      tr.dataset.options = String(row.optionCount);
+      tr.dataset.optionLabel = row.optionLabel;
+      note.prepend(optionNote(row));
+    }
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),

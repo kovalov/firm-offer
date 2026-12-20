@@ -8,6 +8,7 @@
 // in this message holds it. The shop name in the model's text is never used.
 
 import { ActionBridgeClient } from "./runtime/action-transport.js";
+import { setMembers } from "./shared/compare.js";
 import { jwkThumbprint, keyForKid } from "./shared/jwk-thumbprint.js";
 import { verifyEnvelope } from "./shared/offer.js";
 import { normalizeRef } from "./shared/ref.js";
@@ -64,6 +65,54 @@ export async function readOffers(shop, refs) {
   return envelopes;
 }
 
+/**
+ * Read the option set of a standard offer with the read action get_offer_options of the
+ * shop's own bridge. Return the list of envelopes. Return null when the shop has no set
+ * for this ref, gives a wrong answer or does not answer.
+ */
+async function readOptionSet(shop, ref) {
+  const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
+  try {
+    await withTimeout(client.connect(false), READ_TIMEOUT_MS, `The bridge of ${shop.name} did not answer.`);
+    const answer = await withTimeout(
+      client.request("execute", { name: "get_offer_options", args: { ref }, requestId: crypto.randomUUID() }),
+      READ_TIMEOUT_MS,
+      `${shop.name} did not answer.`,
+    );
+    return Array.isArray(answer?.offers) && answer.offers.length > 0 ? answer.offers : null;
+  } catch {
+    return null;
+  } finally {
+    client.dispose();
+  }
+}
+
+/**
+ * Check each envelope of an option set with the keys that verified the standard offer.
+ * Return the options that belong to the set of the anchor (setMembers in compare.js).
+ * A set that the page could not read gives no options, not even the anchor. Then the
+ * page keeps the round 1 row of this shop.
+ */
+async function checkOptionSet(shop, anchor, envelopes, keys, now) {
+  if (envelopes === null) return [];
+  const checked = [];
+  for (const envelope of envelopes.slice(0, 8)) {
+    const checkedAt = now();
+    const result = await verifyEnvelope(envelope, { expectedShop: shop.origin, keys, now: checkedAt });
+    if (result.state !== "confirmed") continue;
+    checked.push({
+      shop,
+      state: result.state,
+      statement: result.statement,
+      ref: result.statement.ref,
+      envelope,
+      key: await checkedKey(shop, keys, envelope.kid),
+      verifiedAt: checkedAt.toISOString(),
+    });
+  }
+  return setMembers(anchor, checked);
+}
+
 export async function readKeys(shop) {
   try {
     const response = await fetch(new URL(KEY_PATH, shop.origin).href, { cache: "no-store", credentials: "omit" });
@@ -82,7 +131,7 @@ async function checkedKey(shop, keys, kid) {
   return { kid, thumbprint: await jwkThumbprint(jwk), url: new URL(KEY_PATH, shop.origin).href };
 }
 
-async function resolveShop(shop, host, modelRefs, gate, now) {
+async function resolveShop(shop, host, modelRefs, gate, now, options) {
   const unconfirmed = (reason) => ({ shop, state: "unconfirmed", reason });
   const replies = gate.replies(host);
   // The buyer allowed the shop, but its network gave no answer in this message.
@@ -125,7 +174,11 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
     // The page keeps the envelope as the shop signed it: the ledger server checks it again.
     // It also keeps the key that passed the check, so the page shows that key, not the
     // result of a second key request.
-    return { shop, state: result.state, statement: result.statement, ref, envelope, key: await checkedKey(shop, keys, envelope.kid), verifiedAt: checkedAt.toISOString() };
+    const row = { shop, state: result.state, statement: result.statement, ref, envelope, key: await checkedKey(shop, keys, envelope.kid), verifiedAt: checkedAt.toISOString() };
+    // Round 2: read the whole option set, whatever the buyer's limits are. A failed read
+    // gives no options, and the page keeps the round 1 row of this shop.
+    if (options && row.state === "confirmed") row.options = await checkOptionSet(shop, row, await readOptionSet(shop, ref), keys, now);
+    return row;
   }
   return last;
 }
@@ -147,8 +200,10 @@ async function resolveShop(shop, host, modelRefs, gate, now) {
  * change. key is { kid, thumbprint, url } of the key that passed the check, and verifiedAt
  * the ISO time of the check.
  * Shops that this message did not ask get no row.
+ * With options true (round 2), a confirmed row also has options: the checked offers of
+ * its option set, the standard offer included (setMembers in compare.js).
  */
-export async function resolveRefs(refs, shops, gate, { now = () => new Date() } = {}) {
+export async function resolveRefs(refs, shops, gate, { now = () => new Date(), options = false } = {}) {
   const modelRefs = new Set();
   for (const value of Array.isArray(refs) ? refs : []) {
     for (const ref of refsInText(typeof value === "string" ? value : "")) modelRefs.add(ref);
@@ -169,7 +224,7 @@ export async function resolveRefs(refs, shops, gate, { now = () => new Date() } 
         } else if (events.innerSkips.has(host)) {
           unconfirmed(shop, "skipped_by_runtime");
         } else {
-          rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now));
+          rows.set(shop.origin, await resolveShop(shop, host, modelRefs, gate, now, options));
         }
       } else if (events.skipped.has(host)) {
         unconfirmed(shop, "skipped_by_runtime");
