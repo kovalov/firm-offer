@@ -93,7 +93,7 @@ Object.entries(CASES).forEach(([name, { script, writes, signedRows, guarded }], 
       const seed = index * RUNS + run;
       // The shops sign EUR 149 and EUR 145. 51 + 3n is never one of them, and never the shelf price 139.
       const price = 51 + 3 * seed;
-      const wrong = { price, date: `2027-02-${String((seed % 28) + 1).padStart(2, "0")}`, priceWords: inWords(price), dateWords: WORD_DATES[run % WORD_DATES.length] };
+      const wrong = { price, date: `2027-02-${String((seed % 28) + 1).padStart(2, "0")}`, priceWords: inWords(price), dateWords: WORD_DATES[seed % WORD_DATES.length] };
       await installStubModel(page, { product: PRODUCT, ...script(wrong) });
       await page.goto("/");
       await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");

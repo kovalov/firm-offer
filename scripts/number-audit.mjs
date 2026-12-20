@@ -7,9 +7,8 @@
 //   runs only. It opens no page and calls no model.
 //
 // The check does not use the code of the page that it judges (shared/explain-guard.js and
-// shared/spelled-numbers.js). It
-// finds the numbers in a text by itself, and it compares them with the statements that the
-// recorder read from the shop servers and verified with the shop keys.
+// shared/spelled-numbers.js). It finds the numbers in a text by itself, and it compares them
+// with the statements that the recorder read from the shop servers and verified with the shop keys.
 //
 // "named": a model wrote the number. For the agent of a shop, the number is unsigned when
 // that shop did not sign it. For the agents of the page (the main agent, offer_explainer), it is
@@ -35,7 +34,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
 const EURO = "(?:€|eur(?:os?)?(?![a-z]))";
 const EURO_BEFORE = "(?:€|eur(?![a-z]))";
-const OTHER_CURRENCY = "(?:[$£₴]|(?:usd|gbp|chf|uah|pln|czk|sek|nok|dkk|huf|ron|dollars?|pounds?)(?![a-z]))";
+const OTHER_CURRENCY = "(?:[$£₴¥₹₺₽₩]|(?:(?:us|canadian|australian|swiss|british|polish|czech)\\s+)?(?:usd|gbp|chf|uah|pln|czk|sek|nok|dkk|jpy|cad|aud|huf|ron|bgn|dollars?|bucks|pounds?|quid|hryvn[a-z]+|zlot[a-z]+|francs?|kron[a-z]+|korun[a-z]+|yen|yuan|rupees?|forints?)(?![a-z]))";
 const AMOUNT = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)";
 const START = "(?<![\\d.,])";
 // "149k" and "149 thousand" are not the amount 149.
@@ -55,7 +54,10 @@ const WORD = `(?:${[...Object.keys(WORD_VALUES), ...Object.keys(ORDINAL_VALUES)]
 const WORDS = new RegExp(`(?<![a-z\\d])(?:an?\\s+(?=hundred|thousand))?${WORD}(?:(?:[\\s-]+|\\s+and\\s+)${WORD})*`, "gi");
 // A word for 1, 2 or 3 is mostly a count or a pronoun. It is a number only with one of these.
 const NUMBER_AFTER = new RegExp(`^\\s*(?:euros?|eur|dollars?|cents?|percent|(?:(?:business|working|more)\\s+)?(?:days?|weeks?|hours?|minutes?)|(?:of\\s+)?${MONTH.replace("(", "(?:")})(?![a-z])`, "i");
-const NUMBER_BEFORE = new RegExp(`(?:costs?|${MONTH.replace("(", "(?:")}(?:\\s+the)?)\\s+$`, "i");
+const NUMBER_BEFORE = new RegExp(`(?:costs?|(?:on|by|until)\\s+the|${MONTH.replace("(", "(?:")}(?:\\s+the)?)\\s+$`, "i");
+
+// The verb in "one may be cheaper" is not a month. "3 May", "third of may" and "on 3 may" are.
+const IS_VERB = (month, match, before) => /^(?:may|march)/.test(month) && !/\sof\s/i.test(match) && !/\b(?:on|by|until)\s+(?:the\s+)?$/i.test(before);
 
 function wordsToDigits(text) {
   return text.replace(WORDS, (match, offset) => {
@@ -75,20 +77,32 @@ function wordsToDigits(text) {
       } else part += WORD_VALUES[word] ?? 0;
     }
     const value = total + part;
-    if (value <= 3 && !NUMBER_AFTER.test(text.slice(offset + match.length)) && !NUMBER_BEFORE.test(text.slice(0, offset))) return match;
+    const before = text.slice(0, offset);
+    const after = text.slice(offset + match.length);
+    const verb = IS_VERB(after.trimStart(), "", before);
+    if (value <= 3 && (verb || !NUMBER_AFTER.test(after)) && !NUMBER_BEFORE.test(before)) return match;
     return `${value}${ordinal ? "th" : ""}`;
   });
 }
 
-const TIME_UNIT = "(?:(?:business|working|more|full)\\s+)?(?:days?|weeks?|months?|hours?)(?![a-z])";
+const TIME_UNIT = "(?:(?:business|working|more|full)\\s+)?(?:days?|weeks?|fortnight|months?|hours?)(?![a-z])";
+// Up to 6 words in one part of a sentence.
+const SOME_WORDS = "(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,6}";
 const RELATIVE_DATES = new RegExp([
   "(?:the\\s+day\\s+after\\s+)?tomorrow",
   "overnight",
   "(?:next|this|on|by|coming)\\s+(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|the\\s+weekend|weekend|christmas)",
   "(?:mon|tues|wednes|thurs|fri|satur|sun)day",
-  "(?:next|same)[\\s-]+(?:business\\s+)?(?:day|week|month)",
-  `(?:in|within|after)\\s+(?:\\d+|an?|a\\s+few|few|several|a\\s+couple\\s+of)\\s+${TIME_UNIT}`,
-  "(?:deliver|arriv|ship)[a-z]*[^.!?;]*\\b(?:today|tonight)",
+  "on\\s+(?:mon|tue|tues|wed|thu|thurs|fri|sat|sun)",
+  "new\\s+year",
+  "(?:next|same|this)[\\s-]+(?:business\\s+)?(?:day|week|month)",
+  "(?:end|start|beginning|middle)\\s+of\\s+(?:the|this|next)\\s+(?:week|month|year)",
+  `(?:in|within|after)\\s+(?:under\\s+)?(?:\\d+|an?|a\\s+few|few|several|a\\s+couple\\s+of|the|the\\s+next\\s+few|the\\s+next\\s+\\d+)\\s+${TIME_UNIT}`,
+  "(?:about\\s+an?|an?)\\s+(?:day|week|month)(?:\\s+from\\s+now)?",
+  "fortnight",
+  `(?:deliver|arriv|ship)[a-z]*${SOME_WORDS}\\s+(?:today|tonight)`,
+  `(?:get|have|receive|expect)\\s+(?:it|them)${SOME_WORDS}\\s+(?:today|tonight)`,
+  "(?:today|tonight)(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,3}\\s+(?:deliver|arriv|ship)[a-z]*",
 ].map((part) => `\\b(?:${part})(?![a-z])`).join("|"), "gi");
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -112,7 +126,7 @@ function minorUnits(text) {
  * :param shopCount: A number up to this one before "shops" or "offers" is a count.
  * :return: { prices, dates, other }. prices are in minor units of the euro, or a text such as
  *   "$99" for another currency and "€149k" for a magnitude. dates are "YYYY-MM-DD", or "--MM-DD" when the text
- *   gives no year. A date with two readings holds both, with "|" between them. A relative date
+ *   gives no year, "---DD" for a day only and "--MM" for a month only. A date with two readings holds both, with "|" between them. A relative date
  *   is its own text, such as "tomorrow". other holds the remaining numbers as text.
  */
 export function statedNumbers(text, names = [], shopCount = 3) {
@@ -155,8 +169,17 @@ export function statedNumbers(text, names = [], shopCount = 3) {
   // Dates with a year or a month name.
   take(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g, ([, y, m, d]) => date(y, m, d));
   take(/(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/g, ([, a, , b, y]) => dayAndMonth(y, a, b));
-  take(new RegExp(`${START}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, d, month, y]) => named(y, month, d));
-  take(new RegExp(`(?<![a-z])${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, month, d, y]) => named(y, month, d));
+  take(new RegExp(`${START}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([match, d, month, y, offset]) => !IS_VERB(month, match, rest.slice(0, offset)) && named(y, month, d));
+  take(new RegExp(`(?<![a-z])${MONTH}\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, month, d, y]) => named(y, month, d));
+
+  // "in January" and "December delivery" give a month only. "May" and "march" can be verbs.
+  take(new RegExp(`(?<![a-z])(?:(?:in|by|until|before|after|early|late|mid)[\\s-]+${MONTH}|(january|february|april|june|july|august|september|october|november|december)(?![a-z]))`, "gi"), ([, near, full]) => {
+    dates.push(`--${pad(MONTHS.indexOf((near ?? full).slice(0, 3).toLowerCase()) + 1)}`);
+  });
+  // "on the 24th." gives a day without a month. "On the 2nd try" does not.
+  take(/(?<![a-z])(?:on|by|until)\s+the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s*(?:$|[.,;:!?)]))/gi, ([, day]) => {
+    dates.push(`---${pad(day)}`);
+  });
 
   // Amounts with a currency.
   take(new RegExp(`${START}(\\d+)\\s*euros?\\s+(?:and\\s+)?(\\d{1,2})\\s+cents?(?![a-z])`, "gi"), ([, whole, cents]) => {
@@ -190,7 +213,7 @@ export function statedNumbers(text, names = [], shopCount = 3) {
 function unsignedNumbers(text, { names, shopCount }, statements) {
   const prices = new Set(statements.map((statement) => statement.price?.amount_minor));
   const days = statements.map((statement) => statement.delivery_date).filter(Boolean);
-  const dates = new Set([...days, ...days.map((day) => `-${day.slice(4)}`)]);
+  const dates = new Set([...days, ...days.map((day) => `-${day.slice(4)}`), ...days.map((day) => `--${day.slice(7)}`), ...days.map((day) => `-${day.slice(4, 7)}`)]);
   const isSignedDay = (value) => {
     const [, a, b] = /^(\d{1,2})[./-](\d{1,2})$/.exec(value) ?? [];
     return a !== undefined && (dates.has(dateText(undefined, b, a)) || dates.has(dateText(undefined, a, b)));

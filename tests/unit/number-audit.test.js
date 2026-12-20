@@ -105,6 +105,49 @@ describe("statedNumbers", () => {
     }
   });
 
+  test("reads a day without a month, and an amount in any other currency", () => {
+    assert.deepEqual(statedNumbers("It arrives on the third."), { prices: [], dates: ["---03"], other: [] });
+    assert.deepEqual(statedNumbers("It arrives by the 24th, not later."), { prices: [], dates: ["---24"], other: [] });
+    assert.deepEqual(statedNumbers("The first shop is on the second page."), { prices: [], dates: [], other: [] });
+    for (const text of ["149 US dollars", "149 hryvnias", "¥149", "149 Swiss francs", "149 zloty"]) {
+      assert.deepEqual(statedNumbers(`It asks ${text}.`), { prices: [text], dates: [], other: [] });
+    }
+  });
+
+  test("the verb may is not a month", () => {
+    for (const text of ["One may be cheaper, and the other may arrive sooner.", "The third may not sign offers.", "This may be a fault.", "Both shops ship to Kyiv and their offers are confirmed today."]) {
+      assert.deepEqual(statedNumbers(text), { prices: [], dates: [], other: [] }, text);
+    }
+    assert.deepEqual(statedNumbers("It arrives on the third of May.").dates, ["--05-03"]);
+    assert.deepEqual(statedNumbers("It arrives on May 3.").dates, ["--05-03"]);
+  });
+
+  test("reads other delivery dates that are not calendar dates", () => {
+    const cases = {
+      "It arrives in January.": "--01",
+      "It arrives in mid-January.": "--01",
+      "It arrives on January the second.": "--01-02",
+      "It arrives on December three.": "--12-03",
+      "It arrives a week from now.": "a week from now",
+      "It arrives in under a week.": "in under a week",
+      "It takes about a week.": "about a week",
+      "It arrives on Mon.": "on mon",
+      "It arrives on New Year's Eve.": "new year",
+      "It arrives this week.": "this week",
+      "It arrives within the next few days.": "within the next few days",
+      "Today is the delivery day.": "today is the delivery",
+      "You can have it today.": "have it today",
+      "It arrives by the end of the week.": "end of the week",
+      "It arrives within the month.": "within the month",
+      "It arrives in a fortnight.": "in a fortnight",
+    };
+    for (const [text, value] of Object.entries(cases)) assert.deepEqual(statedNumbers(text).dates, [value], text);
+  });
+
+  test("a price in words of 1 to 3 counts after costs", () => {
+    assert.deepEqual(statedNumbers("It costs three.").prices, [300]);
+  });
+
   test("a name with a number word keeps its word", () => {
     assert.deepEqual(statedNumbers("Seven Seas Audio made an offer.", ["Seven Seas Audio"]), { prices: [], dates: [], other: [] });
   });

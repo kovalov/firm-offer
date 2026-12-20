@@ -20,7 +20,7 @@
 // For any other number, the guard replaces the full text with a summary from the rows.
 
 import { hasUsableOffer } from "./compare.js";
-import { hasOnlySignedWords } from "./spelled-numbers.js";
+import { DATE_BEFORE, DAY_END, OTHER_CURRENCY_AFTER, OTHER_CURRENCY_BEFORE, hasOnlySignedWords } from "./spelled-numbers.js";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
@@ -41,9 +41,6 @@ const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu
 // Three capital letters right before the digits are a currency code, for example "CHF179".
 const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}-?$/u;
 const CURRENCY_AFTER = /^\s*(?:[€$£₴]|(?:eur|euros?|usd|uah|gbp|грн)(?!\p{L}))/iu;
-// Every signed price is in euros, so another currency makes a different price.
-const OTHER_CURRENCY_BEFORE = /(?:[$£₴]|(?<!\p{L})(?:usd|uah|gbp))[\s-]*$/iu;
-const OTHER_CURRENCY_AFTER = /^\s*(?:[$£₴]|(?:usd|uah|gbp|chf|dollars?|pounds?|грн)(?!\p{L}))/iu;
 // "189k", "189th", "189 thousand": the number is not the price itself.
 const MAGNITUDE_AFTER = /^(?:\p{L}|[\s-]+(?:hundred|thousand|million|billion|grand|bn|k|m|cents?)(?!\p{L}))/iu;
 // A digit run right after a capital letter, or after a capital letter and a hyphen, is part
@@ -196,7 +193,7 @@ function hasOnlyVerifiedNumbers(text, rows) {
   rest = rest.replace(SPACE_IN_THOUSANDS, "$1");
   for (const match of rest.matchAll(NUMBER)) {
     const token = match[0];
-    const before = rest.slice(0, match.index);
+    const before = rest.slice(Math.max(0, match.index - 80), match.index);
     const after = rest.slice(match.index + token.length);
     const currencyAfter = CURRENCY_AFTER.test(after);
     const marked = CURRENCY_BEFORE.test(before) || CODE_BEFORE.test(before) || currencyAfter;
@@ -207,7 +204,13 @@ function hasOnlyVerifiedNumbers(text, rows) {
     if (marked) return false;
     if (/^\d+$/.test(token) && MODEL_NAME_BEFORE.test(before)) continue;
     if (dates.has(token) && !magnitude) continue;
-    const countable = ORDINAL_AFTER.test(after) || COUNT_NOUN_AFTER.test(after);
+    // "On the 3rd." is a day, not a count.
+    const ordinal = ORDINAL_AFTER.exec(after);
+    if (ordinal && DATE_BEFORE.test(before) && DAY_END.test(after.slice(ordinal[0].length))) {
+      if (!days.some(([, , day]) => day === Number(token))) return false;
+      continue;
+    }
+    const countable = ordinal || COUNT_NOUN_AFTER.test(after);
     if (/^\d+$/.test(token) && Number(token) <= rows.length && countable) continue;
     return false;
   }
