@@ -90,8 +90,8 @@ Limits of the second round:
 - The shop learns which offer the buyer chose when the buyer reserves or records it. The shop never gets the deadline or the maximum price, but the choice tells it something about them.
 - The outcome of the delivery date is demo data, as in the first round. An option does not hold a unit of stock.
 - The second round uses about 10 more model calls.
-- A shop agent does not always call its action. In 10 live runs on a local build (19 December 2026), 19 of 20 shop agents signed options. One agent got an error from the model service. When an agent does not sign, the first row stays, and the page names the shop.
-- The instructions for the second round can make the first round a little less reliable. We compared 20 live runs with these instructions and 20 without them (20 December 2026, one product, one city). The page confirmed 38 of 40 offers with them and 39 of 40 without them. This difference is too small to prove an effect. A failed row shows "Not confirmed", never a false promise.
+- In 10 live runs of the second round on a local build (19 December 2026), 19 of 20 shop agents signed options. The other agent got an error from the model service. When a shop gives no options, the first row stays, and the page names the shop.
+- The instructions for the second round make the first round less reliable. We made live runs of the first round on local builds (19 and 20 December 2026, one product, one city). Without these instructions, all 80 shop agents called `request_offer`, and the page confirmed 77 of 80 offers. With them, 4 of 59 agents that had no model service error answered with text and made no call. Three of these four asked for the city, which the request already gave. The page confirmed 55 of 60 offers. A second wording of the instructions was not better: 4 of 40 agents made no call. A failed row shows "Not confirmed", never a false promise.
 - The test `two runs with different limits send the same shop requests and the same model prompts` in `tests/e2e/delivery-options.spec.js` checks that the limits do not reach a shop or the model.
 
 ### Code enforces consent
