@@ -115,6 +115,20 @@ test("the limit after the shops answered confirms no row and is not the explanat
   expect(pageErrors).toEqual([]);
 });
 
+test("the limit of offer_explainer does not become the explanation when the main agent repeats it", async ({ page }) => {
+  await installStubModel(page, { shops: ["volta_audio"], answer: `Sorry. ${DAILY_LIMIT}` });
+  // offer_explainer is the only agent without tools.
+  const refused = await refuse(page, (tools) => tools.length === 0);
+  await openPage(page);
+
+  await sendForm(page);
+
+  expect(refused()).toBe(1);
+  await expect(page.locator("#model-notice")).toHaveText(DAILY_LIMIT);
+  await expect(page.locator(VOLTA_ROW)).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#results-explanation")).toBeHidden();
+});
+
 test("the notice goes away when the next request starts", async ({ page }) => {
   await installStubModel(page, { shops: ["volta_audio"] });
   let refuseCalls = true;
@@ -157,18 +171,33 @@ test("a 502 for one call does not show the notice", async ({ page }) => {
   await expect(page.locator("#model-notice")).toBeHidden();
 });
 
-for (const { status, text } of [
-  { status: 413, text: "This conversation is too long for the free model of this site. Click New chat and send your request again." },
-  { status: 429, text: "Rate limit reached." },
-]) {
-  test(`an HTTP ${status} from the model router still shows its message under the form`, async ({ page }) => {
-    await installStubModel(page, { shops: ["volta_audio"] });
-    await page.route("**/v1/chat/completions", async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      await route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, contentType: "text/plain; charset=utf-8", body: text });
-    });
-    await openPage(page);
-    await sendForm(page);
-    await expect(page.locator("#model-notice")).toHaveText(text);
+test("an HTTP 413 of the proxy still shows its message under the form", async ({ page }) => {
+  const text = "This conversation is too long for the free model of this site. Click New chat and send your request again.";
+  await installStubModel(page, { shops: ["volta_audio"] });
+  await page.route("**/v1/chat/completions", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({ status: 413, headers: { "access-control-allow-origin": "*" }, contentType: "text/plain; charset=utf-8", body: text });
   });
-}
+  await openPage(page);
+  await sendForm(page);
+  await expect(page.locator("#model-notice")).toHaveText(text);
+});
+
+test("a 429 from the provider of the visitor's own key shows the runtime's message under the form", async ({ page }) => {
+  await installStubModel(page, { shops: ["volta_audio"] });
+  await page.route("**/v1/chat/completions", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ error: { message: "Slow down." } }) });
+  });
+  await openPage(page);
+  const settings = page.locator("#agent-app details.ns-settings");
+  if (!(await settings.evaluate((element) => element.open))) await settings.locator("summary").first().click();
+  // A test value, not a secret. The runtime sends a key that it does not know to byok_router.
+  await page.locator("#ns-key").fill("fo-e2e-test-byok-key-NOT-A-SECRET-7Q3M9X2K");
+  await Promise.all([page.waitForEvent("load"), page.locator("#ns-apply").click()]);
+  await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+
+  await sendForm(page);
+
+  await expect(page.locator("#model-notice")).toContainText("api.otari.ai has reached its limit (HTTP 429)");
+});

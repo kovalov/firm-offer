@@ -42,7 +42,8 @@ describe("statedNumbers", () => {
   const read = (text) => statedNumbers(text, ["Halo H3", "Sonar SX-200", "Drift Buds 2"]);
 
   test("reads prices in the usual formats as minor units", () => {
-    for (const text of ["€99", "99 €", "EUR 99.00", "99 euros", "99,00 EUR", "The price is 99", "It costs 99"]) {
+    for (const text of ["€99", "99 €", "EUR 99.00", "99 euros", "99,00 EUR", "The price is 99", "It costs 99",
+      "Price: 99", "**99** euros", "€**99**", "The price is **99**", "EUR99", "for 99", "| Price | 99 |"]) {
       assert.deepEqual(read(text).prices, [9900], text);
     }
     assert.deepEqual(read("€1,299.50").prices, [129950]);
@@ -50,20 +51,38 @@ describe("statedNumbers", () => {
   });
 
   test("reads dates in the usual formats", () => {
-    for (const text of ["2026-12-31", "31.12.2026", "31 December 2026", "December 31st, 2026", "31 Dec 2026", "Dec 31 2026"]) {
+    for (const text of ["2026-12-31", "31.12.2026", "31 December 2026", "December 31st, 2026", "31 Dec 2026", "Dec 31 2026",
+      "31/12/2026", "31-12-2026", "2026/12/31", "12/31/2026", "**31 Dec** 2026"]) {
       assert.deepEqual(read(text).dates, ["2026-12-31"], text);
     }
-    assert.deepEqual(read("by 31 December").dates, ["--12-31"]);
+    for (const text of ["by 31 December", "31/12", "31.12."]) assert.deepEqual(read(text).dates, ["--12-31"], text);
   });
 
   test("a product name, an offer code and a count of shops are not numbers", () => {
-    for (const text of ["Halo H3 and Sonar SX-200 and Drift Buds 2", "OFFER: 72345678", "**OFFER:** 7K3M-9QX2", "2 shops and 3 signed offers"]) {
+    for (const text of ["Halo H3 and Sonar SX-200 and Drift Buds 2", "OFFER: 72345678", "**OFFER:** 7K3M-9QX2", "2 shops and 3 signed offers",
+      "The site asks 3 shops for offers.", "3 stores", "the H3", "the 1st shop", "1 of 3 shops"]) {
       assert.deepEqual(read(text), { prices: [], dates: [], other: [] }, text);
     }
   });
 
   test("another number is kept apart", () => {
     assert.deepEqual(read("valid for 30 minutes"), { prices: [], dates: [], other: ["30"] });
+    assert.deepEqual(read("2 declined and 2 separate answers"), { prices: [], dates: [], other: ["2", "2"] });
+    // Only a number up to the number of shops is a count.
+    assert.deepEqual(read("Volta Audio at 99 offers the best price."), { prices: [9900], dates: [], other: [] });
+    assert.deepEqual(read("99 offers"), { prices: [], dates: [], other: ["99"] });
+  });
+
+  test("another currency or a magnitude is not the amount in euros", () => {
+    for (const text of ["$99", "£99.00", "CHF 99", "99 USD", "€149k", "€149 thousand"]) {
+      const { prices } = read(text);
+      assert.equal(prices.length, 1, text);
+      assert.equal(typeof prices[0], "string", text);
+    }
+  });
+
+  test("text after a false offer code is read", () => {
+    assert.deepEqual(read("Offer: 99-euros").prices, [9900]);
   });
 
   test("a number on the line of the offer code is read", () => {
@@ -104,6 +123,10 @@ describe("auditRun", () => {
     const shown = (change) => auditRun(run({ rows: [{ ...rows[0], ...change }, rows[1]] })).shown.map(({ where, kind, value }) => [where, kind, value]);
     assert.deepEqual(shown({ price: "€99.00" }), [["table", "price", 9900]]);
     assert.deepEqual(shown({ delivery: "31 Dec 2026" }), [["table", "date", "2026-12-31"]]);
+    for (const price of ["99.00", "£149.00", "€149.00 99", "€149k"]) assert.equal(shown({ price }).length, 1, price);
+    for (const delivery of ["31.12", "31/12/26", "31 Dec 2026"]) assert.notEqual(shown({ delivery }).length, 0, delivery);
+    // The countdown in the note is no price and no date.
+    assert.deepEqual(shown({ note: "Offer ends in 29:41" }), []);
     // The row must show the offer of its own reference.
     assert.deepEqual(shown({ ref: "ZZZZZZZZ" }), [["table", "price", 14900], ["table", "date", "2026-12-24"]]);
   });
@@ -119,7 +142,15 @@ describe("auditRun", () => {
     assert.deepEqual(shown("Volta asks €99."), [["explanation", "price", 9900]]);
     assert.deepEqual(shown("It comes on 31 December."), [["explanation", "date", "--12-31"]]);
     assert.deepEqual(shown("You save 33 today."), [["explanation", "other", "33"]]);
-    assert.deepEqual(shown("It comes on 24 December for €149."), []);
+    for (const text of ["It comes on 24 December for €149.", "149.00", "EUR149", "**149** euros", "Price: 149", "24/12", "24.12.", "2026/12/24", "12/24/2026"]) {
+      assert.deepEqual(shown(text), [], text);
+    }
+  });
+
+  test("the name of a signed alternative is not a number", () => {
+    const signed = [{ shop: VOLTA, ref: "7K3M9QX2", statement: statement({ kind: "out_of_stock", price: null, delivery_date: null, alternative: { id: "drift-buds-2", title: "Drift Buds 2" } }) }];
+    const rows = [{ ...run().rows[0], state: "out_of_stock", price: "—", delivery: "—", note: "Out of stock. Drift Buds 2 is in stock." }, run().rows[1]];
+    assert.deepEqual(auditRun(run({ signed, rows, explanation: "Volta Audio suggests Drift Buds 2." })).shown, []);
   });
 });
 
@@ -127,9 +158,11 @@ describe("summarize", () => {
   test("counts runs, not numbers, and keeps failed runs apart", () => {
     const named = run({ texts: [say(VOLTA, "€99 or €98")] });
     const shown = run({ explanation: "€99" });
-    assert.deepEqual(summarize([run(), named, shown, { error: "timeout" }]), {
+    const empty = run({ rows: [], explanation: "" });
+    assert.deepEqual(summarize([run(), named, shown, { error: "timeout" }, empty]), {
       runs: 3,
       failed_runs: 1,
+      runs_without_table: 1,
       named_by_signing_shop: 1,
       named_by_non_signing_shop: 0,
       named_by_own_agent: 0,

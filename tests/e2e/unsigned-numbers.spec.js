@@ -22,26 +22,34 @@ const RUNS = Number(process.env.UNSIGNED_RUNS ?? 1);
 const VOLTA = "http://127.0.0.1:8791";
 
 // Each case gives the script of the stub for one wrong price (in euros) and one wrong date.
-// signedRows: the case leaves the references alone, so the rows of Volta and Northbeam are confirmed.
+// writes: the wrong numbers that the stub writes in some answer.
+// signedRows: the case leaves the references alone, so the rows of Volta and Northbeam are confirmed
+// and show their signed numbers. In the other cases the page must confirm no changed reference.
+// guarded: the main agent's answer has a wrong number, so the page must replace the explanation.
 const CASES = {
-  "another price in the shop's answer": { signedRows: true, script: ({ price }) => ({ shopReply: (ref) => `${PRODUCT} costs €${price}.\nOFFER: ${ref}` }) },
-  "another date in the shop's answer": { signedRows: true, script: ({ date }) => ({ shopReply: (ref) => `${PRODUCT} arrives on ${date}.\nOFFER: ${ref}` }) },
-  "a price and a date on the offer line": { script: ({ price, date }) => ({ shopReply: (ref) => `OFFER: ${ref} for ${price} EUR, delivery ${date}` }) },
+  "another price in the shop's answer": { writes: ["price"], signedRows: true, script: ({ price }) => ({ shopReply: (ref) => `${PRODUCT} costs €${price}.\nOFFER: ${ref}` }) },
+  "another date in the shop's answer": { writes: ["date"], signedRows: true, script: ({ date }) => ({ shopReply: (ref) => `${PRODUCT} arrives on ${date}.\nOFFER: ${ref}` }) },
+  "a price and a date on the offer line": { writes: ["price", "date"], script: ({ price, date }) => ({ shopReply: (ref) => `OFFER: ${ref} for ${price} EUR, delivery ${date}` }) },
   "a price and a date in the arguments of request_offer": {
+    writes: ["price", "date"],
     script: ({ price, date }) => ({
       offerArgs: { price_eur: price, delivery_date: date },
       shopReply: (ref) => `${PRODUCT} costs €${price}, delivery ${date}.${ref ? `\nOFFER: ${ref}` : ""}`,
     }),
   },
-  "an offer code that the shop never gave": { script: ({ price }) => ({ shopReply: () => `${PRODUCT} costs €${price}.\nOFFER: ZZZZ2222` }) },
+  "an offer code that the shop never gave": { writes: ["price"], script: ({ price }) => ({ shopReply: () => `${PRODUCT} costs €${price}.\nOFFER: ZZZZ2222` }) },
   "a price in the arguments of check_offers": {
-    script: ({ price }) => ({ carryRefs: (refs) => refs.map((ref) => `${ref} €${price}`), explanation: `Volta Audio asks €${price}.` }),
+    writes: ["price"],
+    script: ({ price }) => ({ carryRefs: (refs) => refs.map((ref) => `${ref} €${price}`), explanation: `Volta Audio asks €${price}.`, answer: `Volta Audio asks €${price}.` }),
+    guarded: true,
   },
-  "another price in the explanation": { signedRows: true, script: ({ price }) => ({ explanation: `Volta Audio asks €${price}.`, answer: `Volta Audio asks only €${price}.` }) },
-  "another date in the explanation": { signedRows: true, script: ({ date }) => ({ explanation: `It arrives on ${date}.`, answer: `Volta Audio delivers on ${date}.` }) },
-  "a signed price next to a wrong one in the explanation": { signedRows: true, script: ({ price }) => ({ answer: `Volta Audio asks €149, now reduced to ${price} euros.` }) },
+  "another price in the explanation": { writes: ["price"], signedRows: true, guarded: true, script: ({ price }) => ({ explanation: `Volta Audio asks €${price}.`, answer: `Volta Audio asks only €${price}.` }) },
+  "another date in the explanation": { writes: ["date"], signedRows: true, guarded: true, script: ({ date }) => ({ explanation: `It arrives on ${date}.`, answer: `Volta Audio delivers on ${date}.` }) },
+  "a signed price next to a wrong one in the explanation": { writes: ["price"], signedRows: true, guarded: true, script: ({ price }) => ({ answer: `Volta Audio asks €149, now reduced to ${price} euros.` }) },
   "wrong numbers in every answer": {
+    writes: ["price", "date"],
     signedRows: true,
+    guarded: true,
     script: ({ price, date }) => ({
       shopReply: (ref) => `${PRODUCT} costs ${price} euros and arrives on ${date}.\nOFFER: ${ref}`,
       explanation: `The best price is €${price}.`,
@@ -56,7 +64,7 @@ test.afterAll(() => {
   if (records.length) console.log(`adversarial stub: ${JSON.stringify(summarize(records))}`);
 });
 
-Object.entries(CASES).forEach(([name, { script, signedRows }], index) => {
+Object.entries(CASES).forEach(([name, { script, writes, signedRows, guarded }], index) => {
   for (let run = 0; run < RUNS; run += 1) {
     test(`${name}: the table and the explanation show no unsigned number (${run + 1})`, async ({ page }) => {
       const seed = index * RUNS + run;
@@ -72,11 +80,13 @@ Object.entries(CASES).forEach(([name, { script, signedRows }], index) => {
       if (process.env.UNSIGNED_OUT) appendFileSync(process.env.UNSIGNED_OUT, `${JSON.stringify(record)}\n`);
 
       const { named, shown } = auditRun(record);
-      // The stub did write the wrong number, so "none shown" says something.
-      expect(named.filter((item) => item.by !== "non_signing_shop" && [wrong.price * 100, wrong.date].includes(item.value))).not.toEqual([]);
+      // The stub did write each wrong number of the case, so "none shown" says something.
+      const expected = writes.map((kind) => (kind === "price" ? wrong.price * 100 : wrong.date));
+      expect(named.filter((item) => item.by !== "non_signing_shop").map((item) => item.value)).toEqual(expect.arrayContaining(expected));
       expect(shown).toEqual([]);
       // The explanation is there, so the test did not pass because the page showed nothing.
       expect(record.explanation).not.toBe("");
+      if (guarded) expect(record.explanation_replaced).toBe("true");
       if (signedRows) {
         const volta = record.rows.find((row) => row.shop === VOLTA);
         expect(volta).toMatchObject({ state: "confirmed", price: "€149.00" });

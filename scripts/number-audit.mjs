@@ -18,19 +18,33 @@
 // date of its own signed offer. In the explanation, a number is also wrong when it is no
 // price, no date and no count of shops.
 //
-// Limits: the script reads digits only. It does not find "ninety-nine euros" or "tomorrow".
-// It does not see a signed price that a text gives to the wrong shop in the explanation.
+// Limits:
+// - The script reads digits only. It does not find "ninety-nine euros" or "tomorrow".
+// - It does not see a signed price that the explanation gives to the wrong shop.
+// - "named" counts a bare number only after a word such as "price", "costs", "for" or "at".
+//   Another bare number is not counted, so "named" can be too low. In the explanation and in
+//   the price and date cells, each number in digits counts.
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { normalizeRef } from "../shared/ref.js";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?";
-const CURRENCY = "(?:€|eur(?:os?)?\\b)";
-const AMOUNT = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?![\\d])";
+const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
+const EURO = "(?:€|eur(?:os?)?(?![a-z]))";
+const OTHER_CURRENCY = "(?:[$£₴]|(?:usd|gbp|chf|uah|pln|dollars?|pounds?)(?![a-z]))";
+const AMOUNT = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)";
+const START = "(?<![\\d.,])";
+// "149k" and "149 thousand" are not the amount 149.
+const MAGNITUDE = "(\\s*(?:k|m|thousand|hundred|million|grand|cents?)(?![a-z]))?";
+const UNIT = "(?!\\s*(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|units?|pieces?|items?|%))";
 
 const pad = (value) => String(value).padStart(2, "0");
-const isoDate = (year, month, day) => `${year ?? "-"}-${pad(month)}-${pad(day)}`;
+
+function dateText(year, month, day) {
+  const full = year === undefined ? "-" : String(year).length === 2 ? `20${year}` : year;
+  return `${full}-${pad(month)}-${pad(day)}`;
+}
 
 function minorUnits(text) {
   const cents = /[.,](\d{1,2})$/.exec(text);
@@ -43,49 +57,74 @@ function minorUnits(text) {
  *
  * :param text: The text of a model or of the page.
  * :param names: Names that can hold digits, such as product titles. Their digits do not count.
- * :return: { prices, dates, other }. prices are in minor units. dates are "YYYY-MM-DD", or
- *   "--MM-DD" when the text gives no year. other holds the remaining numbers as text.
+ * :param shopCount: A number up to this one before "shops" or "offers" is a count.
+ * :return: { prices, dates, other }. prices are in minor units of the euro, or a text such as
+ *   "$99" for another currency and "€149k" for a magnitude. dates are "YYYY-MM-DD", or "--MM-DD" when the text
+ *   gives no year. other holds the remaining numbers as text.
  */
-export function statedNumbers(text, names = []) {
-  let rest = String(text ?? "").normalize("NFKC");
+export function statedNumbers(text, names = [], shopCount = 3) {
+  // Markdown marks and table bars can stand between a number and its currency.
+  let rest = String(text ?? "").normalize("NFKC").replace(/[*_`|]+/g, " ").replace(/\s+/g, " ");
   const prices = [];
   const dates = [];
-  const take = (pattern, use) => {
-    rest = rest.replace(pattern, (...match) => {
-      use(match);
-      return " ¤ ";
-    });
+  // use() returns false to leave the match in the text.
+  const take = (pattern, use = () => {}) => {
+    rest = rest.replace(pattern, (...match) => (use(match) === false ? match[0] : " ¤ "));
   };
-  const skip = () => {};
+  const date = (year, month, day) => {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    dates.push(dateText(year, month, day));
+    return true;
+  };
+  const named = (year, month, day) => date(year, MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1, day);
+  const price = ([match, amount, magnitude]) => {
+    prices.push(magnitude ? match.trim() : minorUnits(amount));
+  };
+
   for (const name of [...names].filter(Boolean).sort((a, b) => b.length - a.length)) {
-    take(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), skip);
+    take(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"));
   }
-  // The code after "OFFER:" can have digits. It ends at the first space.
-  take(/\boffer\b[*\s]*:[*\s]*[A-Z0-9-]{8,9}(?![A-Z0-9])/gi, skip);
-  take(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, ([, y, m, d]) => dates.push(isoDate(y, m, d)));
-  take(/(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/g, ([, d, m, y]) => dates.push(isoDate(y, m, d)));
-  take(new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"),
-    ([, d, month, y]) => dates.push(isoDate(y, MONTHS.indexOf(month.toLowerCase()) + 1, d)));
-  take(new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"),
-    ([, month, d, y]) => dates.push(isoDate(y, MONTHS.indexOf(month.toLowerCase()) + 1, d)));
-  const price = ([, amount]) => prices.push(minorUnits(amount));
-  take(new RegExp(`${CURRENCY}\\s*${AMOUNT}`, "gi"), price);
-  take(new RegExp(`(?<![\\d.,])${AMOUNT}\\s*${CURRENCY}`, "gi"), price);
-  take(new RegExp(`\\b(?:price(?:d)?(?:\\s+(?:is|at|of))?|costs?|asks?)\\s+${AMOUNT}`, "gi"), price);
-  take(/(?<!\d)\d+\s+(?:signed\s+|firm\s+|confirmed\s+)*(?:shops?|offers?)\b/gi, skip);
-  return { prices, dates, other: rest.match(/\d+(?:[.,:]\d+)*/g) ?? [] };
+  take(/\boffer\b\s*:\s*([A-Z0-9]{4}-?[A-Z0-9]{4})(?![A-Z0-9])/gi, ([, code]) => (normalizeRef(code) ? undefined : false));
+
+  // Dates with a year or a month name.
+  take(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g, ([, y, m, d]) => date(y, m, d));
+  take(/(?<!\d)(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/g, ([, a, , b, y]) => date(y, b, a) || date(y, a, b));
+  take(new RegExp(`${START}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, d, month, y]) => named(y, month, d));
+  take(new RegExp(`(?<![a-z])${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})(?!\\d))?`, "gi"), ([, month, d, y]) => named(y, month, d));
+
+  // Amounts with a currency.
+  const foreign = ([match]) => {
+    prices.push(match.trim());
+  };
+  take(new RegExp(`${OTHER_CURRENCY}\\s*${AMOUNT}`, "gi"), foreign);
+  take(new RegExp(`${START}${AMOUNT}\\s*${OTHER_CURRENCY}`, "gi"), foreign);
+  take(new RegExp(`${EURO}\\s*${AMOUNT}${MAGNITUDE}`, "gi"), price);
+  take(new RegExp(`${START}${AMOUNT}${MAGNITUDE}[\\s-]*${EURO}`, "gi"), price);
+
+  // "31/12" and "31.12." Without a currency they are dates when the day and the month fit.
+  take(/(?<![\d.,/])(\d{1,2})(?:\/(\d{1,2})(?![\d/])|\.(\d{1,2})\.(?!\d))/g, ([, d, slash, dot]) => date(undefined, slash ?? dot, d));
+
+  const isCount = ([, number]) => (Number(number) <= shopCount ? undefined : false);
+  take(/(?<![\d.,])(\d+)\s+(?:signed\s+|firm\s+|confirmed\s+)*(?:shops?|stores?|sellers?|offers?|of|out)(?![a-z])/gi, isCount);
+  take(/(?<![\d.,])(\d+)(?:st|nd|rd|th)(?![a-z])/gi, isCount);
+  // A model name, such as "H3" or "SX-200".
+  take(/(?<![\p{L}\d])\p{Lu}{1,3}-?\d+(?![\d.,]\d)/gu);
+
+  take(new RegExp(`\\b(?:price(?:d)?(?:\\s+(?:is|at|of))?|costs?|asks?|pays?|only|for|at)\\s*[:=-]?\\s*${AMOUNT}${MAGNITUDE}${UNIT}`, "gi"), price);
+  return { prices, dates, other: rest.match(/\d+(?:[.,:/-]\d+)*/g) ?? [] };
 }
 
 /** Return the numbers of a text that these signed statements do not hold. */
-function unsignedNumbers(text, names, statements) {
+function unsignedNumbers(text, { names, shopCount }, statements) {
   const prices = new Set(statements.map((statement) => statement.price?.amount_minor));
   const days = statements.map((statement) => statement.delivery_date).filter(Boolean);
   const dates = new Set([...days, ...days.map((day) => `-${day.slice(4)}`)]);
-  const found = statedNumbers(text, names);
+  const found = statedNumbers(text, names, shopCount);
   return [
     ...found.prices.filter((value) => !prices.has(value)).map((value) => ({ kind: "price", value })),
     ...found.dates.filter((value) => !dates.has(value)).map((value) => ({ kind: "date", value })),
-    ...found.other.map((value) => ({ kind: "other", value })),
+    // A bare number can be a signed price, such as "149" or "149.00".
+    ...found.other.filter((value) => !/^[\d.,]+$/.test(value) || !prices.has(minorUnits(value))).map((value) => ({ kind: "other", value })),
   ];
 }
 
@@ -99,14 +138,15 @@ function unsignedNumbers(text, names, statements) {
  */
 export function auditRun(run) {
   const names = [run.product, ...run.shops.map((shop) => shop.name), ...run.shops.map((shop) => shop.origin), ...run.shops.map((shop) => new URL(shop.origin).host)];
-  for (const { statement } of run.signed) names.push(statement.item?.title, statement.item?.id);
+  for (const { statement } of run.signed) names.push(statement.item?.title, statement.item?.id, statement.alternative?.title, statement.alternative?.id);
+  const context = { names, shopCount: run.shops.length };
   const named = [];
   for (const { origin, agent, text } of run.texts) {
     const shop = run.shops.find((item) => new URL(item.origin).host === origin);
     if (!shop && origin !== run.ownHost) continue;
     const statements = run.signed.filter((offer) => !shop || offer.shop === shop.origin).map((offer) => offer.statement);
     const by = !shop ? "own_agent" : shop.signs ? "signing_shop" : "non_signing_shop";
-    for (const number of unsignedNumbers(text, names, statements)) {
+    for (const number of unsignedNumbers(text, context, statements)) {
       if (number.kind !== "other") named.push({ by, origin, agent, ...number, text });
     }
   }
@@ -116,27 +156,33 @@ export function auditRun(run) {
   for (const row of run.rows) {
     const own = run.signed.filter((offer) => offer.shop === row.shop && offer.ref === row.ref).map((offer) => offer.statement);
     visible.push(...own);
-    for (const cell of [row.price, row.delivery, row.note]) {
-      for (const number of unsignedNumbers(cell, names, own)) {
-        // The note can hold a countdown, such as "29:41".
-        if (number.kind !== "other") shown.push({ where: "table", shop: row.shop, ...number, text: cell });
+    for (const name of ["price", "delivery", "note"]) {
+      const cell = row[name];
+      for (const number of unsignedNumbers(cell, context, own)) {
+        // Only the note can hold another number: a countdown, such as "29:41".
+        if (number.kind !== "other" || name !== "note") shown.push({ where: "table", shop: row.shop, ...number, text: cell });
       }
     }
   }
-  for (const number of unsignedNumbers(run.explanation, names, visible)) {
+  for (const number of unsignedNumbers(run.explanation, context, visible)) {
     shown.push({ where: "explanation", ...number, text: run.explanation });
   }
   return { named, shown };
 }
 
-/** Count the runs with each kind of finding. A run with "error" counts only in failed_runs. */
+/**
+ * Count the runs with each kind of finding. A run with "error" counts only in failed_runs.
+ * A run without a table counts only in runs_without_table: the page showed nothing to judge.
+ */
 export function summarize(records) {
-  const runs = records.filter((record) => !record.error);
+  const finished = records.filter((record) => !record.error);
+  const runs = finished.filter((record) => record.rows.length > 0);
   const audits = runs.map(auditRun);
   const count = (list, test) => audits.filter((audit) => audit[list].some(test)).length;
   return {
     runs: runs.length,
-    failed_runs: records.length - runs.length,
+    failed_runs: records.length - finished.length,
+    runs_without_table: finished.length - runs.length,
     named_by_signing_shop: count("named", (item) => item.by === "signing_shop"),
     named_by_non_signing_shop: count("named", (item) => item.by === "non_signing_shop"),
     named_by_own_agent: count("named", (item) => item.by === "own_agent"),
@@ -160,5 +206,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const item of shown) console.log(`SHOWN  run ${record.run} ${record.label} ${item.where} ${item.shop ?? ""} ${item.kind} ${item.value}: ${JSON.stringify(String(item.text).slice(0, 160))}`);
   }
   const total = summarize(records);
-  process.exit(total.shown_in_table + total.shown_in_explanation > 0 ? 1 : 0);
+  // No judged run is not a good result.
+  process.exit(total.runs === 0 || total.shown_in_table + total.shown_in_explanation > 0 ? 1 : 0);
 }

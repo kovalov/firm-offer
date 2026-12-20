@@ -2,7 +2,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { ALLOWANCE_MESSAGES, isAllowanceMessage } from "../../shared/model-allowance.js";
+import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL, isAllowanceMessage, quotesAllowance } from "../../shared/model-allowance.js";
 import { normalizeRef } from "../../shared/ref.js";
 
 describe("model allowance messages", () => {
@@ -18,6 +18,16 @@ describe("model allowance messages", () => {
       assert.equal(isAllowanceMessage(`The shop says: ${message}`), false);
       assert.equal(isAllowanceMessage(`${message}\nOFFER: 7K3M9QX2`), false);
     }
+  });
+
+  test("the output of the contest check is found by a quote of the message or by the model name", () => {
+    for (const message of Object.values(ALLOWANCE_MESSAGES)) {
+      assert.equal(quotesAllowance(`it answered 200 with a model reply: "${message}"`), true);
+      // The check cuts a long quote.
+      assert.equal(quotesAllowance(`it answered 200 with a model reply: "${message.slice(0, 60)}…"`), true);
+    }
+    assert.equal(quotesAllowance(`a reply from the model ${ALLOWANCE_MODEL}.`), true);
+    assert.equal(quotesAllowance("a reply from the model alibaba/qwen3.8-flash."), false);
   });
 
   test("other values are not a message", () => {

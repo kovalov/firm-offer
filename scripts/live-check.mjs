@@ -45,7 +45,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL } from "../shared/model-allowance.js";
+import { quotesAllowance } from "../shared/model-allowance.js";
 import { environmentOrigins } from "./origins.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -271,7 +271,7 @@ function checkSite(dir, url, scriptedOnly) {
   const warned = notes.some((line) => line.startsWith("WARN"));
   // The allowance message is a normal reply for check_site. Its output quotes the text of the
   // reply or, when it read no text, the name of the model.
-  const used = !scriptedOnly && [ALLOWANCE_MODEL, ...Object.values(ALLOWANCE_MESSAGES)].some((mark) => output.includes(mark));
+  const used = !scriptedOnly && quotesAllowance(output);
   if (used) notes.push("The proxy gave the allowance message: the daily limit of this IP address, the spend cap or the Otari credit is used up.");
   const level = !pass || used ? "FAIL" : warned ? (scriptedOnly ? "WARN" : "FAIL") : "PASS";
   record(`check_site ${scriptedOnly ? "--scripted-only " : ""}${url}`, level !== "FAIL", [result, ...notes].join(" | "), level);

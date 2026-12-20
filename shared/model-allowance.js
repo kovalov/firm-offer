@@ -15,10 +15,17 @@ export const ALLOWANCE_MESSAGES = Object.freeze({
 });
 
 // The "model" field of such a reply. No model wrote the text, so the reply does not name one.
-// scripts/live-check.mjs finds a used-up allowance by this name.
 export const ALLOWANCE_MODEL = "firm-offer/free-allowance-notice";
 
 const MESSAGES = new Set(Object.values(ALLOWANCE_MESSAGES));
+
+/**
+ * Return true when the output of the contest check quotes a message or names ALLOWANCE_MODEL.
+ * scripts/live-check.mjs uses it. The check can cut a long quote, so the start is enough.
+ */
+export function quotesAllowance(output) {
+  return [ALLOWANCE_MODEL, ...[...MESSAGES].map((message) => message.slice(0, 40))].some((mark) => output.includes(mark));
+}
 
 /** Return true when this text is one of the messages, and nothing else. */
 export function isAllowanceMessage(text) {

@@ -10,6 +10,8 @@ import { verifyEnvelope } from "../../shared/offer.js";
 import { normalizeRef } from "../../shared/ref.js";
 
 const TURN_TIMEOUT_MS = 180_000;
+// The page gives each read of a shop 15 seconds.
+const TABLE_TIMEOUT_MS = 40_000;
 
 /** Fill the form, send it and answer each consent card with "Allow" until the turn is over. */
 export async function sendForm(page, { product, city }) {
@@ -26,8 +28,10 @@ export async function sendForm(page, { product, city }) {
     if ((await open.count()) > 0) {
       await open.first().getByRole("button", { name: "Allow", exact: true }).click();
     } else if ((await send.textContent()) === "Send") {
-      // The page draws the rows and the explanation after the turn is over.
-      await page.waitForTimeout(300);
+      // After the turn, the page reads the offers again and then draws the rows and the
+      // explanation in one step. A message that asked no shop draws no table: then the wait ends
+      // without a result, and the audit counts the run in runs_without_table.
+      await page.locator('.layout[data-phase="answered"]').waitFor({ timeout: TABLE_TIMEOUT_MS }).catch(() => {});
       return;
     } else if (Date.now() > end) {
       throw new Error("The turn did not end in time.");
@@ -37,12 +41,22 @@ export async function sendForm(page, { product, city }) {
   }
 }
 
+/**
+ * Read JSON from a shop. Return null when the shop has no such data: a 404, or the HTML page
+ * that a static site gives for an unknown path. Any other fault throws after a second try.
+ * Without this, a lost reply would look like a price that nobody signed.
+ */
 async function getJson(url) {
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    return response.ok ? await response.json() : null;
-  } catch {
-    return null;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!(response.headers.get("content-type") ?? "").includes("json")) return null;
+      return await response.json();
+    } catch (error) {
+      if (attempt === 2) throw new Error(`The recorder could not read ${url}: ${error.message}`);
+    }
   }
 }
 

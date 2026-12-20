@@ -6,17 +6,18 @@
 // Usage: node scripts/byok-runs.mjs --out <runs.jsonl> [--runs 3] [--env prod|local|test]
 //          [--model <name>] [--product "Halo H3"] [--city Kyiv] [--headed] [--stub]
 //
-// The key comes from the environment variable JUDGE_KEY, or from a prompt that does not show
-// it. Never give it as an argument: the shell history and the process list keep arguments.
+// The key comes from a prompt that does not show it, or from the standard input of a pipe.
+// Never give it as an argument or in an environment variable: the shell history and the process
+// list keep them. JUDGE_KEY works only with --stub, for a key that is not real.
 // The script types the key into the settings of the runtime, as a visitor does. So the runtime
 // selects the provider and the model by the form of the key. --model replaces the model.
 //
 // Where the key is:
 // - in the memory of this process and of one private browser context. The context is closed at the end.
-//   The browser process does not get JUDGE_KEY in its environment.
 // - not in the records, the console output or the repository. There is no Playwright trace, no
-//   video and no screenshot. Before each write the script looks for the key in the text, and it
-//   stops when it finds the key.
+//   video and no screenshot. The script removes the key from each text of a record, and it writes
+//   nothing when the key is still there. It does not start with DEBUG or PWDEBUG, because the
+//   Playwright log shows the text that goes into a field.
 // - on a local site, the runtime also keeps the key in a cookie for localhost (runtime/byok.js).
 //   On the production site it does not. Use --env prod for a key of value.
 //
@@ -24,12 +25,14 @@
 // the site pays for. So a run never uses the free allowance of the site.
 //
 // --stub answers the model calls with the scripted model of the tests. It costs nothing, and it
-// shows which provider and model a key selects. Then use a key that is not real.
+// shows which provider and model a key selects. Use a key that is not real. The script stops each
+// model call that the scripted model does not answer.
 // After the runs: node scripts/number-audit.mjs <runs.jsonl>
 
 import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
@@ -40,16 +43,23 @@ import { environmentOrigins } from "./origins.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-function askHidden(question) {
+/** Read one line from the standard input. On a terminal, show the question and no character of the answer. */
+function readKey() {
+  const terminal = process.stdin.isTTY === true;
+  if (terminal) process.stderr.write("Key (hidden): ");
+  const silent = new Writable({ write: (chunk, encoding, done) => done() });
+  const prompt = readline.createInterface({ input: process.stdin, output: silent, terminal });
   return new Promise((resolve) => {
-    const prompt = readline.createInterface({ input: process.stdin, output: process.stderr, terminal: true });
-    prompt.question(question, (answer) => {
+    let line = "";
+    prompt.once("line", (text) => {
+      line = text.trim();
       prompt.close();
-      process.stderr.write("\n");
-      resolve(answer.trim());
     });
-    // Show no characters of the answer.
-    prompt._writeToOutput = () => {};
+    prompt.once("SIGINT", () => prompt.close());
+    prompt.once("close", () => {
+      if (terminal) process.stderr.write("\n");
+      resolve(line);
+    });
   });
 }
 
@@ -70,12 +80,21 @@ if (!options.out || !Number.isInteger(runs) || runs < 1 || runs > 20) {
   console.error("Give --out <runs.jsonl>, and --runs from 1 to 20.");
   process.exit(2);
 }
+if (process.env.DEBUG || process.env.PWDEBUG) {
+  console.error("Unset DEBUG and PWDEBUG first: the Playwright log shows the key.");
+  process.exit(2);
+}
+if (process.env.JUDGE_KEY && !options.stub) {
+  console.error("JUDGE_KEY works only with --stub. Unset it, and type the key in the prompt or give it on the standard input.");
+  process.exit(2);
+}
+// Make sure that the record can be written before a run costs money.
+appendFileSync(options.out, "", { mode: 0o600 });
 const config = JSON.parse(readFileSync(path.join(ROOT, "sites.config.json"), "utf8"));
 const origin = environmentOrigins(config, options.env).compare;
 
 process.stderr.write(options.stub ? "Scripted model: no cost.\n" : `${runs} full requests on ${origin}. The account of the key pays for them.\n`);
-const key = (process.env.JUDGE_KEY ?? "").trim() || (await askHidden("Key (hidden): "));
-delete process.env.JUDGE_KEY;
+const key = (process.env.JUDGE_KEY ?? "").trim() || (await readKey());
 if (key.length < 8) {
   console.error("No key.");
   process.exit(2);
@@ -128,6 +147,8 @@ try {
     let record;
     try {
       if (options.stub) {
+        // The routes of the page come first, so this route gets only the calls that the stub leaves.
+        await context.route(/\/chat\/completions(\?|$)/, (route) => route.abort());
         await installStubModel(page, { product: options.product, city: options.city });
         // Without a model list, the settings panel accepts the model of any provider.
         await page.route(/\/models$/, (route) => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "" }));
@@ -144,7 +165,7 @@ try {
     } finally {
       await context.close();
     }
-    const line = withoutKey(JSON.stringify({ ...record, request_bytes: requestBytes, console_errors: consoleErrors }));
+    const line = JSON.stringify({ ...record, request_bytes: requestBytes, console_errors: consoleErrors }, (name, value) => (typeof value === "string" ? withoutKey(value) : value));
     if (hasKey(line)) throw new Error("The record holds the key. Nothing was written.");
     appendFileSync(options.out, `${line}\n`, { mode: 0o600 });
     const saved = JSON.parse(line);

@@ -126,6 +126,8 @@ async function start() {
   let shownLimits = { deadline: null, maxPriceMinor: null };
   // The text of the main agent's answer in this message.
   let answer = null;
+  // True when an agent of this page got the message about the free allowance in this message.
+  let limited = false;
   // Stops a wait for the answer bubble of the last message (replaceAnswerBubble).
   let stopBubbleWait = () => {};
   // The reservations of this page, by offer ref. A new table keeps them, so a row that the
@@ -307,10 +309,12 @@ async function start() {
 
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
+    // The message about the free allowance is not an answer about the offers. The chat and the
+    // notice under the form show it (model-notice.js). When offer_explainer gets it, the main
+    // agent can repeat it in other words, so this message gets no explanation.
+    if (detail?.kind === "agent_result" && detail.origin === location.host && isAllowanceMessage(detail.text)) limited = true;
     if (detail?.kind === "agent_result" && detail.origin === location.host && detail.agent === FRONT_AGENT) {
-      // The message about the free allowance is not an answer about the offers. The chat and
-      // the notice under the form show it (model-notice.js), not the explanation.
-      answer = isAllowanceMessage(detail.text) ? null : String(detail.text ?? "");
+      answer = String(detail.text ?? "");
       return;
     }
     if (detail?.kind !== "run") return;
@@ -321,6 +325,7 @@ async function start() {
       ledger.newMessage();
       layout.working();
       answer = null;
+      limited = false;
       stopBubbleWait();
       showExplanation(results, null);
       request = pendingRequest;
@@ -350,7 +355,7 @@ async function start() {
             return;
           }
           layout.answered();
-          if (answer) explain(answer);
+          if (answer && !limited) explain(answer);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }
