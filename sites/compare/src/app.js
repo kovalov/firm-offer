@@ -15,6 +15,7 @@ import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
+import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { linkParts } from "./shared/explain-links.js";
@@ -93,6 +94,11 @@ async function start() {
     return;
   }
   const { engine, trace } = booted;
+  // With ?rogue=1 the page asks the rogue demo network of Corner Gadget. All checks stay.
+  const rogue = rogueDemoRequested(location.search)
+    ? installRogueDemo({ network: engine.top.network, frontAgent: FRONT_AGENT, shops: SHOPS, results })
+    : null;
+  const shops = rogue?.shops ?? SHOPS;
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
   installModelNotice(trace, document.querySelector("#model-notice"), document.querySelector("#ns-newchat"));
@@ -152,7 +158,7 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, SHOPS, gate);
+    const rows = await resolveRefs(refs, shops, gate);
     if (rows.size > 0 && started === message) {
       shownRequest = request ?? { product: "Your request", city: "the city you named", deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
@@ -273,6 +279,7 @@ async function start() {
           }
           layout.answered();
           if (answer) explain(answer);
+          rogue?.showReplies(gate);
         })
         .catch((error) => console.warn("The offer check failed", error));
     }

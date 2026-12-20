@@ -122,6 +122,16 @@ button { font: inherit; }
 #state-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 14px; line-height: 20px; }
 #state-legend .state-word { margin-right: 4px; font-weight: 600; }
 
+/* The rogue shop demo (rogue-demo.js): the switch under the legend, the notice above the page
+   and the text that the shop sent, under the explanation. */
+.rogue-switch { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; line-height: 20px; }
+.rogue-switch a, #rogue-demo a { color: var(--accent); }
+#rogue-demo { margin: 0 0 24px; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--text); font-size: 14px; line-height: 20px; }
+#rogue-demo p { margin: 0; }
+#rogue-sent { margin: 16px 0 0; font-size: 14px; line-height: 20px; }
+#rogue-sent > summary { color: var(--text-2); cursor: pointer; }
+#rogue-sent pre { margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 12px/16px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* "Signature verified" in the note of a confirmed row, under the countdown: plain text
    with a check mark, no container. It opens to the terms that the shop signed and the key that passed the
    check. The details text wraps; a long fingerprint breaks anywhere, so a 375px card does

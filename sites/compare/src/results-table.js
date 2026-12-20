@@ -15,7 +15,7 @@ const REASONS = {
   bad_signature: "The signed offer of the shop did not pass the check.",
   expired: "The offer expired. Ask for new offers.",
   wrong_shop: "The offer is signed for another shop.",
-  key_unavailable: "The public key of the shop is not available.",
+  key_unavailable: "The shop sent a signed offer, but the page found no public key of the shop to check it.",
   shop_unreachable: "The shop did not answer.",
   consent_declined: "You declined to contact this shop.",
   skipped_by_runtime: "The assistant runtime stopped the call to this shop: a limit for one request, or a call that loops back.",
