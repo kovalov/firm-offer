@@ -29,8 +29,9 @@
 // --live-model  Also run the contest check without --scripted-only on the comparison site.
 //               This makes one real model request through the production proxy: about
 //               USD 0.001, and it uses the daily allowance of this IP address. Only this
-//               mode shows an Otari key without credit (the check then says WARN P2 or FAIL).
-//               A WARN of this check counts as a failure.
+//               mode shows an Otari key without credit. The proxy then answers 200 with the
+//               allowance message, so check_site says PASS. This script finds the message in the
+//               output and records a FAIL. A WARN also counts as a failure.
 // --smoke       Also run tests/e2e/smoke-prod.spec.js: one full request on the live sites,
 //               about 13 model calls (about USD 0.003). Prod only. When a signing shop gets
 //               an unconfirmed row, the runtime trace goes to <out>/traces (or test-results).
@@ -44,6 +45,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL } from "../shared/model-allowance.js";
 import { environmentOrigins } from "./origins.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -267,7 +269,11 @@ function checkSite(dir, url, scriptedOnly) {
   // site), so it gives the level WARN. With the real model request, a WARN means that the
   // router did not answer: that is the failure this mode looks for.
   const warned = notes.some((line) => line.startsWith("WARN"));
-  const level = !pass ? "FAIL" : warned ? (scriptedOnly ? "WARN" : "FAIL") : "PASS";
+  // The allowance message is a normal reply for check_site. Its output quotes the text of the
+  // reply or, when it read no text, the name of the model.
+  const used = !scriptedOnly && [ALLOWANCE_MODEL, ...Object.values(ALLOWANCE_MESSAGES)].some((mark) => output.includes(mark));
+  if (used) notes.push("The proxy gave the allowance message: the daily limit of this IP address, the spend cap or the Otari credit is used up.");
+  const level = !pass || used ? "FAIL" : warned ? (scriptedOnly ? "WARN" : "FAIL") : "PASS";
   record(`check_site ${scriptedOnly ? "--scripted-only " : ""}${url}`, level !== "FAIL", [result, ...notes].join(" | "), level);
   return output;
 }

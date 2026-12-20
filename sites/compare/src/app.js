@@ -19,6 +19,7 @@ import { rankResults, renderResults, rowsForModel, showExplanation, updateReserv
 import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { linkParts } from "./shared/explain-links.js";
+import { isAllowanceMessage } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -307,7 +308,9 @@ async function start() {
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
     if (detail?.kind === "agent_result" && detail.origin === location.host && detail.agent === FRONT_AGENT) {
-      answer = String(detail.text ?? "");
+      // The message about the free allowance is not an answer about the offers. The chat and
+      // the notice under the form show it (model-notice.js), not the explanation.
+      answer = isAllowanceMessage(detail.text) ? null : String(detail.text ?? "");
       return;
     }
     if (detail?.kind !== "run") return;
