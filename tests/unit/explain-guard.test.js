@@ -365,6 +365,13 @@ for (const text of [
   "Today Volta Audio ships it.",
   "Volta Audio delivers within an hour.",
   "It comes today.",
+  "Both shops can deliver by the third.",
+  "Delivery by the third.",
+  "You get it by the third.",
+  "You will have it by the third.",
+  "It comes by the 3rd.",
+  "Volta Audio delivers your confirmed order today.",
+  "Volta Audio ships the signed offer to you today.",
   "Volta Audio delivers to Kyiv, Ukraine today.",
   "Volta Audio ships it to your door in Kyiv as early as today.",
   "Delivery: today.",
@@ -439,6 +446,7 @@ for (const text of [
   "Volta Audio delivers on the first date in the table.",
   "The table shows the delivery dates that the page checked today.",
   "You can get a firm offer from both shops today.",
+  "You can expect a reply in a few minutes.",
 ]) {
   test(`a usual explanation is kept: ${text}`, () => {
     assertKept(text);
@@ -466,6 +474,24 @@ test("long runs of spaces or hyphens do not hide the mark before a number", () =
     assertReplaced(`Volta Audio delivers on${gap}the third.`);
   }
 });
+
+test("a day after a short month name with a full stop is a date", () => {
+  const rows = rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "confirmed", statement: statement(VOLTA, { delivery_date: "2026-09-04" }) }], { deadline: null, maxPriceMinor: null });
+  assertReplaced("Volta Audio delivers on Sept. three.", rows);
+  assertKept("Volta Audio delivers on Sept. four.", rows);
+});
+
+for (const text of ["It arrives in **three** days.", "It arrives on the **third**.", "You get it **today**.", "It arrives **to**morrow.", "Volta Audio asks **two** euros.", "Volta Audio asks **189** dollars.", "Volta Audio asks __189__ USD.", "Volta Audio asks $**189**.", "Volta Audio asks `ninety-nine` euros."]) {
+  test(`Markdown marks do not hide a number: ${text}`, () => {
+    assertReplaced(text);
+  });
+}
+
+for (const text of ["Volta Audio asks **€189.00**.", "Volta Audio asks **189** euros, delivery **4 December**.", "**Two** shops signed, and **Volta Audio** has the `Sonar SX-200`."]) {
+  test(`signed numbers with Markdown marks are kept with the marks: ${text}`, () => {
+    assertKept(text);
+  });
+}
 
 test("the check of a long text is fast", () => {
   for (const word of ["deliver ", "today ", "one ", "on the third ", "in a ", "december "]) {

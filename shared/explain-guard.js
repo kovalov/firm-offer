@@ -35,6 +35,7 @@ const NUMBER = /\d+(?:[.,:/-]\d+)*/g;
 const OTHER_NUMBER = /(?![0-9])\p{N}/u;
 const INVISIBLE = /\p{Cf}/gu;
 const MARK_AFTER_DIGIT = /\d\p{M}/u;
+const MARKDOWN_MARKS = /[*_`~]/g;
 const LETTER = /\p{L}/u;
 const SPACE_IN_THOUSANDS = /(\d) (?=\d{3}(?!\d))/g;
 const CURRENCY_BEFORE = /(?:[€$£₴]|(?<!\p{L})(?:eur|usd|uah|gbp))[\s-]*$/iu;
@@ -178,7 +179,8 @@ function hasOnlyVerifiedNumbers(text, rows) {
   for (const name of namesOf(rows)) {
     rest = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
-  rest = shortGaps(rest);
+  // "**three** days" is the same text for the reader as "three days".
+  rest = shortGaps(rest.replace(MARKDOWN_MARKS, ""));
   // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
   if (OTHER_NUMBER.test(rest)) return false;
   // A mark after a digit, for example U+034F or U+FE0F, can join digits that look like one number.

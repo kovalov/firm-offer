@@ -62,7 +62,7 @@ const IS_VERB = (month, match, before) => /^(?:may|march)/.test(month) && !/\sof
 const SMALL_WORD = `(?:${[...Object.keys(WORD_VALUES).filter((word) => WORD_VALUES[word] < 20), ...Object.keys(ORDINAL_VALUES)].join("|")})`;
 const SEPARATE_WORDS = new RegExp(`^${SMALL_WORD}(?:[\\s-]+(?:and\\s+)?${SMALL_WORD})+$`, "i");
 // "December. One is" and "December two shops" are no dates.
-const NO_DAY = (before, after) => /[a-z]{4}\.\s+$/i.test(before) || (/[a-z]{3}\.?\s+$/i.test(before) && /^\s+(?:shops?|stores?|sellers?|offers?)\b/i.test(after));
+const NO_DAY = (before, after) => (/[a-z]{4}\.\s+$/i.test(before) && !/\bsept\.\s+$/i.test(before)) || (/[a-z]{3}\.?\s+$/i.test(before) && /^\s+(?:shops?|stores?|sellers?|offers?)\b/i.test(after));
 
 function wordsToDigits(text) {
   return text.replace(WORDS, (match, offset) => {
@@ -94,7 +94,8 @@ function wordsToDigits(text) {
 
 const TIME_UNIT = "(?:(?:business|working|more|full)\\s+)?(?:days?|weeks?|fortnight|months?|hours?)(?![a-z])";
 // Up to 10 words in one part of a sentence.
-const SOME_WORDS = "(?:[,:]?\\s+(?!(?:and|but|or|offers?|answers?|confirmed|checked|signed|verified)\\b)[^\\s.,:;!?]+){0,10}[,:]?";
+const SOME_WORDS = "(?:[,:]?\\s+(?!(?:and|but|or)\\b)[^\\s.,:;!?]+){0,10}[,:]?";
+const NOT_CHECKED = "(?<!(?:confirmed|checked|signed|verified|answered)\\s+)";
 const RELATIVE_DATES = new RegExp([
   "(?:the\\s+day\\s+after\\s+)?tomorrow",
   "overnight",
@@ -110,8 +111,8 @@ const RELATIVE_DATES = new RegExp([
   "weekend",
   "(?:about\\s+an?|an?)\\s+(?:day|week|month)(?:\\s+from\\s+now)?",
   "fortnight",
-  `(?:deliver|arriv|ship)[a-z]*${SOME_WORDS}\\s+(?:today|tonight)`,
-  `(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))${SOME_WORDS}\\s+(?:today|tonight)`,
+  `(?:deliver|arriv|ship)[a-z]*${SOME_WORDS}\\s+${NOT_CHECKED}(?:today|tonight)`,
+  `(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!(?:\\s+[a-z]+){0,3}\\s+(?:offer|answer))${SOME_WORDS}\\s+${NOT_CHECKED}(?:today|tonight)`,
   "(?:today|tonight)(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,3}\\s+(?:deliver|arriv|ship)[a-z]*",
 ].map((part) => `\\b(?:${part})(?![a-z])`).join("|"), "gi");
 
@@ -189,7 +190,7 @@ export function statedNumbers(text, names = [], shopCount = 3) {
   // "on the 24th." gives a day without a month. "On the 2nd try" does not.
   take(/(?<![a-z])(?:on|by|until)\s+the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s*(?:$|[.,;:!?)]))/gi, ([match, day, offset]) => {
     // "Followed by the second." is no date. "Arrives by the second." is one.
-    if (/^by/i.test(match) && !/(?:deliver|arriv|ship)[^.!?]{0,40}$/i.test(rest.slice(0, offset))) return false;
+    if (/^by/i.test(match) && /(?:followed|signed|given|made|checked)\s+$/i.test(rest.slice(Math.max(0, offset - 20), offset))) return false;
     dates.push(`---${pad(day)}`);
   });
 

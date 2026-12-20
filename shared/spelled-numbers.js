@@ -45,10 +45,12 @@ export const OTHER_CURRENCY_AFTER = new RegExp(`^[\\s-]*${OTHER_CURRENCY}`, "iu"
 const DURATION = "(?:(?:more|full|business|working|calendar|short)\\s+)?(?:days?|nights?|weeks?|fortnights?|months?|years?)(?!\\p{L})";
 const SHORT_TIME = "(?:minutes?|hours?)(?!\\p{L})";
 const DELIVERS = "(?:deliver|arriv|ship|dispatch)\\p{L}*";
-const GETS = "(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!\\p{L})";
+// "You can get a firm offer today" is no delivery.
+const GETS = "(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!\\p{L})(?!(?:\\s+\\p{L}+){0,3}\\s+(?:offers?|answers?|reply)(?!\\p{L}))";
+// "Today" is no delivery in "the dates that the page checked today".
+const TODAY = "(?<!(?:confirmed|checked|signed|verified|answered)\\s+)(?:today|tonight)(?!\\p{L})";
 // Up to this many words between two words of one part of a sentence. "and" starts a new part.
-// After "offer" or "checked", "today" is not the time of a delivery.
-const words = (most) => `(?:[,:]?\\s+(?!(?:and|but|or|offers?|answers?|confirmed|checked|signed|verified)(?!\\p{L}))[\\p{L}\\p{N}'’-]+){0,${most}}[,:]?\\s+`;
+const words = (most) => `(?:[,:]?\\s+(?!(?:and|but|or)(?!\\p{L}))[\\p{L}\\p{N}'’-]+){0,${most}}[,:]?\\s+`;
 const EURO_AFTER = new RegExp(`^${GAP}(?:euros?|eur)(?!\\p{L})`, "iu");
 const EURO_BEFORE = /(?:€|(?<!\p{L})(?:eur|euros?))[\s-]*$/iu;
 const CENTS_AFTER = new RegExp(`^\\s+(?:and\\s+)?(${CARDINAL}(?:${GAP}${CARDINAL})*)\\s+cents?(?!\\p{L})`, "iu");
@@ -62,9 +64,10 @@ const DATE_BEFORE = /(?<!\p{L})(?:on|by|until)[\s-]+(?:the[\s-]+)?(?:may[\s-]+|m
 const DAY_END = /^\s*(?:$|[.,;:!?)])/u;
 // "The price is one that nobody signed."
 const NO_AMOUNT_AFTER = /^\s+(?:of|that|which|you)(?!\p{L})/iu;
-const BY_THE = /by[\s-]+the[\s-]+$/iu;
-const SENTENCE_END = /\p{L}{4}\.\s+$/u;
-const DELIVERS_BEFORE = new RegExp(`(?<!\\p{L})(?:delivers?|delivered|arrives?|arrived|ships?)(?!\\p{L})[^.!?\\n]{0,40}$`, "iu");
+const FOLLOWED_BY = /(?:followed|signed|given|made|checked)\s+by[\s-]+the[\s-]+$/iu;
+// "Sept." is a month, not the end of a sentence.
+const SENTENCE_END = /(?<!(?<!\p{L})sept)(?<=\p{L}{4})\.\s+$/iu;
+const DELIVERS_BEFORE = new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})[^.!?\\n]{0,40}$`, "iu");
 const COUNTED_AFTER = /^\s+(?:shops?|stores?|sellers?|offers?|options?|ones?|dates?|rows?|try|request|round|answer)(?!\p{L})/iu;
 const MONTH_AFTER = new RegExp(`^\\s+(?:of\\s+)?(${MONTH})`, "iu");
 const MONTH_BEFORE = new RegExp(`(?<!\\p{L})(${MONTH})\\s+(?:the\\s+)?$`, "iu");
@@ -79,7 +82,7 @@ const RELATIVE = [
   // "Try again in a few minutes" is no delivery date. "Delivers in a few hours" is one.
   new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})${words(6)}${SHORT_TIME}`, "iu"),
   // "confirmed today" is no delivery date. "delivers today" is one.
-  new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})${words(10)}(?:today|tonight)(?!\\p{L})`, "iu"),
+  new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})${words(10)}${TODAY}`, "iu"),
   new RegExp(`(?<!\\p{L})(?:today|tonight)(?:['’]s)?${words(3)}${DELIVERS}`, "iu"),
 ];
 const PART_OF_MONTH = new RegExp(`(?<!\\p{L})(?:early|late|mid|middle\\s+of|start\\s+of|beginning\\s+of|end\\s+of)[\\s-]+(?:${MONTH})`, "iu");
@@ -95,7 +98,7 @@ function monthNumber(name) {
  */
 export function isDayOfMonth(before, after) {
   if (!DATE_BEFORE.test(before)) return false;
-  return DELIVERS_BEFORE.test(before) ? !COUNTED_AFTER.test(after) : DAY_END.test(after) && !BY_THE.test(before);
+  return DELIVERS_BEFORE.test(before) ? !COUNTED_AFTER.test(after) : DAY_END.test(after) && !FOLLOWED_BY.test(before);
 }
 
 /** The month next to a number, or undefined: "December. One is" and "December two shops" are no dates. */
