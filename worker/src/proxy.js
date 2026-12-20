@@ -12,11 +12,19 @@
 //   4. The size of one call: a body over MAX_BODY_BYTES gets 413, and the proxy sets
 //      max_tokens to MAX_TOKENS. Without these two limits one call from a script can cost
 //      as much as the whole context of the model, and the daily limit does not help.
-// A refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows that text
-// to the buyer as it is. Every reply has the CORS header for an origin in ALLOWED_ORIGINS.
+// When limit 2 or 3 stops a call, or the site's own key has no allowance left, the reply is
+// HTTP 200 with the message as a normal assistant answer, in the stream format of the router
+// and without an "error" object. The contest check counts 402, 408, 429 and 5xx as a router
+// that is down. The page finds the message by its text (shared/model-allowance.js).
+// Every other refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows
+// that text to the buyer as it is. Limit 4 stays a 413: it is not about the allowance, and
+// the proxy refuses the body before it can read which reply format the client wants.
+// Every reply has the CORS header for an origin in ALLOWED_ORIGINS.
 // The proxy does not refuse other origins: scripts can call it anyway, and the contest
 // check sends its model request from a script.
 
+import { ALLOWANCE_MESSAGES } from "../../shared/model-allowance.js";
+import { allowanceStream } from "./allowance-reply.js";
 import { createUsageScanner, parseCostMicros } from "./sse-usage.js";
 
 export const PROXY_PATH = "/v1/chat/completions";
@@ -25,8 +33,6 @@ const MESSAGES = {
   badJson: "The request to the model is not valid JSON.",
   notStreamed: "This model service accepts only streamed requests (stream: true).",
   badModel: (models) => `This site pays only for the model ${models.join(", ")}. To use a different model, add your own key in ⚙ AI model settings.`,
-  dailyLimit: "Today's free model allowance on this site is used up. To continue, add your own key in ⚙ AI model settings.",
-  spendCap: "The free model allowance of this site is used up. To continue, add your own key in ⚙ AI model settings.",
   upstreamDown: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
   serviceError: "The model service of this site has a problem. Try again later, or add your own key in ⚙ AI model settings.",
   tooLarge: "This conversation is too long for the free model of this site. Click New chat and send your request again.",
@@ -65,6 +71,13 @@ function textReply(status, message, cors) {
   return new Response(message, {
     status,
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...cors },
+  });
+}
+
+function allowanceReply(message, cors) {
+  return new Response(allowanceStream(message), {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", ...cors },
   });
 }
 
@@ -239,12 +252,12 @@ async function proxy(request, env, cors) {
   const capMicros = parseCostMicros(String(env.SPEND_CAP_USD));
   if (capMicros === null || (await spendMicros(env)) >= capMicros) {
     log("refused_spend_cap");
-    return textReply(429, MESSAGES.spendCap, cors);
+    return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
   }
   const calls = await countCall(env, request);
   if (calls > Number(env.DAILY_CALLS_PER_VISITOR)) {
     log("refused_daily_limit", { calls });
-    return textReply(429, MESSAGES.dailyLimit, cors);
+    return allowanceReply(ALLOWANCE_MESSAGES.dailyLimit, cors);
   }
 
   const forwarded = { stream_options: { include_usage: true } };
@@ -266,7 +279,7 @@ async function proxy(request, env, cors) {
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => "");
     log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
-    if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return textReply(429, MESSAGES.spendCap, cors);
+    if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
 

@@ -19,6 +19,7 @@ import { rankResults, renderResults, rowsForModel, showExplanation, updateReserv
 import { mergeOptionRows } from "./shared/compare.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { linkParts } from "./shared/explain-links.js";
+import { isAllowanceMessage } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -125,6 +126,8 @@ async function start() {
   let shownLimits = { deadline: null, maxPriceMinor: null };
   // The text of the main agent's answer in this message.
   let answer = null;
+  // True when an agent of this page got the message about the free allowance in this message.
+  let limited = false;
   // Stops a wait for the answer bubble of the last message (replaceAnswerBubble).
   let stopBubbleWait = () => {};
   // The reservations of this page, by offer ref. A new table keeps them, so a row that the
@@ -260,9 +263,11 @@ async function start() {
     const expired = shownRanked.some((row) => row.reason === "expired");
     const passes = !expired && !guardExplanation(shown, shownRanked).replaced && !guardExplanation(text, shownRanked).replaced;
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
-    showExplanation(results, guarded);
-    // The chat must not show numbers that the table does not show.
-    if (guarded.replaced) stopBubbleWait = replaceAnswerBubble(guarded.text);
+    // After the limit message, the answer does not explain the offers: show no explanation.
+    showExplanation(results, limited ? null : guarded);
+    // The chat must not show numbers that the table does not show. The limit message has no
+    // numbers, and the buyer must see it.
+    if (guarded.replaced && !isAllowanceMessage(text)) stopBubbleWait = replaceAnswerBubble(guarded.text);
   }
 
   // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
@@ -306,6 +311,10 @@ async function start() {
 
   trace.addEventListener("event", (event) => {
     const detail = event.detail;
+    // The message about the free allowance is not an answer about the offers. The chat and the
+    // notice under the form show it (model-notice.js). When offer_explainer gets it, the main
+    // agent can repeat it in other words, so explain() then shows no explanation.
+    if (detail?.kind === "agent_result" && detail.origin === location.host && isAllowanceMessage(detail.text)) limited = true;
     if (detail?.kind === "agent_result" && detail.origin === location.host && detail.agent === FRONT_AGENT) {
       answer = String(detail.text ?? "");
       return;
@@ -318,6 +327,7 @@ async function start() {
       ledger.newMessage();
       layout.working();
       answer = null;
+      limited = false;
       stopBubbleWait();
       showExplanation(results, null);
       request = pendingRequest;
