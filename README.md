@@ -138,6 +138,7 @@ The script checks the key against `worker/ledger-key.json` when that file exists
 ### Open offer format
 
 - [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site with this file and the reference code.
+- [SHOP-KIT.md](SHOP-KIT.md) shows how to add firm offers to your own shop in five steps, with the reference shop server.
 - The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
 
 ### Model
