@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startCompare } from "./harness.mjs";
+import { ALLOWANCE_MESSAGES } from "../../shared/model-allowance.js";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
 import { verifyAgentCard } from "../../shared/agent-card-signature.js";
 import { verifyCheckpoint } from "../../shared/ledger-chain.js";
@@ -45,7 +46,8 @@ describe("API routes of the comparison site", () => {
       UPSTREAM_BASE_URL: upstream.baseUrl,
       OTARI_API_KEY: "test-server-key",
       ALLOWED_MODELS: MODEL,
-      // One call for each visitor, so the second call of one visitor gets 429.
+      // One call for each visitor, so the second call of one visitor gets the
+      // daily limit message.
       DAILY_CALLS_PER_VISITOR: "1",
       SPEND_CAP_USD: "20",
       ALLOWED_ORIGINS: `http://127.0.0.1:${port},${SHOP}`,
@@ -127,8 +129,9 @@ describe("API routes of the comparison site", () => {
 
     // The same visitor is over the limit of 1. A different visitor is not.
     const again = await chat("198.51.100.7");
-    assert.equal(again.status, 429);
-    await again.text();
+    assert.equal(again.status, 200);
+    assert.match(again.headers.get("content-type"), /^text\/event-stream/);
+    assert.ok((await again.text()).includes(ALLOWANCE_MESSAGES.dailyLimit));
     const other = await chat("198.51.100.8");
     assert.equal(other.status, 200);
     await other.text();

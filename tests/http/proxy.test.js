@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
+import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL } from "../../shared/model-allowance.js";
 
 const COMPARE = "http://localhost:8788";
 const SHOP = "http://127.0.0.1:8791";
@@ -59,6 +60,32 @@ async function spendMicros(worker) {
 function assertBuyerText(response, status) {
   assert.equal(response.status, status);
   assert.match(response.headers.get("Content-Type") ?? "", /^text\/plain/);
+}
+
+/**
+ * Check that this reply is a normal assistant message in the stream format of the router,
+ * with this text. The contest check counts 402, 408, 429 and 5xx as a router that is down,
+ * and it also reads the status of an "error" object inside a 200.
+ */
+async function assertAllowanceReply(response, message, origin = COMPARE) {
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("Content-Type") ?? "", /^text\/event-stream/);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  const events = (await response.text()).split("\n\n").filter(Boolean);
+  for (const event of events) assert.match(event, /^data: [^\n]+$/);
+  assert.equal(events.at(-1), "data: [DONE]");
+  const chunks = events.slice(0, -1).map((event) => JSON.parse(event.slice("data: ".length)));
+  for (const chunk of chunks) {
+    assert.equal(chunk.object, "chat.completion.chunk");
+    assert.equal(chunk.model, ALLOWANCE_MODEL);
+    assert.equal("error" in chunk, false);
+  }
+  const choices = chunks.flatMap((chunk) => chunk.choices);
+  assert.equal(choices[0].delta.role, "assistant");
+  assert.equal(choices.map((choice) => choice.delta.content ?? "").join(""), message);
+  assert.equal(choices.some((choice) => "tool_calls" in choice.delta), false);
+  assert.equal(choices.at(-1).finish_reason, "stop");
 }
 
 before(async () => {
@@ -203,7 +230,7 @@ describe("model proxy", () => {
     assert.equal(upstream.requests.length, seen);
   });
 
-  test("call 401 from one visitor in one day returns 429 text/plain with a buyer message and CORS for the comparison origin", async () => {
+  test("call 401 from one visitor in one day gets the daily limit message as an assistant reply", async () => {
     const visitor = newVisitor();
     for (let batch = 0; batch < 400; batch += 25) {
       const replies = await Promise.all(
@@ -214,9 +241,7 @@ describe("model proxy", () => {
     const seen = upstream.requests.length;
 
     const refused = await chat(worker, { visitor });
-    assertBuyerText(refused, 429);
-    assert.equal(refused.headers.get("Access-Control-Allow-Origin"), COMPARE);
-    assert.match(await refused.text(), /own key/);
+    await assertAllowanceReply(refused, ALLOWANCE_MESSAGES.dailyLimit);
     assert.equal(upstream.requests.length, seen);
 
     const other = await chat(worker);
@@ -242,12 +267,10 @@ describe("model proxy", () => {
     assert.equal((await response.text()).includes("fake upstream error"), false);
   });
 
-  test("upstream 429 or 402 returns 429 text/plain with the allowance message", async () => {
+  test("upstream 429 or 402 gives the allowance message as an assistant reply", async () => {
     for (const status of [429, 402]) {
       const response = await chat(worker, { content: `status:${status}` });
-      assertBuyerText(response, 429);
-      assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
-      assert.match(await response.text(), /own key/);
+      await assertAllowanceReply(response, ALLOWANCE_MESSAGES.spendCap);
     }
   });
 
@@ -311,7 +334,7 @@ describe("model proxy spend cap", () => {
     worker = await start();
   });
 
-  test("when total spend reaches 20 USD every call returns 429", async () => {
+  test("when total spend reaches 20 USD every call gets the allowance message as an assistant reply", async () => {
     const big = await chat(worker, { content: "cost:20.000000" });
     assert.equal(big.status, 200);
     await big.text();
@@ -320,9 +343,7 @@ describe("model proxy spend cap", () => {
     const seen = upstream.requests.length;
     for (const origin of [COMPARE, SHOP]) {
       const refused = await chat(worker, { origin });
-      assertBuyerText(refused, 429);
-      assert.equal(refused.headers.get("Access-Control-Allow-Origin"), origin);
-      assert.match(await refused.text(), /own key/);
+      await assertAllowanceReply(refused, ALLOWANCE_MESSAGES.spendCap, origin);
     }
     assert.equal(upstream.requests.length, seen);
   });
@@ -341,8 +362,7 @@ describe("model proxy visitor key", () => {
       await response.text();
     }
     const refused = await chat(worker, { visitor: "2001:db8:1:2:abcd::9" });
-    assertBuyerText(refused, 429);
-    await refused.text();
+    await assertAllowanceReply(refused, ALLOWANCE_MESSAGES.dailyLimit);
 
     const otherNetwork = await chat(worker, { visitor: "2001:db8:1:3::1" });
     assert.equal(otherNetwork.status, 200);

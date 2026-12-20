@@ -69,6 +69,8 @@ test("one full request on the live sites gives a table with three rows and a cle
   }
   expect(shown.map((row) => row.shop).sort()).toEqual(Object.keys(SHOPS).sort());
   for (const row of shown) expect(STATES).toContain(row.state);
+  // A used-up allowance is an HTTP 200, so it gives no console error. The notice shows it.
+  await expect(page.locator("#model-notice")).toBeHidden();
   expect(await page.locator("#agent-app").textContent()).not.toContain("Skipped");
   expect(errors).toEqual([]);
 });
