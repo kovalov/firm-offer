@@ -53,6 +53,8 @@ const REASON_TEXT = {
   bad_signature: "the signed offer did not pass the check",
   expired: "the offer expired",
   wrong_shop: "the offer came from a different shop",
+  city_mismatch: "the signed offer is for another delivery city",
+  item_mismatch: "the signed offer is for an item that does not match your product",
   key_unavailable: "the key of the shop was not available",
   shop_unreachable: "the shop did not answer",
   consent_declined: "you did not let the site ask this shop",

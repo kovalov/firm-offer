@@ -1,0 +1,68 @@
+// Unit tests for the rule that compares a signed offer with the buyer's form
+// (shared/request-match.js).
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import * as fc from "fast-check";
+import { cityInText, requestMismatch } from "../../shared/request-match.js";
+
+const catalog = (site) => JSON.parse(readFileSync(new URL(`../../sites/shop-${site}/data/catalog.json`, import.meta.url), "utf8"));
+const ITEMS = [...catalog("volta"), ...catalog("northbeam")].map(({ id, title }) => ({ id, title }));
+const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
+const SONAR = { id: "sx-200", title: "Sonar SX-200" };
+const HALO = { id: "halo-h3", title: "Halo H3" };
+const ECHO = { id: "echo-mini", title: "Echo Mini (demo: last unit)" };
+
+test("an offer for another city is a city_mismatch, whatever the item is", async () => {
+  assert.equal(requestMismatch({ item: SONAR, city: "Warsaw" }, { product: "Sonar SX-200", city: "Kyiv" }), "city_mismatch");
+  assert.equal(requestMismatch({ item: HALO, city: "Warsaw" }, { product: "Sonar SX-200", city: "Kyiv" }), "city_mismatch");
+  await fc.assert(
+    fc.property(fc.constantFrom(...CITIES), fc.constantFrom(...CITIES), fc.constantFrom(...ITEMS), (signed, wanted, item) => {
+      const reason = requestMismatch({ item, city: signed }, { product: item.title, city: wanted });
+      assert.equal(reason, signed === wanted ? null : "city_mismatch");
+    }),
+  );
+});
+
+test("usual ways to write the product match the signed item", () => {
+  const cases = [
+    ["Sonar SX-200", SONAR], ["sonar sx200", SONAR], ["SX-200", SONAR], ["  Sonar   SX 200 ", SONAR], ["Sonar SX-200 headphones", SONAR],
+    ["Halo H3", HALO], ["halo h3 wireless headphones", HALO], ["Echo Mini", ECHO], ["echo-mini", ECHO], ["Echo Mini speaker", ECHO],
+    // The request names the full id or the full title, with more words around it.
+    ["the Echo Mini please", ECHO], ["Sonar SX 200 black", SONAR], ["Halo H3, second hand", HALO],
+    // General words name no model, so each item of the shop can match.
+    ["wireless headphones", SONAR], ["!!!", SONAR],
+  ];
+  for (const [product, item] of cases) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
+  for (const item of ITEMS) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product: item.title, city: "Kyiv" }), null, item.title);
+});
+
+test("an offer for another item is an item_mismatch", () => {
+  const cases = [
+    ["Sonar SX-200", HALO], ["Halo H3", SONAR], ["Pulse Mini", ECHO], ["Echo Mini", { id: "pulse-mini", title: "Pulse Mini Speaker" }],
+    ["Drift Buds 3", { id: "drift-buds-2", title: "Drift Buds 2" }], ["Pulse Max", { id: "pulse-mini", title: "Pulse Mini Speaker" }],
+    // A part of a model number is another model.
+    ["Sonar SX-20", SONAR], ["SX-2", SONAR], ["Sonar 00", SONAR], ["SX-2000", SONAR], ["Halo H3XL", HALO], ["Sonar SX-200B black", SONAR],
+  ];
+  for (const [product, item] of cases) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+});
+
+test("a part of the request that the page does not know is not compared", () => {
+  assert.equal(requestMismatch({ item: SONAR, city: "Warsaw" }, { product: null, city: null }), null);
+  assert.equal(requestMismatch({ item: SONAR, city: "Warsaw" }, { product: null, city: "Kyiv" }), "city_mismatch");
+});
+
+test("cityInText finds the one city that a chat message names", () => {
+  const find = (text) => cityInText(text, CITIES);
+  assert.equal(find("Find a firm offer for Halo H3 delivered to Warsaw."), "Warsaw");
+  assert.equal(find("halo h3, KYIV please, to Kyiv"), "Kyiv");
+  for (const text of ["Find a firm offer for Halo H3.", "Kyiv or Lviv?", "Warsaws", "", null]) assert.equal(find(text), null, String(text));
+});
+
+test("a very long title from a shop does not slow the page", () => {
+  const title = Array.from({ length: 20_000 }, (_, n) => `w${n}`).join(" ");
+  const started = performance.now();
+  assert.equal(requestMismatch({ item: { id: "long", title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
+  assert.ok(performance.now() - started < 1000);
+});
