@@ -31,6 +31,11 @@ test("Try it in 60 seconds sends a filled request with one click, and each shop 
   // The first card waits for the buyer. No shop gets a request before that.
   await expect(openCards(page)).toHaveCount(1);
   expect(asked).toEqual([]);
+  // During a request the button refuses and keeps the text that the buyer typed.
+  await page.getByLabel("Product").fill("Halo H3");
+  await button.click();
+  await expect(page.locator("#assistant-status")).toHaveText("Wait until the assistant finishes the current request.");
+  await expect(page.getByLabel("Product")).toHaveValue("Halo H3");
   for (let shop = 0; shop < 3; shop += 1) {
     await openCards(page).first().getByRole("button", { name: "Allow", exact: true }).click();
   }

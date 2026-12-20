@@ -1,4 +1,4 @@
-// HTTP tests of "Shop owner (demo)": POST /api/demo/stock of Volta Audio (shop-server/demo-stock.js)
+// HTTP tests of "Shop owner (demo)": POST /api/demo/stock of Volta Audio (shop-server/handlers.js)
 // and POST /ledger/stock-changes of the ledger Worker.
 //
 // Two Volta servers run: one on the test clock without a ledger, for the stock and the limits,
@@ -107,7 +107,7 @@ describe("Shop owner (demo): the stock of the demo item", () => {
     assert.equal(await stockOf("echo-mini", time), 1);
   });
 
-  test("a reservation keeps its unit for 15 minutes after a stock change", async () => {
+  test("a stock change leaves each reservation as it is, and the new number stays the number", async () => {
     const time = testDay();
     await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time });
     const first = await offer(time);
@@ -116,7 +116,7 @@ describe("Shop owner (demo): the stock of the demo item", () => {
     assert.equal((await reserve(first.ref, time)).status, 201);
     assert.equal(await stockOf("echo-mini", time), 0);
 
-    // One unit is held. "1" makes one more unit available. The held unit stays held.
+    // "1" makes one unit available. The unit of the first buyer is not a part of it.
     await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time: time + MINUTE_MS });
     assert.equal(await stockOf("echo-mini", time + MINUTE_MS), 1);
     assert.equal((await reserve(second.ref, time + MINUTE_MS)).status, 201);
@@ -125,10 +125,39 @@ describe("Shop owner (demo): the stock of the demo item", () => {
     assert.equal((await refused.json()).reason, "out_of_stock");
     assert.equal((await (await reserve(first.ref, time + MINUTE_MS)).json()).reason, "duplicate");
 
-    // Each hold ends after its own 15 minutes.
+    // A hold from before the change gives no unit back. A hold from after it does, after 15 minutes.
     assert.equal(await stockOf("echo-mini", time + 14 * MINUTE_MS), 0);
-    assert.equal(await stockOf("echo-mini", time + 15 * MINUTE_MS + 1000), 1);
-    assert.equal(await stockOf("echo-mini", time + 16 * MINUTE_MS + 1000), 2);
+    assert.equal(await stockOf("echo-mini", time + 15 * MINUTE_MS + 1000), 0);
+    assert.equal(await stockOf("echo-mini", time + 16 * MINUTE_MS + 1000), 1);
+  });
+
+  test("a hold that ends during the last-unit scenario adds no second unit", async () => {
+    const time = testDay();
+    // The first run of the scenario takes the last unit at minute 2.
+    await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time });
+    assert.equal((await reserve((await offer(time)).ref, time + 2 * MINUTE_MS)).status, 201);
+
+    // The second run starts at minute 15. The hold of the first run ends at minute 17.
+    await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time: time + 15 * MINUTE_MS });
+    const first = await offer(time + 16 * MINUTE_MS);
+    const second = await offer(time + 16 * MINUTE_MS);
+    assert.equal((await reserve(first.ref, time + 17.5 * MINUTE_MS)).status, 201);
+    const refused = await reserve(second.ref, time + 18 * MINUTE_MS);
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json()).reason, "out_of_stock");
+
+    // "0" stays 0 after all holds end.
+    await setStock(shop, { item_id: "echo-mini", stock: 0 }, { time: time + 19 * MINUTE_MS });
+    assert.equal(await stockOf("echo-mini", time + 60 * MINUTE_MS), 0);
+  });
+
+  test("a stock change of the demo item does not end the hold of another item", async () => {
+    const time = testDay();
+    const before = await stockOf("sx-200", time);
+    const response = await fetch(`${shop.origin}/api/offers`, { method: "POST", headers: at(time), body: JSON.stringify({ item_id: "sx-200", city: "Kyiv" }) });
+    assert.equal((await reserve((await response.json()).ref, time)).status, 201);
+    await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time: time + 1000 });
+    assert.equal(await stockOf("sx-200", time + 2000), before - 1);
   });
 
   test("stock 0 after an offer makes the shop sign a refusal", async () => {
@@ -159,6 +188,13 @@ describe("Shop owner (demo): the stock of the demo item", () => {
     assert.equal((await setStock(shop, { item_id: "echo-mini", stock: 0 }, { time: time + 50 })).status, 429);
     // A refused change does not count. One minute later the visitor can change the stock again.
     assert.equal((await setStock(shop, { item_id: "echo-mini", stock: 1 }, { time: time + MINUTE_MS + 100, visitor })).status, 200);
+  });
+
+  test("changes at the same time do not pass the limit", async () => {
+    const time = testDay();
+    const visitor = newVisitor();
+    const answers = await Promise.all(Array.from({ length: 8 }, () => setStock(shop, { item_id: "echo-mini", stock: 5 }, { time, visitor })));
+    assert.deepEqual(answers.map((response) => response.status).sort(), [200, 200, 200, 200, 200, 429, 429, 429]);
   });
 
   test("one visitor gets 40 changes a day", async () => {
@@ -227,7 +263,7 @@ describe("Shop owner (demo): the public ledger", () => {
     assert.equal((await entries()).length, 1);
   });
 
-  test("the ledger refuses a change without the shop's signature, and an old change", async () => {
+  test("the ledger refuses a change without the shop's signature", async () => {
     const { change } = await (await setStock(shop, { item_id: "echo-mini", stock: 5 })).json();
     const size = (await entries()).length;
     const forged = await postChange({ ...change, statement: { ...change.statement, stock: 0 } });

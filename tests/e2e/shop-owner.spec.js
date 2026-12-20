@@ -25,11 +25,13 @@ async function ledgerOf(request) {
 
 // Open the address of the README in this tab, ask for the offer and record the promise.
 async function buyer(page) {
-  await installStubModel(page, { shops: ["volta_audio"], product: "Echo Mini" });
+  await installStubModel(page, { product: "Echo Mini" });
   await page.goto("/?product=Echo+Mini&city=Kyiv");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByRole("button", { name: "Find firm offers" }).click();
-  await page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" }).getByRole("button", { name: "Allow", exact: true }).click();
+  for (const [shop, decision] of [["Volta Audio", "Allow"], ["Northbeam Electronics", "Decline"], ["Corner Gadget", "Decline"]]) {
+    await page.locator("#agent-app .ns-consent").filter({ hasText: shop }).getByRole("button", { name: decision, exact: true }).click();
+  }
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
   await expect(row).toHaveAttribute("data-state", "confirmed");
   await expect(page.locator("#ns-send")).toHaveText("Send");
@@ -64,7 +66,7 @@ test("one person sets the stock to 1, takes two offers, reserves both and gets a
   const link = owner.getByRole("link", { name: /entry \d+ of the public ledger/ });
   const { entries } = await (await page.request.get(await link.getAttribute("href"))).json();
   expect(entries[0].body).toMatchObject({ type: "demo_stock_change", shop: VOLTA, item_id: "echo-mini", stock: 1, source: "demo-owner" });
-  await expect(owner.getByRole("link", { name: "Ask for Echo Mini on Firm Offer" })).toHaveAttribute("href", `${API}/?product=Echo+Mini&city=Kyiv`);
+  await expect(owner.getByRole("link", { name: "ask for Echo Mini on Firm Offer" })).toHaveAttribute("href", `${API}/?product=Echo+Mini&city=Kyiv`);
 
   const first = await context.newPage();
   const second = await context.newPage();
@@ -88,6 +90,18 @@ test("the page says when there are too many changes", async ({ page }) => {
   const owner = page.getByRole("region", { name: "Shop owner (demo)" });
   await owner.getByRole("button", { name: "5 units" }).click();
   await expect(owner.getByRole("status")).toHaveText("Too many changes. Wait one minute, then try again.");
+});
+
+test("the page does not claim more than it knows when the ledger or the shop does not answer", async ({ page }) => {
+  const owner = page.getByRole("region", { name: "Shop owner (demo)" });
+  await page.route("**/api/demo/stock", (route) => route.fulfill({ json: { item_id: "echo-mini", stock: 5, source: "demo-owner", change: {}, ledger: { recorded: false, error: "ledger_unavailable" } } }));
+  await page.goto(VOLTA);
+  await owner.getByRole("button", { name: "5 units" }).click();
+  await expect(owner.getByRole("status")).toContainText("The public ledger did not confirm this change.");
+  await page.unroute("**/api/demo/stock");
+  await page.route("**/api/demo/stock", (route) => route.abort());
+  await owner.getByRole("button", { name: "1 unit" }).click();
+  await expect(owner.getByRole("status")).toHaveText("The shop did not confirm the change. Look at the stock in the catalog, then try again.");
 });
 
 test("only Volta Audio has the panel", async ({ page }) => {

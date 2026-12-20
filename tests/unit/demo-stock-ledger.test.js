@@ -40,3 +40,16 @@ test("the ledger call of a stock change is registered with waitUntil before the 
   assert.deepEqual(await registered[0], { recorded: true, seq: 7 });
   assert.deepEqual((await (await response).json()).ledger, { recorded: true, seq: 7 });
 });
+
+test("a ledger Worker from before this route makes the change unrecorded, and the change still works", async () => {
+  const statement = { bind: () => statement };
+  const env = {
+    SHOP_ORIGIN: "https://shop.example",
+    OFFER_SIGNING_JWK: JSON.stringify(await newSigningJwk()),
+    DB: { prepare: () => statement, batch: async () => [{ meta: { changes: 1 } }, { meta: { changes: 1 } }] },
+    LEDGER: { fetch: async () => Response.json({ error: "not_found" }, { status: 404 }) },
+  };
+  const response = await routeApi(request(), env, { demoItems: ["echo-mini"], waitUntil: () => {} });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).ledger, { recorded: false, error: "not_found" });
+});

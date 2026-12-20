@@ -301,7 +301,7 @@ export async function verifyAnswer(envelope, options = {}) {
 }
 
 // The shop's signed change of the stock of a demo item. A visitor makes it in "Shop owner
-// (demo)" on the shop's page (shop-server/demo-stock.js). The public ledger keeps each change,
+// (demo)" on the shop's page (shop-server/handlers.js). The public ledger keeps each change,
 // so everybody can see it next to the promises. source is always "demo-owner": no real shop
 // owner made the change. The kind is not an offer kind or an answer kind.
 

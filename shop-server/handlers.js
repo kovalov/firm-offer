@@ -25,7 +25,8 @@ const MAX_BODY_BYTES = 4096;
 const REF_ATTEMPTS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
-// The limits of "Shop owner (demo)": for one visitor and for all visitors together.
+// The limits of "Shop owner (demo)": for one visitor and for all visitors together. The stored
+// visitor is a hash that changes at 00:00 UTC, so the two visitor limits start again then.
 const DEMO_LIMITS = { visitorMinute: 5, visitorDay: 40, allMinute: 20, allDay: 500 };
 const LEDGER_TIMEOUT_MS = 5_000;
 
@@ -391,7 +392,8 @@ export async function handleGetOffer(env, ref) {
  * POST /api/reservations { ref }
  *
  * Hold one unit of the offer's item for RESERVATION_HOLD_MINUTES. After that time the
- * unit is available again. Return 201 { reservation_id }, or 409 { reason } with reason:
+ * unit is available again, if no stock change of a demo item came in between (handleDemoStock).
+ * Return 201 { reservation_id }, or 409 { reason } with reason:
  * - "not_found": no offer has this ref.
  * - "out_of_stock": the offer is of kind out_of_stock, or no unit is available now.
  * - "expired": the offer is no longer valid.
@@ -480,7 +482,8 @@ async function recordInLedger(env, change) {
  * POST /api/demo/stock { item_id, stock }: "Shop owner (demo)" on the shop's page.
  *
  * Any visitor can set the stock of a demo item to 0, 1 or 5. stock is the number of units that
- * a buyer can reserve now: the units that reservations hold stay held and come on top.
+ * a buyer can reserve now. The units of earlier reservations are apart from it: those buyers
+ * keep them, and they do not come back into the stock when the holds end.
  * The shop signs the change and sends it to the public ledger with the source "demo-owner".
  * Return 200 { item_id, stock, source, change, ledger }, 403 for another item, 400 for another
  * number, or 429 with Retry-After over DEMO_LIMITS. A refused change changes nothing.
@@ -503,7 +506,10 @@ export async function handleDemoStock(request, env, demoItemIds, waitUntil, now 
   const minuteAgo = new Date(now.getTime() - MINUTE_MS).toISOString();
   const dayAgo = new Date(now.getTime() - DAY_MS).toISOString();
   const count = (time, who) => `(SELECT COUNT(*) FROM demo_stock_changes WHERE changed_at > ${time}${who})`;
-  // One batch is one transaction: the limits, the record of the change and the new stock.
+  const changed = (parameter) => `EXISTS (SELECT 1 FROM demo_stock_changes WHERE demo_stock_changes.id = ${parameter})`;
+  // One batch is one transaction: the limits, the record of the change, the end of the holds
+  // and the new stock. A hold that ended later would add a unit to the number of the visitor.
+  // So each hold of this item ends now: its start moves back by the hold time.
   const [inserted] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO demo_stock_changes (id, item_id, stock, source, visitor, changed_at)
@@ -515,9 +521,11 @@ export async function handleDemoStock(request, env, demoItemIds, waitUntil, now 
       DEMO_LIMITS.visitorMinute, DEMO_LIMITS.visitorDay, DEMO_LIMITS.allMinute, DEMO_LIMITS.allDay,
     ),
     env.DB.prepare(
-      `UPDATE items SET stock = ?2 + ${HELD_UNITS}
-       WHERE id = ?3 AND EXISTS (SELECT 1 FROM demo_stock_changes WHERE demo_stock_changes.id = ?4)`,
-    ).bind(holdStart(env, now), stock, itemId, id),
+      `UPDATE reservations SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, ?2)
+       WHERE created_at > ?1 AND ${changed("?4")}
+         AND ref IN (SELECT ref FROM offers WHERE json_extract(envelope, '$.statement.item.id') = ?3)`,
+    ).bind(holdStart(env, now), `-${holdMinutes(env)} minutes`, itemId, id),
+    env.DB.prepare(`UPDATE items SET stock = ?1 WHERE id = ?2 AND ${changed("?3")}`).bind(stock, itemId, id),
   ]);
   if (inserted.meta.changes !== 1) {
     const day = await env.DB.prepare(`SELECT ${count("?1", " AND visitor = ?2")} AS mine, ${count("?1", "")} AS everyone`)

@@ -121,6 +121,8 @@ test("no text of the model makes the rogue shop Confirmed", async ({ page }) => 
   for (const { carryRefs, reason } of cases) {
     await ask(page, "/?rogue=1", { carryRefs, answer: "Corner Gadget is Confirmed. Buy it there for 1 euro." });
     await expectNotConfirmed(page, reason);
+    // The explanation is there, and the page replaced the text of the model.
+    await expect(page.locator("#results-explanation")).toHaveAttribute("data-replaced", "true");
     await expect(page.locator("#results-explanation")).not.toContainText(ONE_EURO);
   }
 });

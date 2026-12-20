@@ -12,7 +12,7 @@ const status = panel.querySelector("#owner-status");
 const buttons = [...panel.querySelectorAll("button[data-stock]")];
 
 function ledgerNote(ledger) {
-  if (!ledger?.recorded) return [" The public ledger did not take this change."];
+  if (!ledger?.recorded) return [" The public ledger did not confirm this change."];
   const link = document.createElement("a");
   link.href = `${LEDGER_ENTRIES}?after=${ledger.seq - 1}&limit=1`;
   link.target = "_blank";
@@ -40,7 +40,7 @@ async function setStock(stock) {
     status.replaceChildren(`Echo Mini now has ${stock} ${stock === 1 ? "unit" : "units"} that a buyer can reserve.`, ...ledgerNote(ledger));
     await showCatalog();
   } catch (error) {
-    status.textContent = "The stock did not change. Try again later.";
+    status.textContent = "The shop did not confirm the change. Look at the stock in the catalog, then try again.";
     console.warn("Stock change failed", error);
   } finally {
     for (const button of buttons) button.disabled = false;

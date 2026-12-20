@@ -26,7 +26,8 @@
 // POST /ledger/stock-changes { change } takes the shop's signed change of the stock of a demo
 // item (signStockChange in shared/offer.js). A visitor makes it in "Shop owner (demo)" on the
 // shop's page, and the shop's server sends it. It becomes an entry of the hash chain with the
-// source "demo-owner" and changes no count. It gets no CORS: no page sends it.
+// source "demo-owner" and changes no count. No page sends it, so its answers
+// have no CORS headers.
 //
 // Each recorded promise and each outcome is also an entry of the hash chain
 // (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint

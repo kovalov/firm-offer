@@ -413,14 +413,20 @@ async function start() {
     new MutationObserver(() => updateOptionsButton()).observe(sendButton, { childList: true, characterData: true, subtree: true });
   }
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  // Return the input and the Send button of the chat, or null while a request runs.
+  function readyChat() {
     const input = document.querySelector("#ns-input");
     const send = document.querySelector("#ns-send");
-    if (!input || !send || send.textContent !== "Send") {
-      status.textContent = "Wait until the assistant finishes the current request.";
-      return;
-    }
+    if (input && send?.textContent === "Send") return { input, send };
+    status.textContent = "Wait until the assistant finishes the current request.";
+    return null;
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const chat = readyChat();
+    if (!chat) return;
+    const { input, send } = chat;
     const values = readForm(form);
     if (!values.product) return;
     pendingRequest = {
@@ -440,6 +446,8 @@ async function start() {
 
   const quick = form.querySelector("#try-demo");
   quick.addEventListener("click", () => {
+    // Check first: the demo request replaces the text of the buyer.
+    if (!readyChat()) return;
     fillQuickRequest(form);
     form.requestSubmit();
   });

@@ -1,5 +1,5 @@
 // The visitor of a request, for the limits of the model proxy (worker/src/proxy.js) and of
-// "Shop owner (demo)" (shop-server/demo-stock.js).
+// "Shop owner (demo)" (shop-server/handlers.js).
 
 /**
  * Return the part of the address that identifies a visitor: the full IPv4 address, or
