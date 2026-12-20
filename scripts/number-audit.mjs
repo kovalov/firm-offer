@@ -34,7 +34,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?";
 const EURO = "(?:€|eur(?:os?)?(?![a-z]))";
 const EURO_BEFORE = "(?:€|eur(?![a-z]))";
-const OTHER_CURRENCY = "(?:[$£₴¥₹₺₽₩]|(?:(?:us|canadian|australian|swiss|british|polish|czech)\\s+)?(?:usd|gbp|chf|uah|pln|czk|sek|nok|dkk|jpy|cad|aud|huf|ron|bgn|dollars?|bucks|pounds?|quid|hryvn[a-z]+|zlot[a-z]+|francs?|kron[a-z]+|korun[a-z]+|yen|yuan|rupees?|forints?)(?![a-z]))";
+const OTHER_CURRENCY = "(?:[$£₴¥₹₺₽₩]|(?:(?:us|canadian|australian|swiss|british|polish|czech)\\s+)?(?:usd|gbp|chf|uah|pln|czk|sek|nok|dkk|jpy|cad|aud|huf|ron|bgn|dollars?|bucks|pounds?|quid|hryvn[a-z]+|zlot[a-z]+|francs?|kron[a-z]+|korun[a-z]+|yen|yuan|rupees?|forints?|z[lł])(?![a-zął]))";
 const AMOUNT = "(\\d{1,3}(?:[ ,.\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)";
 const START = "(?<![\\d.,])";
 // "149k" and "149 thousand" are not the amount 149.
@@ -59,10 +59,17 @@ const NUMBER_BEFORE = new RegExp(`(?:costs?|(?:on|by|until)\\s+the|${MONTH.repla
 // The verb in "one may be cheaper" is not a month. "3 May", "third of may" and "on 3 may" are.
 const IS_VERB = (month, match, before) => /^(?:may|march)/.test(month) && !/\sof\s/i.test(match) && !/\b(?:on|by|until)\s+(?:the\s+)?$/i.test(before);
 
+const SMALL_WORD = `(?:${[...Object.keys(WORD_VALUES).filter((word) => WORD_VALUES[word] < 20), ...Object.keys(ORDINAL_VALUES)].join("|")})`;
+const SEPARATE_WORDS = new RegExp(`^${SMALL_WORD}(?:[\\s-]+(?:and\\s+)?${SMALL_WORD})+$`, "i");
+// "December. One is" and "December two shops" are no dates.
+const NO_DAY = (before, after) => /[a-z]{4}\.\s+$/i.test(before) || (/[a-z]{3}\.?\s+$/i.test(before) && /^\s+(?:shops?|stores?|sellers?|offers?)\b/i.test(after));
+
 function wordsToDigits(text) {
   return text.replace(WORDS, (match, offset) => {
     // "149 thousand" keeps its word: it is a magnitude.
     if (/^(?:hundred|thousand)/i.test(match) && /\d[\s-]*$/.test(text.slice(0, offset))) return match;
+    // "The third one" and "three one" are two numbers, so they stay words.
+    if (SEPARATE_WORDS.test(match)) return match;
     let total = 0;
     let part = 0;
     let ordinal = false;
@@ -80,14 +87,14 @@ function wordsToDigits(text) {
     const before = text.slice(0, offset);
     const after = text.slice(offset + match.length);
     const verb = IS_VERB(after.trimStart(), "", before);
-    if (value <= 3 && (verb || !NUMBER_AFTER.test(after)) && !NUMBER_BEFORE.test(before)) return match;
+    if (value <= 3 && (verb || !NUMBER_AFTER.test(after)) && (!NUMBER_BEFORE.test(before) || NO_DAY(before, after))) return match;
     return `${value}${ordinal ? "th" : ""}`;
   });
 }
 
 const TIME_UNIT = "(?:(?:business|working|more|full)\\s+)?(?:days?|weeks?|fortnight|months?|hours?)(?![a-z])";
-// Up to 6 words in one part of a sentence.
-const SOME_WORDS = "(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,6}";
+// Up to 10 words in one part of a sentence.
+const SOME_WORDS = "(?:[,:]?\\s+(?!(?:and|but|or|offers?|answers?|confirmed|checked|signed|verified)\\b)[^\\s.,:;!?]+){0,10}[,:]?";
 const RELATIVE_DATES = new RegExp([
   "(?:the\\s+day\\s+after\\s+)?tomorrow",
   "overnight",
@@ -97,11 +104,14 @@ const RELATIVE_DATES = new RegExp([
   "new\\s+year",
   "(?:next|same|this)[\\s-]+(?:business\\s+)?(?:day|week|month)",
   "(?:end|start|beginning|middle)\\s+of\\s+(?:the|this|next)\\s+(?:week|month|year)",
-  `(?:in|within|after)\\s+(?:under\\s+)?(?:\\d+|an?|a\\s+few|few|several|a\\s+couple\\s+of|the|the\\s+next\\s+few|the\\s+next\\s+\\d+)\\s+${TIME_UNIT}`,
+  `(?:in|within|after)\\s+(?:under\\s+)?(?:\\d+|an?|a\\s+few|few|several|a\\s+couple\\s+of|the(?!\\s+day)|the\\s+next\\s+few|the\\s+next\\s+\\d+)\\s+${TIME_UNIT}`,
+  "(?:in|within)\\s+days",
+  "(?:a\\s+couple\\s+of|a\\s+few|several)\\s+(?:days|weeks)",
+  "weekend",
   "(?:about\\s+an?|an?)\\s+(?:day|week|month)(?:\\s+from\\s+now)?",
   "fortnight",
   `(?:deliver|arriv|ship)[a-z]*${SOME_WORDS}\\s+(?:today|tonight)`,
-  `(?:get|have|receive|expect)\\s+(?:it|them)${SOME_WORDS}\\s+(?:today|tonight)`,
+  `(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))${SOME_WORDS}\\s+(?:today|tonight)`,
   "(?:today|tonight)(?:\\s+(?!and\\b|but\\b)[^\\s.,;!?]+){0,3}\\s+(?:deliver|arriv|ship)[a-z]*",
 ].map((part) => `\\b(?:${part})(?![a-z])`).join("|"), "gi");
 
@@ -177,7 +187,9 @@ export function statedNumbers(text, names = [], shopCount = 3) {
     dates.push(`--${pad(MONTHS.indexOf((near ?? full).slice(0, 3).toLowerCase()) + 1)}`);
   });
   // "on the 24th." gives a day without a month. "On the 2nd try" does not.
-  take(/(?<![a-z])(?:on|by|until)\s+the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s*(?:$|[.,;:!?)]))/gi, ([, day]) => {
+  take(/(?<![a-z])(?:on|by|until)\s+the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s*(?:$|[.,;:!?)]))/gi, ([match, day, offset]) => {
+    // "Followed by the second." is no date. "Arrives by the second." is one.
+    if (/^by/i.test(match) && !/(?:deliver|arriv|ship)[^.!?]{0,40}$/i.test(rest.slice(0, offset))) return false;
     dates.push(`---${pad(day)}`);
   });
 

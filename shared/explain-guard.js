@@ -20,7 +20,7 @@
 // For any other number, the guard replaces the full text with a summary from the rows.
 
 import { hasUsableOffer } from "./compare.js";
-import { DATE_BEFORE, DAY_END, OTHER_CURRENCY_AFTER, OTHER_CURRENCY_BEFORE, hasOnlySignedWords } from "./spelled-numbers.js";
+import { OTHER_CURRENCY_AFTER, OTHER_CURRENCY_BEFORE, hasOnlySignedWords, isDayOfMonth } from "./spelled-numbers.js";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
@@ -118,6 +118,18 @@ function clean(text) {
   return text.normalize("NFKC").replace(INVISIBLE, "");
 }
 
+/**
+ * Make each run of spaces and hyphens short. The check reads only the last characters before a
+ * number, so a long run could hide a currency mark.
+ */
+function shortGaps(text) {
+  return text.replace(/[\s-]{2,}/g, (run) => {
+    if (run.includes("\n")) return "\n";
+    if (!run.includes("-")) return " ";
+    return /\s/.test(run) ? " - " : "-";
+  });
+}
+
 /** The shop name when it has a letter, else the host. A name of digits only could hide a price. */
 function shopLabel(row) {
   const name = typeof row.shopName === "string" ? row.shopName.trim() : "";
@@ -166,6 +178,7 @@ function hasOnlyVerifiedNumbers(text, rows) {
   for (const name of namesOf(rows)) {
     rest = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
+  rest = shortGaps(rest);
   // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
   if (OTHER_NUMBER.test(rest)) return false;
   // A mark after a digit, for example U+034F or U+FE0F, can join digits that look like one number.
@@ -206,7 +219,7 @@ function hasOnlyVerifiedNumbers(text, rows) {
     if (dates.has(token) && !magnitude) continue;
     // "On the 3rd." is a day, not a count.
     const ordinal = ORDINAL_AFTER.exec(after);
-    if (ordinal && DATE_BEFORE.test(before) && DAY_END.test(after.slice(ordinal[0].length))) {
+    if (ordinal && isDayOfMonth(before, after.slice(ordinal[0].length))) {
       if (!days.some(([, , day]) => day === Number(token))) return false;
       continue;
     }

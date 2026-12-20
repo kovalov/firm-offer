@@ -109,13 +109,14 @@ describe("statedNumbers", () => {
     assert.deepEqual(statedNumbers("It arrives on the third."), { prices: [], dates: ["---03"], other: [] });
     assert.deepEqual(statedNumbers("It arrives by the 24th, not later."), { prices: [], dates: ["---24"], other: [] });
     assert.deepEqual(statedNumbers("The first shop is on the second page."), { prices: [], dates: [], other: [] });
-    for (const text of ["149 US dollars", "149 hryvnias", "¥149", "149 Swiss francs", "149 zloty"]) {
+    for (const text of ["149 US dollars", "149 hryvnias", "¥149", "149 Swiss francs", "149 zloty", "149 zł"]) {
       assert.deepEqual(statedNumbers(`It asks ${text}.`), { prices: [text], dates: [], other: [] });
     }
   });
 
   test("the verb may is not a month", () => {
-    for (const text of ["One may be cheaper, and the other may arrive sooner.", "The third may not sign offers.", "This may be a fault.", "Both shops ship to Kyiv and their offers are confirmed today."]) {
+    for (const text of ["One may be cheaper, and the other may arrive sooner.", "The third may not sign offers.", "This may be a fault.", "The third one gave no signed offer.", "The first three shops answered.", "Of the three one is unconfirmed.",
+      "The cheapest offer is first, followed by the second.", "Come back later in the day.", "The table shows the delivery dates that the page checked today.", "Both shops ship to Kyiv and their offers are confirmed today."]) {
       assert.deepEqual(statedNumbers(text), { prices: [], dates: [], other: [] }, text);
     }
     assert.deepEqual(statedNumbers("It arrives on the third of May.").dates, ["--05-03"]);
@@ -140,6 +141,15 @@ describe("statedNumbers", () => {
       "It arrives by the end of the week.": "end of the week",
       "It arrives within the month.": "within the month",
       "It arrives in a fortnight.": "in a fortnight",
+      "It arrives by the second.": "---02",
+      "It arrives within days.": "within days",
+      "It arrives at the weekend.": "weekend",
+      "It arrives a couple of days later.": "a couple of days",
+      "You will receive your order today.": "receive your order today",
+      "Volta delivers to Kyiv, Ukraine today.": "delivers to kyiv, ukraine today",
+      "Delivery: today.": "delivery: today",
+      "Both shops deliver in December. One is cheaper.": "--12",
+      "In December two shops can deliver.": "--12",
     };
     for (const [text, value] of Object.entries(cases)) assert.deepEqual(statedNumbers(text).dates, [value], text);
   });

@@ -38,15 +38,17 @@ const JOIN = `(?:${GAP}${SCALE}|(?:(?<=${[...TENS, ...Object.keys(SCALES)].join(
 const NUMBER = new RegExp(`${START}${ANY}${JOIN}*`, "giu");
 
 // Every signed price is in euros, so an amount in another currency is not signed.
-const OTHER_CURRENCY = "(?:(?!€)\\p{Sc}|(?:(?:us|american|canadian|australian|british|swiss|polish|czech|swedish|norwegian|danish|japanese|ukrainian)[\\s-]+)?(?:dollars?|bucks|pounds?|quid|hryvn(?:ia|ias|i|ya|yas)|zlot(?:y|ys|ies)|z[lł]|francs?|krona|kronor|krone|kroner|korunas?|kč|yen|yuan|rupees?|lira|liras|lei|forints?|usd|gbp|uah|chf|pln|czk|sek|nok|dkk|jpy|cny|inr|ron|huf|bgn|cad|aud|nzd|грн|гривень|гривні)(?!\\p{L}))";
-export const OTHER_CURRENCY_BEFORE = new RegExp(`(?<!\\p{L})${OTHER_CURRENCY}[\\s-]*$`, "iu");
+const OTHER_CURRENCY = "(?:(?!€)\\p{Sc}|(?<!\\p{L})(?:(?:us|american|canadian|australian|british|swiss|polish|czech|swedish|norwegian|danish|japanese|ukrainian)[\\s-]+)?(?:dollars?|bucks|pounds?|quid|hryvn(?:ia|ias|i|ya|yas)|zlot(?:y|ys|ies)|z[lł]|francs?|krona|kronor|krone|kroner|korunas?|kč|yen|yuan|rupees?|lira|liras|lei|forints?|usd|gbp|uah|chf|pln|czk|sek|nok|dkk|jpy|cny|inr|ron|huf|bgn|cad|aud|nzd|грн|гривень|гривні)(?!\\p{L}))";
+export const OTHER_CURRENCY_BEFORE = new RegExp(`${OTHER_CURRENCY}[\\s-]*$`, "iu");
 export const OTHER_CURRENCY_AFTER = new RegExp(`^[\\s-]*${OTHER_CURRENCY}`, "iu");
 
 const DURATION = "(?:(?:more|full|business|working|calendar|short)\\s+)?(?:days?|nights?|weeks?|fortnights?|months?|years?)(?!\\p{L})";
 const SHORT_TIME = "(?:minutes?|hours?)(?!\\p{L})";
 const DELIVERS = "(?:deliver|arriv|ship|dispatch)\\p{L}*";
+const GETS = "(?:gets?|receives?|expect|comes?|have\\s+(?:it|them))(?!\\p{L})";
 // Up to this many words between two words of one part of a sentence. "and" starts a new part.
-const words = (most) => `(?:\\s+(?!(?:and|but|or)(?!\\p{L}))[\\p{L}\\p{N}'’-]+){0,${most}}\\s+`;
+// After "offer" or "checked", "today" is not the time of a delivery.
+const words = (most) => `(?:[,:]?\\s+(?!(?:and|but|or|offers?|answers?|confirmed|checked|signed|verified)(?!\\p{L}))[\\p{L}\\p{N}'’-]+){0,${most}}[,:]?\\s+`;
 const EURO_AFTER = new RegExp(`^${GAP}(?:euros?|eur)(?!\\p{L})`, "iu");
 const EURO_BEFORE = /(?:€|(?<!\p{L})(?:eur|euros?))[\s-]*$/iu;
 const CENTS_AFTER = new RegExp(`^\\s+(?:and\\s+)?(${CARDINAL}(?:${GAP}${CARDINAL})*)\\s+cents?(?!\\p{L})`, "iu");
@@ -55,13 +57,15 @@ const COSTS_BEFORE = /(?<!\p{L})(?:costs?|priced\s+at|price\s+(?:is|of))\s+$/iu;
 // "May" and "march" next to a number are mostly verbs ("the third may not sign"). They are
 // months with a capital letter, after "of" or after a word such as "on".
 const VERB_MONTH = /^ma[yr]/iu;
-export const DATE_BEFORE = /(?<!\p{L})(?:on|by|until)\s+(?:the\s+)?(?:may\s+|march\s+)?$/iu;
+const DATE_BEFORE = /(?<!\p{L})(?:on|by|until)[\s-]+(?:the[\s-]+)?(?:may[\s-]+|march[\s-]+)?$/iu;
 // "On the third." is a day. "On the third try" is a count.
-export const DAY_END = /^\s*(?:$|[.,;:!?)])/u;
+const DAY_END = /^\s*(?:$|[.,;:!?)])/u;
 // "The price is one that nobody signed."
 const NO_AMOUNT_AFTER = /^\s+(?:of|that|which|you)(?!\p{L})/iu;
+const BY_THE = /by[\s-]+the[\s-]+$/iu;
+const SENTENCE_END = /\p{L}{4}\.\s+$/u;
 const DELIVERS_BEFORE = new RegExp(`(?<!\\p{L})(?:delivers?|delivered|arrives?|arrived|ships?)(?!\\p{L})[^.!?\\n]{0,40}$`, "iu");
-const COUNTED_AFTER = /^\s+(?:shops?|stores?|sellers?|offers?|options?|ones?|rows?|try|request|round|answer)(?!\p{L})/iu;
+const COUNTED_AFTER = /^\s+(?:shops?|stores?|sellers?|offers?|options?|ones?|dates?|rows?|try|request|round|answer)(?!\p{L})/iu;
 const MONTH_AFTER = new RegExp(`^\\s+(?:of\\s+)?(${MONTH})`, "iu");
 const MONTH_BEFORE = new RegExp(`(?<!\\p{L})(${MONTH})\\s+(?:the\\s+)?$`, "iu");
 
@@ -70,12 +74,12 @@ const RELATIVE = [
   /(?<!\p{L})(?:mon|tues|wednes|thurs|fri|satur|sun)days?(?!\p{L})/iu,
   /(?<!\p{L})on\s+(?:mon|tue|tues|wed|thu|thurs|fri|sat|sun)(?!\p{L})/iu,
   /(?<!\p{L})(?:same|next|following|coming|this)[\s-]+(?:(?:business|working)[\s-]+)?(?:day|week|month|morning|afternoon|evening)(?!\p{L})/iu,
-  new RegExp(`(?<!\\p{L})(?:an?|(?:a\\s+)?few|several|some|(?:a\\s+)?couple\\s+of|in|within|(?:in|within|by|later)\\s+the)\\s+${DURATION}`, "iu"),
+  new RegExp(`(?<!\\p{L})(?:an?|(?:a\\s+)?few|several|some|(?:a\\s+)?couple\\s+of|in|within|within\\s+the|(?:in|by|later)\\s+the(?!\\s+day))\\s+${DURATION}`, "iu"),
   /(?<!\p{L})(?:end|start|beginning|middle)\s+of\s+(?:the|this|next)\s+(?:week|month|year)(?!\p{L})/iu,
   // "Try again in a few minutes" is no delivery date. "Delivers in a few hours" is one.
-  new RegExp(`(?<!\\p{L})${DELIVERS}${words(6)}${SHORT_TIME}`, "iu"),
+  new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})${words(6)}${SHORT_TIME}`, "iu"),
   // "confirmed today" is no delivery date. "delivers today" is one.
-  new RegExp(`(?<!\\p{L})(?:${DELIVERS}|(?:get|have|receive|expect)\\s+(?:it|them))${words(6)}(?:today|tonight)(?!\\p{L})`, "iu"),
+  new RegExp(`(?<!\\p{L})(?:${DELIVERS}|${GETS})${words(10)}(?:today|tonight)(?!\\p{L})`, "iu"),
   new RegExp(`(?<!\\p{L})(?:today|tonight)(?:['’]s)?${words(3)}${DELIVERS}`, "iu"),
 ];
 const PART_OF_MONTH = new RegExp(`(?<!\\p{L})(?:early|late|mid|middle\\s+of|start\\s+of|beginning\\s+of|end\\s+of)[\\s-]+(?:${MONTH})`, "iu");
@@ -83,6 +87,23 @@ const BARE_MONTH = new RegExp(`(?<!\\p{L})(?:${BEFORE_MONTH}(${MONTH})|(${MONTHS
 
 function monthNumber(name) {
   return MONTHS.findIndex((month) => month.startsWith(name.slice(0, 3).toLowerCase())) + 1;
+}
+
+/**
+ * True when an ordinal between these two texts is a day: "on the third.", "arrives on the third
+ * with". "Followed by the second." has no delivery, so it is not a day.
+ */
+export function isDayOfMonth(before, after) {
+  if (!DATE_BEFORE.test(before)) return false;
+  return DELIVERS_BEFORE.test(before) ? !COUNTED_AFTER.test(after) : DAY_END.test(after) && !BY_THE.test(before);
+}
+
+/** The month next to a number, or undefined: "December. One is" and "December two shops" are no dates. */
+function monthOf(before, after, value) {
+  const month = MONTH_AFTER.exec(after) ?? (SENTENCE_END.test(before) ? null : MONTH_BEFORE.exec(before));
+  if (!month || (value <= MIN_COUNT && COUNTED_AFTER.test(after))) return undefined;
+  const isMonth = !VERB_MONTH.test(month[1]) || month[1].startsWith("M") || /^\s+of/iu.test(month[0]) || DATE_BEFORE.test(before);
+  return isMonth ? monthNumber(month[1]) : undefined;
 }
 
 /** The value of a number in words: { value, ordinal }. value is NaN when the words do not fit. */
@@ -138,15 +159,14 @@ export function hasOnlySignedWords(text, offers, rowCount) {
     const end = match.index + match[0].length;
     const after = text.slice(end);
     const { value, ordinal } = read(match[0]);
-    const month = MONTH_AFTER.exec(after) ?? MONTH_BEFORE.exec(before);
-    if (month && (!VERB_MONTH.test(month[1]) || month[1].startsWith("M") || /^\s+of/iu.test(month[0]) || DATE_BEFORE.test(before))) {
-      if (!isSignedDay(monthNumber(month[1]), value)) return false;
+    const month = monthOf(before, after, value);
+    if (month) {
+      if (!isSignedDay(month, value)) return false;
       continue;
     }
     const count = value <= Math.max(rowCount, MIN_COUNT);
     if (ordinal) {
-      const isDay = DATE_BEFORE.test(before) && (DAY_END.test(after) || (DELIVERS_BEFORE.test(before) && !COUNTED_AFTER.test(after)));
-      if ((isDay || !count) && !days.some(([, , day]) => day === value)) return false;
+      if ((isDayOfMonth(before, after) || !count) && !days.some(([, , day]) => day === value)) return false;
       continue;
     }
     if (NOT_SIGNED_AFTER.test(after) || OTHER_CURRENCY_AFTER.test(after) || OTHER_CURRENCY_BEFORE.test(before)) return false;
