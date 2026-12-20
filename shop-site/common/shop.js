@@ -11,7 +11,7 @@ function cell(text) {
   return td;
 }
 
-async function showCatalog() {
+export async function showCatalog() {
   const status = document.querySelector("#catalog-status");
   try {
     const response = await fetch(CATALOG_URL);

@@ -228,6 +228,14 @@ function checkAnswerShape(statement) {
   if (statement.kind === "reservation_refused" && !ANSWER_REASONS.includes(statement.reason)) fail();
 }
 
+async function signWith(statement, privateJwk, kid) {
+  const { kty, crv, x, d } = privateJwk;
+  const key = await crypto.subtle.importKey("jwk", { kty, crv, x, d }, ED25519, false, ["sign"]);
+  const data = new TextEncoder().encode(canonicalJson(statement));
+  const signature = new Uint8Array(await crypto.subtle.sign(ED25519, key, data));
+  return { statement, signature: encodeBase64url(signature), kid };
+}
+
 /**
  * Sign the answer to a reservation. Return the envelope { statement, signature, kid }.
  */
@@ -237,14 +245,14 @@ export async function signAnswer(statement, privateJwk, kid) {
   } catch {
     throw new TypeError("signAnswer: the statement is not an answer to a reservation");
   }
-  const { kty, crv, x, d } = privateJwk;
-  const key = await crypto.subtle.importKey("jwk", { kty, crv, x, d }, ED25519, false, ["sign"]);
-  const data = new TextEncoder().encode(canonicalJson(statement));
-  const signature = new Uint8Array(await crypto.subtle.sign(ED25519, key, data));
-  return { statement, signature: encodeBase64url(signature), kid };
+  return signWith(statement, privateJwk, kid);
 }
 
-async function checkAnswer(envelope, { expectedShop, keys }) {
+/**
+ * Check the signature of an envelope, then its statement with checkShape, then the shop.
+ * Return the statement. Throw Unconfirmed when a check fails.
+ */
+async function checkSigned(envelope, { expectedShop, keys }, checkShape) {
   if (typeof expectedShop !== "string") throw new Unconfirmed("bad_signature");
   if (!isPlainObject(envelope) || !isPlainObject(envelope.statement) || typeof envelope.kid !== "string") {
     throw new Unconfirmed("bad_signature");
@@ -257,9 +265,9 @@ async function checkAnswer(envelope, { expectedShop, keys }) {
     throw new Unconfirmed("bad_signature");
   }
   const statement = JSON.parse(text);
-  checkAnswerShape(statement);
+  checkShape(statement);
   if (statement.shop !== expectedShop) throw new Unconfirmed("wrong_shop");
-  return { state: "answered", statement };
+  return statement;
 }
 
 /**
@@ -272,7 +280,54 @@ async function checkAnswer(envelope, { expectedShop, keys }) {
  */
 export async function verifyAnswer(envelope, options = {}) {
   try {
-    return await checkAnswer(envelope, options ?? {});
+    return { state: "answered", statement: await checkSigned(envelope, options ?? {}, checkAnswerShape) };
+  } catch (error) {
+    return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
+  }
+}
+
+// The shop's signed change of the stock of a demo item. A visitor makes it in "Shop owner
+// (demo)" on the shop's page (shop-server/demo-stock.js). The public ledger keeps each change,
+// so everybody can see it next to the promises. source is always "demo-owner": no real shop
+// owner made the change. The kind is not an offer kind or an answer kind.
+
+export const DEMO_STOCK_LEVELS = [0, 1, 5];
+export const DEMO_OWNER = "demo-owner";
+const STOCK_CHANGE_FIELDS = ["changed_at", "item_id", "kind", "shop", "source", "stock", "v"];
+
+function checkStockChangeShape(statement) {
+  const fail = () => {
+    throw new Unconfirmed("bad_signature");
+  };
+  if (!isPlainObject(statement)) fail();
+  const found = Object.keys(statement).sort();
+  if (found.length !== STOCK_CHANGE_FIELDS.length || found.some((key, index) => key !== STOCK_CHANGE_FIELDS[index])) fail();
+  if (statement.v !== 1 || statement.kind !== "demo_stock_change" || statement.source !== DEMO_OWNER) fail();
+  if (typeof statement.shop !== "string" || !isText(statement.item_id)) fail();
+  if (!DEMO_STOCK_LEVELS.includes(statement.stock)) fail();
+  if (parseTimestamp(statement.changed_at) === null) fail();
+}
+
+/**
+ * Sign a stock change of a demo item. Return the envelope { statement, signature, kid }.
+ */
+export async function signStockChange(statement, privateJwk, kid) {
+  try {
+    checkStockChangeShape(statement);
+  } catch {
+    throw new TypeError("signStockChange: the statement is not a stock change of a demo item");
+  }
+  return signWith(statement, privateJwk, kid);
+}
+
+/**
+ * Check a signed stock change. Return { state: "changed", statement }, or
+ * { state: "unconfirmed", reason } with reason bad_signature, key_unavailable or wrong_shop.
+ * The function does not check the time or the demo items: the ledger does. It never throws.
+ */
+export async function verifyStockChange(envelope, options = {}) {
+  try {
+    return { state: "changed", statement: await checkSigned(envelope, options ?? {}, checkStockChangeShape) };
   } catch (error) {
     return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
   }

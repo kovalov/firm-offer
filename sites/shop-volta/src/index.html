@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assistant.css">
   <link rel="stylesheet" href="shop.css">
   <script type="module" src="shop.js"></script>
+  <script type="module" src="shop-owner.js"></script>
   <script type="module" src="assistant.js"></script>
 </head>
 <body>
@@ -27,6 +28,18 @@
         </thead>
         <tbody id="catalog-rows"></tbody>
       </table>
+    </section>
+
+    <section id="shop-owner" aria-labelledby="owner-heading">
+      <h2 id="owner-heading">Shop owner (demo)</h2>
+      <p>Be the shop owner for a minute: set how many units of "Echo Mini (demo: last unit)" a buyer can reserve now. Any visitor can do this, only for this demo item. The shop signs each change, and the public ledger keeps it as "demo-owner".</p>
+      <div class="owner-buttons">
+        <button type="button" data-stock="0">0 units</button>
+        <button type="button" data-stock="1">1 unit</button>
+        <button type="button" data-stock="5">5 units</button>
+      </div>
+      <p id="owner-status" role="status"></p>
+      <p>Then <a href="{{origin:compare}}/?product=Echo+Mini&amp;city=Kyiv">Ask for Echo Mini on Firm Offer</a> in two tabs, and reserve the last unit in both. The second reservation gives a broken promise, signed by this shop.</p>
     </section>
 
     <section aria-labelledby="offers-heading">

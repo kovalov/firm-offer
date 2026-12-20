@@ -251,6 +251,51 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
 }
 
 /**
+ * Add a verified stock change of a demo item to the chain (type demo_stock_change). It belongs
+ * to no promise and changes no count.
+ *
+ * :param change: The shop's signed change as an envelope { statement, signature, kid }.
+ * :returns: { seq, duplicate }. duplicate is true when the chain already has this signed change.
+ */
+export async function appendStockChange(env, change) {
+  const { statement } = change;
+  const evidence = await envelopeSha256(change);
+  await ensureChain(env);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    // Read the head first. Another write after this read makes the insert fail, so the check
+    // for a duplicate below is still true when the insert succeeds.
+    const head = await chainHead(env);
+    const existing = await env.DB.prepare(
+      `SELECT seq FROM ledger_entries
+       WHERE json_extract(body, '$.type') = 'demo_stock_change' AND json_extract(body, '$.evidence_sha256') = ?1`,
+    )
+      .bind(evidence)
+      .first();
+    if (existing) return { seq: existing.seq, duplicate: true };
+    const recordedAt = new Date().toISOString();
+    const body = {
+      type: "demo_stock_change",
+      seq: head.seq + 1,
+      shop: statement.shop,
+      item_id: statement.item_id,
+      stock: statement.stock,
+      source: statement.source,
+      changed_at: statement.changed_at,
+      evidence_sha256: evidence,
+      recorded_at: recordedAt,
+    };
+    try {
+      await insertEntry(env, body.seq, body, await entryHash(head.hash, body), recordedAt).run();
+      log("ledger_stock_change_recorded", { shop: body.shop, stock: body.stock, seq: body.seq });
+      return { seq: body.seq, duplicate: false };
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+    }
+  }
+  throw new Error(`No free chain position after ${MAX_ATTEMPTS} attempts.`);
+}
+
+/**
  * Read chain entries after a seq. Return { entries: [{ seq, hash, body }], next }.
  * next is the seq to give as "after" for the next page, or null after the last page.
  */

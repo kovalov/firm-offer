@@ -46,8 +46,10 @@ async function answers(origin) {
  *   test files start the same shop. SHOP_ORIGIN follows the port.
  * :param testClock: Optional. When true, the server reads its time from the x-test-now
  *   header (TEST_CLOCK=1). Only tests use it.
+ * :param ledger: Optional. The name of a Worker in "wrangler dev" (startWorker option "name")
+ *   for the service binding LEDGER. Without it the shop has no ledger binding.
  */
-export async function startShop(site, { inspectorPort, port, testClock = false } = {}) {
+export async function startShop(site, { inspectorPort, port, testClock = false, ledger } = {}) {
   const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
   const configured = new URL(config.environments.local[site]);
   if (port !== undefined) configured.port = String(port);
@@ -79,6 +81,7 @@ export async function startShop(site, { inspectorPort, port, testClock = false }
     "--binding", "OFFER_TTL_MINUTES=30",
     "--binding", "RESERVATION_HOLD_MINUTES=15",
     ...(testClock ? ["--binding", "TEST_CLOCK=1"] : []),
+    ...(ledger ? ["--service", `LEDGER=${ledger}`] : []),
     "--show-interactive-dev-session=false",
   ];
   let log = "";

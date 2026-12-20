@@ -23,6 +23,11 @@
 // A signed "broken" is final. A "broken" with an earlier answered_at replaces a "kept".
 // Only the comparison site gets CORS.
 //
+// POST /ledger/stock-changes { change } takes the shop's signed change of the stock of a demo
+// item (signStockChange in shared/offer.js). A visitor makes it in "Shop owner (demo)" on the
+// shop's page, and the shop's server sends it. It becomes an entry of the hash chain with the
+// source "demo-owner" and changes no count. It gets no CORS: no page sends it.
+//
 // Each recorded promise and each outcome is also an entry of the hash chain
 // (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint
 // the signed head of the chain, GET /ledger/key the ledger's public key. All have CORS *.
@@ -33,13 +38,14 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { signCheckpoint } from "../../shared/ledger-chain.js";
-import { verifyAnswer, verifyEnvelope } from "../../shared/offer.js";
+import { verifyAnswer, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { readLimited } from "./body.js";
-import { appendOutcome, appendPromise, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
+import { appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 export const LEDGER_PREFIX = "/ledger/";
 const ANSWERS_PATH = "/ledger/answers";
+const STOCK_CHANGES_PATH = "/ledger/stock-changes";
 const ENTRIES_PATH = "/ledger/entries";
 const CHECKPOINT_PATH = "/ledger/checkpoint";
 export const KEY_ROUTE = "/ledger/key";
@@ -273,6 +279,21 @@ async function recordAnswer(request, env) {
   return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
 }
 
+async function recordStockChange(request, env) {
+  const read = await readEnvelope(request, {}, "change");
+  if (read.refusal) return read.refusal;
+  const found = await shopKeysFor(read.value, env, {});
+  if (found.refusal) return found.refusal;
+  const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
+  if (result.state !== "changed") return json(422, { error: result.reason });
+  const { statement } = result;
+  if (!demoItems(env).has(`${statement.shop}#${statement.item_id}`)) return json(422, { error: "not_a_demo_item" });
+  if (Math.abs(Date.parse(statement.changed_at) - Date.now()) > ANSWER_CLOCK_SKEW_MS) return json(422, { error: "bad_change_time" });
+  // Keep only the signed envelope, without other fields of the request, as for an answer.
+  const { seq, duplicate } = await appendStockChange(env, { statement, signature: read.value.signature, kid: read.value.kid });
+  return duplicate ? json(200, { seq, duplicate: true }) : json(201, { seq });
+}
+
 /**
  * Return the demo items of DEMO_ITEMS as a set of "<shop origin>#<item id>". A promise for
  * such an item is a demo record: the page, the API, MCP and A2A count it and its outcome
@@ -407,7 +428,7 @@ const READ_ROUTES = {
   [CHECKPOINT_PATH]: (request, env) => readCheckpoint(env),
   [KEY_ROUTE]: (request, env) => readKey(env),
 };
-const WRITE_ROUTES = { [LEDGER_PATH]: recordPromise, [ANSWERS_PATH]: recordAnswer };
+const WRITE_ROUTES = { [LEDGER_PATH]: recordPromise, [ANSWERS_PATH]: recordAnswer, [STOCK_CHANGES_PATH]: recordStockChange };
 
 /**
  * Handle OPTIONS, GET and POST on the paths under /ledger/.

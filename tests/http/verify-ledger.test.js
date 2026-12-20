@@ -11,7 +11,7 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
-import { signAnswer, signStatement } from "../../shared/offer.js";
+import { signAnswer, signStatement, signStockChange } from "../../shared/offer.js";
 import { newRef } from "../../shared/ref.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
 
@@ -191,7 +191,7 @@ describe("scripts/verify-ledger.mjs with a demo item", () => {
       COMPARE_ORIGINS: COMPARE,
       ALLOW_LOCAL_HTTP_SHOPS: "true",
       LEDGER_SIGNING_JWK: JSON.stringify(ledgerJwk),
-      DEMO_ITEMS: `${shop.origin}#echo-mini`,
+      DEMO_ITEMS: `${shop.origin}#echo-mini,${shop.origin}#pulse-mini`,
     });
     dir = await mkdtemp(path.join(os.tmpdir(), "verify-ledger-demo-"));
     keyFile = path.join(dir, "ledger-key.json");
@@ -217,6 +217,18 @@ describe("scripts/verify-ledger.mjs with a demo item", () => {
     const result = await runScript([worker.origin, "--key", keyFile, "--demo-items", `${shop.origin}#echo-mini`]);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.match(result.last, /^OK: 1 entries/);
+  });
+
+  test("a stock change of a listed demo item gives OK, and of an item outside the list FAIL unlisted_demo", async () => {
+    const statement = { v: 1, kind: "demo_stock_change", shop: shop.origin, item_id: "pulse-mini", stock: 5, source: "demo-owner", changed_at: new Date().toISOString() };
+    const change = await signStockChange(statement, shop.jwk, "k1");
+    const response = await fetch(`${worker.origin}/ledger/stock-changes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ change }) });
+    assert.equal(response.status, 201, await response.clone().text());
+    const listed = await runScript([worker.origin, "--key", keyFile, "--demo-items", `${shop.origin}#echo-mini,${shop.origin}#pulse-mini`]);
+    assert.equal(listed.code, 0, listed.stdout + listed.stderr);
+    assert.match(listed.last, /^OK: 2 entries/);
+    const unlisted = await runScript([worker.origin, "--key", keyFile, "--demo-items", `${shop.origin}#echo-mini`]);
+    assert.equal(unlisted.last, "FAIL: unlisted_demo at seq 2");
   });
 
   test("a signed promise marked demo for an item outside the list gives FAIL unlisted_demo", async () => {

@@ -223,3 +223,32 @@ test("a signed checkpoint verifies with the ledger key and fails after a change"
   const otherLog = await signCheckpoint({ ...statement, log: "another-log" }, jwk, "l1");
   assert.deepEqual(await verifyCheckpoint(otherLog, keys), { ok: false, reason: "bad_checkpoint" });
 });
+
+function stockChangeBody(seq, changes = {}) {
+  return {
+    type: "demo_stock_change",
+    seq,
+    shop: VOLTA,
+    item_id: "echo-mini",
+    stock: 1,
+    source: "demo-owner",
+    changed_at: "2026-12-20T10:00:00.000Z",
+    evidence_sha256: "c".repeat(64),
+    recorded_at: "2026-12-20T10:00:01.000Z",
+    ...changes,
+  };
+}
+
+test("a demo stock change is a valid entry and changes no count", async () => {
+  const before = [promiseBody(1, 1), outcomeBody(2, 1, "kept")];
+  const entries = await chain([...before, stockChangeBody(3)]);
+  assert.equal((await verifyChain(entries)).ok, true);
+  assert.deepEqual(replayChain(entries), replayChain(await chain(before)));
+});
+
+test("a demo stock change with another source, level or without evidence is bad", async () => {
+  for (const bad of [{ source: "signed_answer" }, { stock: 2 }, { evidence_sha256: null }, { shop: "" }, { item_id: 5 }]) {
+    const entries = await chain([promiseBody(1, 1), stockChangeBody(2, bad)]);
+    assert.deepEqual(await verifyChain(entries), { ok: false, seq: 2, reason: "bad_stock_change" }, JSON.stringify(bad));
+  }
+});

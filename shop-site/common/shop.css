@@ -100,6 +100,18 @@ main p:last-child { margin-bottom: 0; }
 #catalog-rows tr[data-stock="out"] td:nth-child(3) { color: var(--out-of-stock); }
 #catalog-rows tr[data-stock="out"] td:nth-child(2) { color: var(--muted); }
 
+/* "Shop owner (demo)" of Volta Audio: three levels of stock. */
+.owner-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.owner-buttons button {
+  height: 44px; padding: 0 20px; font: inherit; line-height: 24px; font-weight: 600; border-radius: 8px; cursor: pointer;
+  color: var(--text); background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2);
+  transition: background-color 160ms var(--ease), transform 120ms var(--ease);
+}
+.owner-buttons button:hover:not(:disabled) { background: var(--bg); }
+.owner-buttons button:active:not(:disabled) { transform: scale(0.98); }
+.owner-buttons button:disabled { color: var(--muted); cursor: progress; }
+#owner-status:empty { display: none; }
+
 /* The assistant: the chat stays visible on the page. White text on --ns-primary has at
    least 4.5:1 contrast in each brand. */
 .assistant { margin-top: 0; }

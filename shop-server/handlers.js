@@ -7,12 +7,14 @@
 //   OFFER_TTL_MINUTES  how long an offer stays valid (default 30)
 //   RESERVATION_HOLD_MINUTES  how long a reservation holds one unit (default 15)
 //   TEST_CLOCK         "1" only in tests: the x-test-now header then sets the time
+//   LEDGER             optional: the service binding to the ledger Worker (handleDemoStock)
 //
 // Business endpoints send no CORS headers: only the shop's own bridge, on the same
 // origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
 
-import { signAnswer, signStatement } from "../shared/offer.js";
+import { DEMO_OWNER, DEMO_STOCK_LEVELS, signAnswer, signStatement, signStockChange } from "../shared/offer.js";
 import { newRef, REF_PATTERN } from "../shared/ref.js";
+import { visitorKey } from "../shared/visitor-key.js";
 
 export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
 export const KEY_ID = "k1";
@@ -22,6 +24,10 @@ const MAX_QUERY_LENGTH = 200;
 const MAX_BODY_BYTES = 4096;
 const REF_ATTEMPTS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+// The limits of "Shop owner (demo)": for one visitor and for all visitors together.
+const DEMO_LIMITS = { visitorMinute: 5, visitorDay: 40, allMinute: 20, allDay: 500 };
+const LEDGER_TIMEOUT_MS = 5_000;
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -80,19 +86,20 @@ export function requestTime(request, env) {
 }
 
 /**
- * The SQL expression for the available stock of the item in the current row of "items":
- * the stock minus the reservations that hold a unit now, never below 0. A reservation
- * holds a unit from its created_at until created_at plus the hold time. Parameter ?1 is
- * the start of the hold window (now minus the hold time), as an ISO time.
+ * HELD_UNITS is the SQL expression for the units of the item in the current row of "items"
+ * that reservations hold now. AVAILABLE_STOCK is the stock minus these units, never below 0.
+ * A reservation holds a unit from its created_at until created_at plus the hold time.
+ * Parameter ?1 is the start of the hold window (now minus the hold time), as an ISO time.
  *
  * The window has no upper end. Each request has its own time, and a request that started
  * earlier can write after a request that started later. Its check must count that hold too.
  */
-const AVAILABLE_STOCK = `MAX(0, items.stock - (
+const HELD_UNITS = `(
   SELECT COUNT(*) FROM reservations
   JOIN offers ON offers.ref = reservations.ref
   WHERE json_extract(offers.envelope, '$.statement.item.id') = items.id
-    AND reservations.created_at > ?1))`;
+    AND reservations.created_at > ?1)`;
+const AVAILABLE_STOCK = `MAX(0, items.stock - ${HELD_UNITS})`;
 
 function holdStart(env, now) {
   return new Date(now.getTime() - holdMinutes(env) * 60_000).toISOString();
@@ -136,15 +143,15 @@ export async function handleItems(request, env, now = new Date()) {
 }
 
 /**
- * Read and check a JSON body that must have exactly these keys, each a string.
- * Return the body, or { refusal: Response } for a bad request.
+ * Read and check a JSON body that must have exactly these keys, each a string. types names
+ * the keys with another type, such as { stock: "number" }. Return the body, or { refusal: Response } for a bad request.
  *
  * The request must have the JSON content type. A browser then sends a CORS preflight
  * before a POST from another origin, and the preflight fails, because these endpoints
  * send no CORS headers. So another site's page cannot make offers or reservations
  * through a visitor.
  */
-async function readJsonBody(request, keys) {
+async function readJsonBody(request, keys, types = {}) {
   const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json") return { refusal: error(415, "json_required") };
   const length = Number(request.headers.get("content-length") ?? 0);
@@ -162,7 +169,7 @@ async function readJsonBody(request, keys) {
   const found = Object.keys(body).sort();
   const wanted = [...keys].sort();
   if (found.length !== wanted.length || found.some((key, index) => key !== wanted[index])) return bad;
-  if (wanted.some((key) => typeof body[key] !== "string")) return bad;
+  if (wanted.some((key) => typeof body[key] !== (types[key] ?? "string"))) return bad;
   return body;
 }
 
@@ -321,6 +328,90 @@ export async function handleReserve(request, env, now = new Date()) {
   return refusal((await reserved()) ? "duplicate" : "out_of_stock");
 }
 
+async function demoVisitor(request, now) {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const bytes = new TextEncoder().encode(`${now.toISOString().slice(0, 10)}|${visitorKey(ip)}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Send a signed stock change to the public ledger. The server sends it, not the page, so a
+ * visitor cannot leave it out. Return { recorded: true, seq } or { recorded: false, error }.
+ * A ledger that does not answer does not stop the demo: the shop's own table has the change.
+ */
+async function recordInLedger(env, change) {
+  const failed = (code) => ({ recorded: false, error: code });
+  if (!env.LEDGER) return failed("ledger_unavailable");
+  try {
+    // The service binding goes to the ledger Worker. The Worker reads only the path.
+    const response = await env.LEDGER.fetch("https://firm-offer.pages.dev/ledger/stock-changes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ change }),
+      signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
+    });
+    const body = await response.json();
+    return response.ok ? { recorded: true, seq: body.seq } : failed(String(body.error ?? "ledger_unavailable"));
+  } catch (failure) {
+    console.error(`Stock change not in the ledger: ${failure?.message ?? "unknown"}`);
+    return failed("ledger_unavailable");
+  }
+}
+
+/**
+ * POST /api/demo/stock { item_id, stock }: "Shop owner (demo)" on the shop's page.
+ *
+ * Any visitor can set the stock of a demo item to 0, 1 or 5. stock is the number of units that
+ * a buyer can reserve now: the units that reservations hold stay held and come on top.
+ * The shop signs the change and sends it to the public ledger with the source "demo-owner".
+ * Return 200 { item_id, stock, source, change, ledger }, 403 for another item, 400 for another
+ * number, or 429 with Retry-After over DEMO_LIMITS. A refused change changes nothing.
+ */
+export async function handleDemoStock(request, env, demoItemIds, now = new Date()) {
+  const body = await readJsonBody(request, ["item_id", "stock"], { stock: "number" });
+  if (body.refusal) return body.refusal;
+  const { item_id: itemId, stock } = body;
+  if (!DEMO_STOCK_LEVELS.includes(stock)) return error(400, "bad_request");
+  if (!demoItemIds.includes(itemId)) return error(403, "not_a_demo_item");
+
+  const changedAt = now.toISOString();
+  const change = await signStockChange(
+    { v: 1, kind: "demo_stock_change", shop: shopOrigin(env), item_id: itemId, stock, source: DEMO_OWNER, changed_at: changedAt },
+    readPrivateJwk(env),
+    KEY_ID,
+  );
+  const id = crypto.randomUUID();
+  const visitor = await demoVisitor(request, now);
+  const minuteAgo = new Date(now.getTime() - MINUTE_MS).toISOString();
+  const dayAgo = new Date(now.getTime() - DAY_MS).toISOString();
+  const count = (time, who) => `(SELECT COUNT(*) FROM demo_stock_changes WHERE changed_at > ${time}${who})`;
+  // One batch is one transaction: the limits, the record of the change and the new stock.
+  const [inserted] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO demo_stock_changes (id, item_id, stock, source, visitor, changed_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6
+       WHERE ${count("?7", " AND visitor = ?5")} < ?9 AND ${count("?8", " AND visitor = ?5")} < ?10
+         AND ${count("?7", "")} < ?11 AND ${count("?8", "")} < ?12`,
+    ).bind(
+      id, itemId, stock, DEMO_OWNER, visitor, changedAt, minuteAgo, dayAgo,
+      DEMO_LIMITS.visitorMinute, DEMO_LIMITS.visitorDay, DEMO_LIMITS.allMinute, DEMO_LIMITS.allDay,
+    ),
+    env.DB.prepare(
+      `UPDATE items SET stock = ?2 + ${HELD_UNITS}
+       WHERE id = ?3 AND EXISTS (SELECT 1 FROM demo_stock_changes WHERE demo_stock_changes.id = ?4)`,
+    ).bind(holdStart(env, now), stock, itemId, id),
+  ]);
+  if (inserted.meta.changes !== 1) {
+    const day = await env.DB.prepare(`SELECT ${count("?1", " AND visitor = ?2")} AS mine, ${count("?1", "")} AS everyone`)
+      .bind(dayAgo, visitor)
+      .first();
+    const dayIsOver = day.mine >= DEMO_LIMITS.visitorDay || day.everyone >= DEMO_LIMITS.allDay;
+    return json({ error: "too_many_changes" }, 429, { "retry-after": dayIsOver ? "86400" : "60" });
+  }
+  return json({ item_id: itemId, stock, source: DEMO_OWNER, change, ledger: await recordInLedger(env, change) });
+}
+
 /**
  * GET /.well-known/firm-offer-key.json
  *
@@ -352,16 +443,18 @@ function serverError(failure) {
 
 /**
  * Route a request under /api/ to its handler. An unexpected failure gives 500 JSON.
+ * demoItems: the ids of the items whose stock a visitor can change (handleDemoStock). A shop
+ * without demo items has no such route.
  */
-export async function routeApi(request, env) {
+export async function routeApi(request, env, { demoItems = [] } = {}) {
   try {
-    return await dispatchApi(request, env);
+    return await dispatchApi(request, env, demoItems);
   } catch (failure) {
     return serverError(failure);
   }
 }
 
-async function dispatchApi(request, env) {
+async function dispatchApi(request, env, demoItems) {
   const { pathname } = new URL(request.url);
   const now = requestTime(request, env);
   if (pathname === "/api/items") {
@@ -372,6 +465,9 @@ async function dispatchApi(request, env) {
   }
   if (pathname === "/api/reservations") {
     return request.method === "POST" ? handleReserve(request, env, now) : error(405, "method_not_allowed");
+  }
+  if (pathname === "/api/demo/stock" && demoItems.length > 0) {
+    return request.method === "POST" ? handleDemoStock(request, env, demoItems, now) : error(405, "method_not_allowed");
   }
   const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
   if (match) {
