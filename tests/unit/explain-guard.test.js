@@ -481,7 +481,7 @@ test("a day after a short month name with a full stop is a date", () => {
   assertKept("Volta Audio delivers on Sept. four.", rows);
 });
 
-for (const text of ["It arrives in **three** days.", "It arrives on the **third**.", "You get it **today**.", "It arrives **to**morrow.", "Volta Audio asks **two** euros.", "Volta Audio asks **189** dollars.", "Volta Audio asks __189__ USD.", "Volta Audio asks $**189**.", "Volta Audio asks `ninety-nine` euros."]) {
+for (const text of ["It arrives in **three** days.", "It arrives on the **third**.", "You get it **today**.", "It arrives **to**morrow.", "Volta Audio asks **two** euros.", "Volta Audio asks **189** dollars.", "Volta Audio asks __189__ USD.", "Volta Audio asks $**189**.", "Volta Audio asks `ninety-nine` euros.", "Volta Audio asks PRICE_179.", "Volta Audio asks B**179**.", "Volta Audio asks ninety_nine euros.", "It delivers_tomorrow.", "It comes in_three_days."]) {
   test(`Markdown marks do not hide a number: ${text}`, () => {
     assertReplaced(text);
   });

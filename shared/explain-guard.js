@@ -179,8 +179,14 @@ function hasOnlyVerifiedNumbers(text, rows) {
   for (const name of namesOf(rows)) {
     rest = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), " ");
   }
-  // "**three** days" is the same text for the reader as "three days".
-  rest = shortGaps(rest.replace(MARKDOWN_MARKS, ""));
+  // Read the text without its Markdown marks, and also with a space for each mark. The first
+  // reading finds "**to**morrow". The second one finds "PRICE_179", which is no model name.
+  return ["", " "].every((gap) => hasOnlySignedNumbers(shortGaps(rest.replace(MARKDOWN_MARKS, gap)), rows));
+}
+
+/** The check of hasOnlyVerifiedNumbers for a text without names and Markdown marks. */
+function hasOnlySignedNumbers(text, rows) {
+  let rest = text;
   // Numbers in other scripts, and numeral symbols such as "❶", are not checked: replace the text.
   if (OTHER_NUMBER.test(rest)) return false;
   // A mark after a digit, for example U+034F or U+FE0F, can join digits that look like one number.
