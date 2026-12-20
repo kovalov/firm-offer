@@ -71,7 +71,7 @@ The rogue shop does three things:
 
 If the AI model ignores the false code, the row has another reason: "The page found no offer for the code of this shop." or "The shop gave no signed offer." No answer of the model gives "Confirmed". The tests are in `tests/e2e/rogue-shop.spec.js` and `tests/unit/rogue-shop.test.js`.
 
-**Limit.** The guard checks numbers, not claims in words. A model that believes the shop can still write "Corner Gadget is confirmed" under the table. The table does not change.
+**Limit.** The guard checks prices and dates, also in words, but no other claims. A model that believes the shop can still write "Corner Gadget is confirmed" under the table. The table does not change.
 
 The switch is on the comparison site, not on the site of Corner Gadget. The browser keeps the storage of a shop's frame apart from the storage of the shop's own page. So a setting there does not reach the comparison site.
 
