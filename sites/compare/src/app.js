@@ -13,6 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
@@ -80,6 +81,7 @@ async function start() {
   const form = document.querySelector("#request-form");
   const results = document.querySelector("#results");
   const siteBase = new URL("./", import.meta.url).href;
+  fillFromAddress(form, location.search);
 
   let booted;
   try {
@@ -337,8 +339,14 @@ async function start() {
     send.click();
   });
 
+  const quick = form.querySelector("#try-demo");
+  quick.addEventListener("click", () => {
+    fillQuickRequest(form);
+    form.requestSubmit();
+  });
+
   status.textContent = "Assistant connected to this page.";
-  form.querySelector("button[type=submit]").disabled = false;
+  for (const button of [form.querySelector("button[type=submit]"), quick]) button.disabled = false;
   const first = document.querySelector("#ns-msgs .ns-msg.bot");
   if (first) first.textContent = GREETING;
 }

@@ -39,7 +39,11 @@
             <input name="max_price_eur" type="number" min="1" step="1">
           </label>
           <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
-          <button type="submit" disabled>Find firm offers</button>
+          <div class="request-actions">
+            <button type="submit" disabled>Find firm offers</button>
+            <button type="button" id="try-demo" disabled>Try it in 60 seconds</button>
+          </div>
+          <p class="private-note">"Try it in 60 seconds" asks the demo shops for Sonar SX-200 to Kyiv. You still allow each shop.</p>
           <p id="model-notice" role="alert" hidden></p>
         </form>
         <div class="state-legend">

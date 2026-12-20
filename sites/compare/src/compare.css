@@ -75,7 +75,10 @@ button { font: inherit; }
   background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer;
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
-#request-form button { grid-column: 1 / -1; justify-self: start; }
+.request-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+#request-form #try-demo { color: var(--text); background: var(--card); border-color: rgba(17, 24, 39, 0.2); }
+#request-form #try-demo:hover:not(:disabled) { background: var(--raised); }
+#request-form #try-demo:disabled { color: var(--muted); }
 #request-form button:hover:not(:disabled), #ledger-confirm:hover { background: var(--accent-hover); }
 #request-form button:active:not(:disabled), #ledger-confirm:active { transform: scale(0.98); }
 #request-form button:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
@@ -259,7 +262,7 @@ button { font: inherit; }
   .layout { gap: 24px; }
   section[aria-labelledby="request-heading"], #results, .assistant { padding: 16px; border-radius: 12px; }
   #request-form { grid-template-columns: 1fr; }
-  #request-form button { justify-self: stretch; }
+  #request-form button { flex: 1 1 100%; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
 
   #results-table, #results-table tbody, #results-table tr, #results-table th, #results-table td { display: block; }
