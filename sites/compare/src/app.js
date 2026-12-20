@@ -326,7 +326,9 @@ async function start() {
       showExplanation(results, null);
       request = pendingRequest;
       pendingRequest = null;
-      compared = request ?? { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
+      compared = request
+        ? { product: request.product, city: request.city }
+        : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
       round = pendingRound;
       pendingRound = 1;
       roundBase = round === 2 ? shownRows : null;

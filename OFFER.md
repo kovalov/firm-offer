@@ -148,7 +148,7 @@ The comparison page gives each shop one of three states:
 |---|---|
 | `confirmed` | The shop signed an offer for this item, price, city and date, and the offer is valid now |
 | `out_of_stock` | The shop signed a statement that it has no stock |
-| `unconfirmed` | There is no valid signed offer. The reason says why |
+| `unconfirmed` | There is no valid signed offer for this request. The reason says why |
 
 The reasons of section 6, and six reasons of the comparison page:
 

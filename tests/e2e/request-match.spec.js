@@ -95,7 +95,7 @@ test("a chat message after the form does not keep the city of the form", async (
   await expectRefused(page, "city_mismatch", "The shop's signed offer is for another delivery city.");
 });
 
-test("the model gets the reason and no city", async ({ page }) => {
+test("the model gets the reason", async ({ page }) => {
   await ask(page, { product: "Halo H3", city: "Kyiv" }, { product: "Halo H3", city: "Warsaw" });
   const explainer = page.stubPrompts.map((prompt) => JSON.stringify(prompt)).filter((text) => text.includes("city_mismatch"));
   expect(explainer.length).toBeGreaterThan(0);

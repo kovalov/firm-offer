@@ -29,6 +29,7 @@ test("usual ways to write the product match the signed item", () => {
   const cases = [
     ["Sonar SX-200", SONAR], ["sonar sx200", SONAR], ["SX-200", SONAR], ["  Sonar   SX 200 ", SONAR], ["Sonar SX-200 headphones", SONAR],
     ["Halo H3", HALO], ["halo h3 wireless headphones", HALO], ["Echo Mini", ECHO], ["echo-mini", ECHO], ["Echo Mini speaker", ECHO],
+    ["over-ear headphones", SONAR], ["Sonar over-ear headphones", SONAR], ["noise-cancelling headphones", SONAR],
     // The request names the full id or the full title, with more words around it.
     ["the Echo Mini please", ECHO], ["Sonar SX 200 black", SONAR], ["Halo H3, second hand", HALO],
     // General words name no model, so each item of the shop can match.
@@ -43,7 +44,7 @@ test("an offer for another item is an item_mismatch", () => {
     ["Sonar SX-200", HALO], ["Halo H3", SONAR], ["Pulse Mini", ECHO], ["Echo Mini", { id: "pulse-mini", title: "Pulse Mini Speaker" }],
     ["Drift Buds 3", { id: "drift-buds-2", title: "Drift Buds 2" }], ["Pulse Max", { id: "pulse-mini", title: "Pulse Mini Speaker" }],
     // A part of a model number is another model.
-    ["Sonar SX-20", SONAR], ["SX-2", SONAR], ["Sonar 00", SONAR], ["SX-2000", SONAR], ["Halo H3XL", HALO], ["Sonar SX-200B black", SONAR],
+    ["Sonar SX-20", SONAR], ["SX-2", SONAR], ["Sonar 00", SONAR], ["SX-2000", SONAR], ["Halo H3XL", HALO], ["Halo H3 Pro", HALO], ["Nova Pro Max", { id: "nova-pro", title: "Nova Pro" }], ["Sonar SX-200B black", SONAR],
   ];
   for (const [product, item] of cases) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
 });
@@ -61,8 +62,10 @@ test("cityInText finds the one city that a chat message names", () => {
 });
 
 test("a very long title from a shop does not slow the page", () => {
-  const title = Array.from({ length: 20_000 }, (_, n) => `w${n}`).join(" ");
-  const started = performance.now();
-  assert.equal(requestMismatch({ item: { id: "long", title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
-  assert.ok(performance.now() - started < 1000);
+  const words = Array.from({ length: 200_000 }, (_, n) => `w${n}`).join(" ");
+  for (const title of [words, "(".repeat(200_000), "a ".repeat(500_000)]) {
+    const started = performance.now();
+    assert.equal(requestMismatch({ item: { id: title, title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
+    assert.ok(performance.now() - started < 100);
+  }
 });

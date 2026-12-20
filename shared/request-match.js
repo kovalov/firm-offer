@@ -10,7 +10,18 @@
 const GENERAL_WORDS = new Set([
   "a", "an", "and", "the", "for", "with", "new", "audio", "bluetooth", "wireless", "portable", "over", "on", "in", "ear", "open",
   "headphone", "headphones", "headset", "earphone", "earphones", "earbud", "earbuds", "buds", "speaker", "speakers",
+  "noise", "cancelling", "canceling",
 ]);
+
+// Words that name another model of the same family: "Nova Pro Max" is not "Nova Pro".
+const MODEL_WORDS = new Set(["pro", "max", "plus", "mini", "ultra", "lite"]);
+
+// The page reads only the start of a title or an id. A shop can sign a very long one, and the
+// page must stay fast.
+const MAX_NAME_LENGTH = 200;
+
+const WORD = /[\p{L}\p{N}]+/gu;
+const LETTERS_OR_DIGITS = /\p{L}+|\p{N}+/gu;
 
 /**
  * Return letters and digits only, in lower case, so "SX-200" and "sx200" match. The catalog
@@ -22,19 +33,13 @@ function fold(text) {
 
 /**
  * Return each word of a name and each join of words that stand together, in lower case. word
- * is the pattern of one word. Joins longer than maxLength are left out: a shop can sign a very
- * long title, and the page must stay fast.
+ * is the pattern of one word.
  */
-function nameParts(name, word, maxLength) {
-  const words = String(name).toLowerCase().match(word) ?? [];
+function nameParts(name, word) {
+  const words = name.toLowerCase().match(word) ?? [];
   const parts = new Set();
   for (let start = 0; start < words.length; start += 1) {
-    let part = "";
-    for (let end = start; end < words.length; end += 1) {
-      part += words[end];
-      if (part.length > maxLength) break;
-      parts.add(part);
-    }
+    for (let end = start + 1; end <= words.length; end += 1) parts.add(words.slice(start, end).join(""));
   }
   return parts;
 }
@@ -63,7 +68,8 @@ export function cityInText(text, cities) {
  *    Letters and digits are separate words here, so "SX-200", "sx200" and "SX 200" match
  *    "Sonar SX-200", but "SX-20" does not.
  * 2. The product holds the full id or the full title (without a part in parentheses), with
- *    more words around it, such as "Sonar SX-200 black".
+ *    more words around it, such as "Sonar SX-200 black". None of these words is one of
+ *    MODEL_WORDS that the item does not have.
  * A product of general words only matches each item, so the page shows the signed item in the
  * row. The titles come from the shop: this rule finds a mistake of a shop agent, and it does
  * not prove that a title is true.
@@ -74,11 +80,12 @@ export function cityInText(text, cities) {
 export function requestMismatch(statement, { product, city }) {
   if (city !== null && statement.city !== city) return "city_mismatch";
   if (product === null) return null;
-  const { id, title } = statement.item;
-  const words = String(product).split(/\s+/).map(fold).filter((word) => word !== "");
-  const longest = Math.max(0, ...words.map((word) => word.length));
-  const signed = [title, id].map((name) => nameParts(name, /\p{L}+|\p{N}+/gu, longest));
-  if (words.every((word) => GENERAL_WORDS.has(word) || signed.some((parts) => parts.has(word)))) return null;
-  const asked = nameParts(product, /[\p{L}\p{N}]+/gu, String(product).length);
-  return [id, title.replace(/\([^)]*\)/g, "")].some((name) => asked.has(fold(name))) ? null : "item_mismatch";
+  const [id, title] = [statement.item.id, statement.item.title].map((name) => name.slice(0, MAX_NAME_LENGTH));
+  const asked = product.slice(0, MAX_NAME_LENGTH);
+  const words = asked.toLowerCase().match(WORD) ?? [];
+  const signed = new Set([title, id].flatMap((name) => [...nameParts(name, LETTERS_OR_DIGITS)]));
+  if (words.every((word) => GENERAL_WORDS.has(word) || signed.has(word))) return null;
+  if (words.some((word) => MODEL_WORDS.has(word) && !signed.has(word))) return "item_mismatch";
+  const askedNames = nameParts(asked, WORD);
+  return [id, title.replace(/\([^()]*\)/g, "")].some((name) => askedNames.has(fold(name))) ? null : "item_mismatch";
 }
