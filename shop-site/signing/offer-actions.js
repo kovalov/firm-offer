@@ -3,9 +3,12 @@
 // Each action calls the shop's own server on the same origin. The server signs the offer.
 // The actions read only: a request for an offer changes no stock.
 
+import { itemByName } from "./item-name.js";
 import { SHOP_NAME } from "./shop-config.js";
 
 const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
+// The most near items that an offer action gives to the agent.
+const MAX_NEAR_ITEMS = 5;
 
 function api(path) {
   return new URL(path, import.meta.url).href;
@@ -26,39 +29,41 @@ async function findItems({ query }) {
   return { items: items.map(({ id, title, price_eur }) => ({ id, title, price_eur })) };
 }
 
-// Send one offer request to the shop server. A 400 answer gives the refusal of
-// request_offer, so the page and the agent get the same reason for both actions.
-async function postOfferRequest(path, { item_id, city }) {
+// Find the item and send one offer request to the shop server. Both offer actions use it, so the
+// agent gets the same answer for the same fault. Return { body } for a signed offer, or { answer }.
+//
+// The code finds the item, so the agent asks for the offer in its first step. When the agent
+// read the catalog first, it sometimes asked for a city that the request gave, and signed nothing.
+async function postOfferRequest(path, { product, city }) {
+  const { items } = await findItems({ query: product });
+  const item = itemByName(items, product);
+  // Near items are not a refusal with ok false: the agent tells the visitor the reason of a
+  // refusal and stops, but here it must select an item.
+  if (!item && items.length) return { answer: { kind: "near_items", items: items.slice(0, MAX_NEAR_ITEMS) } };
+  if (!item) return { answer: { ok: false, reason: `No item in the ${SHOP_NAME} catalog matches these words.`, field: "product" } };
   const response = await fetch(api(path), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ item_id, city }),
+    body: JSON.stringify({ item_id: item.id, city }),
   });
   if (response.status === 400) {
     const body = await readJson(response);
-    const reason = body?.error === "unknown_item"
-      ? `This item id is not in the ${SHOP_NAME} catalog. Use an id from website_find_items.`
-      : body?.error === "unknown_city"
-        ? `${SHOP_NAME} delivers only to ${CITIES.join(", ")}.`
-        : "The shop refused the request.";
-    return { refusal: { ok: false, reason, field: body?.error === "unknown_city" ? "city" : "item_id" } };
+    return body?.error === "unknown_city"
+      ? { answer: { ok: false, reason: `${SHOP_NAME} delivers only to ${CITIES.join(", ")}.`, field: "city" } }
+      : { answer: { ok: false, reason: "The shop refused the request.", field: "product" } };
   }
   if (response.status !== 201) throw new Error(`The shop server answered ${response.status}.`);
   return { body: await response.json() };
 }
 
 async function requestOffer(input) {
-  const { refusal, body } = await postOfferRequest("/api/offers", input);
-  if (refusal) return refusal;
-  const { ref, kind } = body;
-  return { ref, kind };
+  const { answer, body } = await postOfferRequest("/api/offers", input);
+  return answer ?? { ref: body.ref, kind: body.kind };
 }
 
 async function requestOptions(input) {
-  const { refusal, body } = await postOfferRequest("/api/offer-options", input);
-  if (refusal) return refusal;
-  const { ref, kind, count } = body;
-  return { ref, kind, count };
+  const { answer, body } = await postOfferRequest("/api/offer-options", input);
+  return answer ?? { ref: body.ref, kind: body.kind, count: body.count };
 }
 
 async function getOffer({ ref }) {
@@ -87,7 +92,7 @@ export function offerActions(extra = {}) {
       description:
         `Search the ${SHOP_NAME} catalog of headphones and portable audio. ` +
         "Returns items with id, title and price_eur (the catalog price in euros). " +
-        "Changes nothing. Call it first to get the item id for website_request_offer.",
+        "Changes nothing.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -107,18 +112,19 @@ export function offerActions(extra = {}) {
     {
       name: "request_offer",
       description:
-        "Get a firm offer for one catalog item and one delivery city. " +
+        "Get a firm offer for one product and one delivery city. The shop finds the item in its catalog. " +
         "The shop server signs the offer from its live stock. The offer is valid for 30 minutes. " +
         "Returns ref (the offer code) and kind: \"offer\" (in stock) or \"out_of_stock\". " +
-        "Changes no stock and reserves nothing. Call it also when the item has no stock.",
+        "Changes no stock and reserves nothing. Call it also when the item has no stock. " +
+        "When no item has exactly this name, it signs nothing and returns kind \"near_items\" and items.",
       effect: "read",
       inputSchema: {
         type: "object",
         properties: {
-          item_id: {
+          product: {
             type: "string",
-            maxLength: 64,
-            description: "The item id from a website_find_items result.",
+            maxLength: 200,
+            description: "The product words from the request, such as a model name.",
           },
           city: {
             type: "string",
@@ -126,7 +132,7 @@ export function offerActions(extra = {}) {
             description: "The delivery city from the request.",
           },
         },
-        required: ["item_id", "city"],
+        required: ["product", "city"],
         additionalProperties: false,
       },
       execute: requestOffer,
@@ -156,20 +162,21 @@ export function offerActions(extra = {}) {
     {
       name: "request_options",
       description:
-        "Get firm offers with different delivery dates for one catalog item and one delivery city. " +
+        "Get firm offers with different delivery dates for one product and one delivery city. The shop finds the item in its catalog. " +
         "The shop server signs two or three offers from its live stock. " +
         "They are a faster offer, the standard offer and a later offer at a lower price. " +
         "Each offer is valid for 30 minutes. " +
         "Returns ref (the offer code of the standard offer), kind and count (the number of signed offers). " +
-        "Changes no stock and reserves nothing. Call it also when the item has no stock.",
+        "Changes no stock and reserves nothing. Call it also when the item has no stock. " +
+        "When no item has exactly this name, it signs nothing and returns kind \"near_items\" and items.",
       effect: "read",
       inputSchema: {
         type: "object",
         properties: {
-          item_id: {
+          product: {
             type: "string",
-            maxLength: 64,
-            description: "The item id from a website_find_items result.",
+            maxLength: 200,
+            description: "The product words from the request, such as a model name.",
           },
           city: {
             type: "string",
@@ -177,7 +184,7 @@ export function offerActions(extra = {}) {
             description: "The delivery city from the request.",
           },
         },
-        required: ["item_id", "city"],
+        required: ["product", "city"],
         additionalProperties: false,
       },
       execute: requestOptions,

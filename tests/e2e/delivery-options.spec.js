@@ -119,9 +119,9 @@ test("round 2 with a deadline picks the express option of Northbeam", async ({ p
   await expect(row(page, NORTHBEAM).locator('[data-cell="price"]')).toHaveAttribute("data-amount-minor", "15700");
 });
 
-// The stub calls optionsRef with the ref and the catalog text that the shop agent read.
-// Northbeam sells Halo H3 at EUR 145: change only its ref, so its set is not found.
-const breakNorthbeam = (ref, catalog) => (catalog.includes("145") ? "AAAAAAAA" : ref);
+// The stub calls optionsRef with the ref and the instructions of the shop agent. Change only the
+// ref of Northbeam, so its set is not found.
+const breakNorthbeam = (ref, instructions) => (instructions.includes("Northbeam Electronics") ? "AAAAAAAA" : ref);
 
 // Replace the values that change from run to run: UUIDs, refs, call ids, invocation
 // numbers and times. UUIDs
@@ -345,7 +345,7 @@ function shopTools(page) {
 function shopPrompts(page) {
   return page.stubPrompts
     .map((body) => ({ tools: (body.tools ?? []).map((tool) => tool.function.name), system: body.messages[0].content }))
-    .filter(({ tools }) => tools.includes("website_find_items"));
+    .filter(({ tools }) => tools.some((name) => /^website_(find_items|request_)/.test(name)));
 }
 
 test("each round asks its own network of the signing shops", async ({ page }) => {

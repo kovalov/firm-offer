@@ -33,7 +33,7 @@
 //               allowance message, so check_site says PASS. This script finds the message in the
 //               output and records a FAIL. A WARN also counts as a failure.
 // --smoke       Also run tests/e2e/smoke-prod.spec.js: one full request on the live sites,
-//               about 13 model calls (about USD 0.003). Prod only. When a signing shop gets
+//               11 to 13 model calls (about USD 0.003). Prod only. When a signing shop gets
 //               an unconfirmed row, the runtime trace goes to <out>/traces (or test-results).
 // --out <folder>  Also write the report as JSON to <folder>/live-check-<UTC time>.json.
 //

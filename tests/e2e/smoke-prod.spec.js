@@ -1,7 +1,7 @@
 // Smoke test on the production sites with the live model (Task 20). It sends one full
 // request from a new browser profile and allows each shop on its consent card.
 // Run it only on purpose: "npx playwright test -c playwright.prod.config.js". Each run
-// makes about 13 model calls through the production proxy. When a signing shop gets an
+// makes 11 to 13 model calls through the production proxy. When a signing shop gets an
 // unconfirmed row, the test writes the runtime trace to SMOKE_TRACE_DIR (or test-results).
 
 import { mkdirSync, writeFileSync } from "node:fs";

@@ -187,7 +187,7 @@ test("resolveRefs never calls a shop that is not allowed", async ({ page }) => {
     await client.connect();
     const created = await client.request("execute", {
       name: "request_offer",
-      args: { item_id: "sx-200", city: "Kyiv" },
+      args: { product: "Sonar SX-200", city: "Kyiv" },
       requestId: crypto.randomUUID(),
     });
     client.dispose();

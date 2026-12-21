@@ -81,7 +81,7 @@ Give your agent network three read actions. Share them through the action bridge
 | Action | What it does |
 |---|---|
 | `find_items { query }` | Searches your catalog |
-| `request_offer { item_id, city }` | Signs a new offer and returns `{ ref, kind }` |
+| `request_offer { product, city }` | Finds the item by its exact name, signs a new offer and returns `{ ref, kind }`. Without an exact name, it signs nothing and returns `{ kind: "near_items", items }` |
 | `get_offer { ref }` | Returns the signed offer |
 
 The definitions are in [`shop-site/signing/offer-actions.js`](shop-site/signing/offer-actions.js). The bridge registers them with `callerOrigins: ["*"]` in [`shop-site/signing/bridge/bridge-actions.js`](shop-site/signing/bridge/bridge-actions.js). The actions only read. Any visitor can get a signed offer, so any site can call them.
@@ -89,8 +89,8 @@ The definitions are in [`shop-site/signing/offer-actions.js`](shop-site/signing/
 Tell your agent to return only the offer code, never a price or a date. The Volta Audio agent ([`sites/shop-volta/src/volta_audio.hocon`](sites/shop-volta/src/volta_audio.hocon)) has these rules:
 
 ```text
-4. Call website_request_offer one time with the item id and the delivery city.
-6. Write the offer code as the last line, in this format: OFFER: <ref>.
+2. Call website_request_offer with the product words and the delivery city from the request.
+5. Write the offer code as the last line, in this format: OFFER: <ref>.
 - Do not state a price or a delivery date. The signed offer gives them.
 ```
 
