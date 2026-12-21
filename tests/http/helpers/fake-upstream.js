@@ -4,6 +4,7 @@
 // of the last message controls the answer:
 //   "net-error"   the server closes the socket and sends no reply.
 //   "status:<n>"  the server answers with HTTP status <n> and a JSON error.
+//   "silent"      the server reads the request and sends nothing until release().
 //   "hold"        the server sends the first chunk, then waits for release().
 //   "cost:<usd>"  the usage chunk has cost_usd "<usd>". The default is "0.000487".
 //   "cut"         the stream closes after the first chunk: no finish reason, usage or [DONE].
@@ -36,6 +37,7 @@ export async function startFakeUpstream() {
       req.socket.destroy();
       return;
     }
+    if (last === "silent") await new Promise((resolve) => holds.push(resolve));
     const status = /^status:(\d{3})$/.exec(last);
     if (status) {
       res.writeHead(Number(status[1]), { "Content-Type": "application/json" });
