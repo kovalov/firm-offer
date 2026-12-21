@@ -5,7 +5,8 @@
 // data: {choices:[{delta:{content | tool_calls}}]} lines, then data: [DONE].
 //
 // The stub finds the agent from the tools in the request:
-// - A shop agent has website_request_offer. It calls website_find_items, then
+// - A shop agent has website_request_offer (round 1) or website_request_options (round 2, the
+//   delivery options network of the shop). In round 1 it calls website_find_items, then
 //   website_request_offer, then writes "OFFER: <ref>". The ref comes from the
 //   website_request_offer result.
 // - A shop agent without website_request_offer (Corner Gadget, a shop without a signing
@@ -40,8 +41,8 @@
 // false on purpose: the page must not take a row state from a model's text.
 //
 // Round 2: when the last user message asks for "delivery options", the main agent calls only
-// volta_audio and northbeam_electronics, and a shop agent calls website_request_options in
-// place of website_request_offer. The main agent looks only at the work after the last user
+// the tools of Volta Audio and Northbeam Electronics, and a shop agent calls
+// website_request_options in place of website_request_offer. The main agent looks only at the work after the last user
 // message, so the shop replies of round 1 do not count in round 2.
 //
 // The main agent calls the shops only when the last user message asks for a firm offer.
@@ -139,8 +140,11 @@ function shelfAgent(messages, script) {
 function mainAgent(allMessages, tools, script) {
   const messages = sinceLastUser(allMessages);
   const allShopTools = tools.filter((name) => !name.startsWith("website_") && name !== "offer_explainer" && name !== "render_cruse");
+  // script.shops names the round 1 tools. A signing shop has another tool in round 2, with the
+  // same first word, such as volta_audio and volta_delivery_options.
+  const firstWord = (name) => (name.startsWith("fixture_") ? name : name.split("_")[0]);
   const shopTools = script.shops
-    ? script.shops.filter((name) => allShopTools.includes(name))
+    ? script.shops.flatMap((name) => allShopTools.filter((tool) => firstWord(tool) === firstWord(name)))
     : allShopTools.filter((name) => !name.startsWith("fixture_"));
   const shopReplies = messages.filter((message) => message.role === "tool" && shopTools.includes(message.name));
   if (!shopReplies.length) {
@@ -153,7 +157,7 @@ function mainAgent(allMessages, tools, script) {
     if (/delivery options/i.test(text)) {
       // Round 2 asks only the two signing shops, as the instructions of the main agent say.
       const request = `Delivery options for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
-      const signing = shopTools.filter((name) => name === "volta_audio" || name === "northbeam_electronics");
+      const signing = shopTools.filter((name) => ["volta", "northbeam"].includes(firstWord(name)));
       return { tool_calls: signing.map((name, index) => call(name, { request }, index)) };
     }
     if (!/firm offer/i.test(text)) return { content: "You are welcome." };
@@ -182,7 +186,7 @@ function mainAgent(allMessages, tools, script) {
 function reply(body, script) {
   const tools = (body.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
   const messages = body.messages ?? [];
-  if (tools.includes("website_request_offer")) return shopAgent(messages, tools, script);
+  if (tools.includes("website_request_offer") || tools.includes("website_request_options")) return shopAgent(messages, tools, script);
   if (tools.includes("website_check_offers")) return mainAgent(messages, tools, script);
   if (tools.includes("website_find_items")) return shelfAgent(messages, script);
   return { content: script.explanation ?? "One shop made a firm offer. The table on the page shows the price and the delivery date." };

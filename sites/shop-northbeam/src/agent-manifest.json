@@ -16,6 +16,20 @@
         "Firm offer for Nova Pro delivered to Warsaw",
         "Do you sell vinyl record players?"
       ]
+    },
+    {
+      "name": "northbeam_delivery_options",
+      "front_man": "northbeam_options_assistant",
+      "hocon": "./northbeam_delivery_options.network.json",
+      "description": "Get delivery options from Northbeam Electronics: signed firm offers for one item with different delivery dates.",
+      "tags": [
+        "agentified-website",
+        "firm-offer"
+      ],
+      "sample_queries": [
+        "Delivery options for Halo H3 delivered to Kyiv",
+        "Delivery options for Sonar SX-200 delivered to Warsaw"
+      ]
     }
   ],
   "llm_router": {

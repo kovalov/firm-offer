@@ -230,7 +230,7 @@ export async function resolveRefs(refs, shops, gate, { now = () => new Date(), o
       if (declined.has(host)) {
         unconfirmed(shop, "consent_declined");
       } else if (allowed.has(host)) {
-        if (events.failed.has(host) || events.failedTools.has(shop.network)) {
+        if (events.failed.has(host) || events.failedTools.has(shop.network) || events.failedTools.has(shop.optionsNetwork)) {
           unconfirmed(shop, "shop_unreachable");
         } else if (events.innerSkips.has(host)) {
           unconfirmed(shop, "skipped_by_runtime");
