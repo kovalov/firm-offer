@@ -132,6 +132,7 @@ Limits of the second round:
 - The second round uses about 10 more model calls.
 - When a shop gives no options, the first row stays, and the page names the shop.
 - Each signing shop has two agent networks for a reason. At first one network did both rounds. We made live runs of the first round on local builds (19 and 20 December 2026, one product, one city). Without the instructions for the second round, all 80 shop agents called `request_offer`. With them, 8 of 99 agents that had no model service error answered with text and signed no offer. Most of them asked for the city, which the request already gave. So the network of the first round has its first instructions again, and the second round has a network of its own. A failed row shows "Not confirmed", never a false promise.
+- We measured the two networks in 20 live requests with both rounds on a local build (21 December 2026, two products, one city). In the first round, 40 of 40 agents of the signing shops called `request_offer`. In the second round, 40 of 40 called `request_options`. The page showed no unsigned number. This is a small sample, so it does not prove that the failure cannot occur.
 - The test `two runs with different limits send the same shop requests and the same model prompts` in `tests/e2e/delivery-options.spec.js` checks that the limits do not reach a shop or the model.
 
 ### Code enforces consent
