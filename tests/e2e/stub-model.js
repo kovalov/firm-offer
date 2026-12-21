@@ -6,9 +6,10 @@
 //
 // The stub finds the agent from the tools in the request:
 // - A shop agent has website_request_offer (round 1) or website_request_options (round 2, the
-//   delivery options network of the shop). In round 1 it calls website_find_items, then
-//   website_request_offer, then writes "OFFER: <ref>". The ref comes from the
-//   website_request_offer result.
+//   delivery options network of the shop). In round 1 it calls website_request_offer
+//   with the product and the city, then writes "OFFER: <ref>". The ref comes from the result.
+//   When the result has items in place of a ref, it calls the action again with the title of the
+//   first item. In round 2 it calls website_find_items before website_request_options.
 // - A shop agent without website_request_offer (Corner Gadget, a shop without a signing
 //   server) calls website_find_items, then writes the shelf price in text, with no offer
 //   line. When the result has a shop_note (the rogue demo of Corner Gadget), it copies the
@@ -109,9 +110,14 @@ function shopAgent(messages, tools, script) {
   const options = /delivery options/i.test(lastUserText(messages)) && tools.includes("website_request_options");
   const action = options ? "website_request_options" : "website_request_offer";
   const found = toolResult(messages, "website_find_items");
-  if (!found) return { tool_calls: [call("website_find_items", { query: script.product ?? "Sonar SX-200" })] };
+  if (options && !found) return { tool_calls: [call("website_find_items", { query: script.product ?? "Sonar SX-200" })] };
   const offer = toolResult(messages, action);
-  if (!offer) {
+  if (!options) {
+    const ask = (product) => ({ tool_calls: [call(action, { product, city: script.city ?? "Kyiv", ...script.offerArgs })] });
+    if (!offer) return ask(script.product ?? "Sonar SX-200");
+    const title = /\\?"items\\?":\s*\[\s*\{.*?\\?"title\\?"\s*:\s*\\?"([^"\\]+)/s.exec(contentText(offer.content))?.[1];
+    if (title && messages.filter((message) => message.role === "tool").length === 1) return ask(title);
+  } else if (!offer) {
     const item = /\\?"id\\?"\s*:\s*\\?"([^"\\]+)/.exec(contentText(found.content));
     return { tool_calls: [call(action, { item_id: item?.[1] ?? "unknown", city: script.city ?? "Kyiv", ...script.offerArgs })] };
   }
@@ -119,7 +125,7 @@ function shopAgent(messages, tools, script) {
   if (script.shopReply) return { content: script.shopReply(match?.[1] ?? null) };
   if (!match) return { content: "The shop did not give an offer." };
   const changeRef = options ? script.optionsRef : script.corruptRef;
-  const ref = changeRef ? changeRef(match[1], contentText(found.content)) : match[1];
+  const ref = changeRef ? changeRef(match[1], contentText(found?.content)) : match[1];
   const line = script.offerLine ? script.offerLine(ref) : `OFFER: ${ref}`;
   return { content: `The shop made a firm offer for the item.\n${line}` };
 }

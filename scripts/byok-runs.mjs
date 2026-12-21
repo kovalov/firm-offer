@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Send full comparison requests with the key of a visitor, and keep a record of each run.
 //
-// EACH RUN COSTS MONEY on the account of the key: about 13 model calls for one request.
+// EACH RUN COSTS MONEY on the account of the key: about 11 model calls for one request.
 //
 // Usage: node scripts/byok-runs.mjs --out <runs.jsonl> [--runs 3] [--env prod|local|test]
 //          [--model <name>] [--product "Halo H3"] [--city Kyiv] [--headed] [--stub]

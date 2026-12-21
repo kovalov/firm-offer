@@ -115,7 +115,7 @@ The answer is the envelope, or `404 {"found": false}`. The reference shop sends 
 
 An agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web) runtime gives two read actions through its action bridge:
 
-- `request_offer { item_id, city }` signs a new offer from live stock and returns `{ ref, kind }`. It changes no stock.
+- `request_offer { product, city }` finds the item by its exact name, signs a new offer from live stock and returns `{ ref, kind }`. It changes no stock. When no item has exactly this name, it signs nothing and returns `{ kind: "near_items", items }`. When no item matches the words, it returns `ok: false` and the reason.
 - `get_offer { ref }` returns the envelope, or `{ "found": false }`. The reference shop lets any origin call it (`callerOrigins: ["*"]`).
 
 The comparison page and the check page read offers only through `get_offer` of the shop's bridge. A shop that has only the GET route can be checked in Node (section 10), but not on these pages.

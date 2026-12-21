@@ -3,9 +3,12 @@
 // Each action calls the shop's own server on the same origin. The server signs the offer.
 // The actions read only: a request for an offer changes no stock.
 
+import { itemByName } from "./item-name.js";
 import { SHOP_NAME } from "./shop-config.js";
 
 const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
+// The most near items that request_offer gives to the agent.
+const MAX_NEAR_ITEMS = 5;
 
 function api(path) {
   return new URL(path, import.meta.url).href;
@@ -47,8 +50,19 @@ async function postOfferRequest(path, { item_id, city }) {
   return { body: await response.json() };
 }
 
-async function requestOffer(input) {
-  const { refusal, body } = await postOfferRequest("/api/offers", input);
+// The code finds the item here, so the agent asks for the offer in its first step. When the agent
+// read the catalog first, it sometimes asked for a city that the request gave, and signed nothing.
+async function requestOffer({ product, city }) {
+  const { items } = await findItems({ query: product });
+  const item = itemByName(items, product);
+  if (!item) {
+    // Near items are not a refusal with ok false: the agent tells the visitor the reason of a
+    // refusal and stops, but here it must select an item.
+    return items.length
+      ? { kind: "near_items", items: items.slice(0, MAX_NEAR_ITEMS) }
+      : { ok: false, reason: `No item in the ${SHOP_NAME} catalog matches these words.`, field: "product" };
+  }
+  const { refusal, body } = await postOfferRequest("/api/offers", { item_id: item.id, city });
   if (refusal) return refusal;
   const { ref, kind } = body;
   return { ref, kind };
@@ -87,7 +101,7 @@ export function offerActions(extra = {}) {
       description:
         `Search the ${SHOP_NAME} catalog of headphones and portable audio. ` +
         "Returns items with id, title and price_eur (the catalog price in euros). " +
-        "Changes nothing. Call it first to get the item id for website_request_offer.",
+        "Changes nothing.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -107,18 +121,19 @@ export function offerActions(extra = {}) {
     {
       name: "request_offer",
       description:
-        "Get a firm offer for one catalog item and one delivery city. " +
+        "Get a firm offer for one product and one delivery city. The shop finds the item in its catalog. " +
         "The shop server signs the offer from its live stock. The offer is valid for 30 minutes. " +
         "Returns ref (the offer code) and kind: \"offer\" (in stock) or \"out_of_stock\". " +
-        "Changes no stock and reserves nothing. Call it also when the item has no stock.",
+        "Changes no stock and reserves nothing. Call it also when the item has no stock. " +
+        "When no item has exactly this name, it signs nothing and returns kind \"near_items\" and items.",
       effect: "read",
       inputSchema: {
         type: "object",
         properties: {
-          item_id: {
+          product: {
             type: "string",
-            maxLength: 64,
-            description: "The item id from a website_find_items result.",
+            maxLength: 200,
+            description: "The product words from the request, such as a model name.",
           },
           city: {
             type: "string",
@@ -126,7 +141,7 @@ export function offerActions(extra = {}) {
             description: "The delivery city from the request.",
           },
         },
-        required: ["item_id", "city"],
+        required: ["product", "city"],
         additionalProperties: false,
       },
       execute: requestOffer,
