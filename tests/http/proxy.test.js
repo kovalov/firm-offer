@@ -328,6 +328,50 @@ describe("model proxy", () => {
   });
 });
 
+describe("model proxy reply log", () => {
+  let worker;
+  before(async () => {
+    worker = await start();
+  });
+
+  /** Send one call, read the full reply, and return the model_reply events that it logged. */
+  async function replyEvents(content) {
+    const mark = worker.log().length;
+    const response = await chat(worker, { content });
+    assert.equal(response.status, 200);
+    await response.text();
+    const events = () => worker.log().slice(mark).split("\n").filter((line) => line.includes('"event":"model_reply"'));
+    const end = Date.now() + 5_000;
+    while (events().length === 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    return events().map((line) => JSON.parse(line.slice(line.indexOf("{"))));
+  }
+
+  test("a full reply logs its finish reason, tokens and length, and not its text", async () => {
+    const mark = worker.log().length;
+    assert.deepEqual(await replyEvents("hello"), [
+      { event: "model_reply", id: null, finish_reason: "stop", completion_tokens: 2, reasoning_tokens: null, content_chars: 12, tool_calls: 0, done: true, stream_error: false },
+    ]);
+    assert.equal(worker.log().slice(mark).includes("second"), false);
+  });
+
+  test("a reply that stops at max_tokens logs the finish reason length", async () => {
+    const [event] = await replyEvents("length");
+    assert.equal(event?.finish_reason, "length");
+  });
+
+  test("a stream that closes early logs no finish reason", async () => {
+    const [event] = await replyEvents("cut");
+    assert.deepEqual([event?.finish_reason, event?.content_chars, event?.done, event?.stream_error], [null, 5, false, false]);
+  });
+
+  test("an error inside the stream sets stream_error, and its text is not in the log", async () => {
+    const mark = worker.log().length;
+    const [event] = await replyEvents("cut-error");
+    assert.equal(event?.stream_error, true);
+    assert.equal(worker.log().slice(mark).includes("fake provider detail"), false);
+  });
+});
+
 describe("model proxy spend cap", () => {
   let worker;
   before(async () => {
