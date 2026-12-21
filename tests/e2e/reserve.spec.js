@@ -199,3 +199,15 @@ test("a reserved row stays reserved after its offer expires", async ({ page }) =
   // The ledger refuses an expired offer, so "Record" is off for it.
   await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeDisabled();
 });
+
+test("the limit of open reservations shows its reason in the window and in the row", async ({ page }) => {
+  const row = await confirmedRow(page);
+  const popup = await openReserveWindow(page, row);
+  await page.context().route(`${VOLTA}/api/reservations`, (route) =>
+    route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "too_many_reservations" }) }));
+  await popup.getByRole("button", { name: "Confirm reservation" }).click();
+  await expect(popup.locator(".reserve-refusal")).toContainText("You already hold several units at Volta Audio.");
+  await popup.getByRole("button", { name: "Close" }).click();
+  await expect(row.locator(".reserve-note")).toHaveAttribute("data-status", "too_many_reservations");
+  await expect(row.locator(".reserve-note")).toContainText("You already hold several units at this shop.");
+});

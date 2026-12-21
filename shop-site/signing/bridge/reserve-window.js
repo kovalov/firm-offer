@@ -17,6 +17,7 @@ const REASONS = {
   expired: "This offer expired. Ask for a new offer on the comparison page.",
   out_of_stock: "This item is out of stock now. Nothing was reserved.",
   duplicate: "This offer is already reserved. One offer gives one reservation.",
+  too_many_reservations: `You already hold several units at ${SHOP_NAME}. Nothing was reserved. Each hold ends after ${HOLD_MINUTES} minutes. Try again then.`,
   unavailable: `${SHOP_NAME} could not make the reservation now. Nothing was reserved. Try again later.`,
 };
 
@@ -111,6 +112,8 @@ async function postReservation(ref) {
   const answer = body?.answer && typeof body.answer === "object" ? { answer: body.answer } : {};
   if (response.status === 201 && typeof body?.reservation_id === "string") return { reservationId: body.reservation_id, ...answer };
   if (response.status === 409 && typeof body?.reason === "string" && REASONS[body.reason]) return { reason: body.reason, ...answer };
+  // Not a signed refusal: the limit of one visitor says nothing about the stock.
+  if (response.status === 429 && body?.error === "too_many_reservations") return { reason: "too_many_reservations" };
   return { reason: "unavailable" };
 }
 

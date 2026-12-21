@@ -6,6 +6,7 @@
 //   SHOP_ORIGIN        the shop's own origin, which goes into each signed statement
 //   OFFER_TTL_MINUTES  how long an offer stays valid (default 30)
 //   RESERVATION_HOLD_MINUTES  how long a reservation holds one unit (default 15)
+//   RESERVATIONS_PER_VISITOR  how many units one visitor can hold at the same time (default 5)
 //   TEST_CLOCK         "1" only in tests: the x-test-now header then sets the time
 //   LEDGER             optional: the service binding to the ledger Worker (handleDemoStock)
 //
@@ -20,6 +21,9 @@ export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
 export const KEY_ID = "k1";
 const DEFAULT_TTL_MINUTES = 30;
 const DEFAULT_HOLD_MINUTES = 15;
+// One visitor cannot hold the whole stock of an item. The "last unit" scenario of README.md
+// needs one hold for each run, and a judge can try several offers.
+const DEFAULT_RESERVATIONS_PER_VISITOR = 5;
 const MAX_QUERY_LENGTH = 200;
 const MAX_BODY_BYTES = 4096;
 const REF_ATTEMPTS = 5;
@@ -60,17 +64,21 @@ function readPrivateJwk(env) {
   return jwk;
 }
 
-function positiveMinutes(value, fallback) {
-  const minutes = Number(value ?? fallback);
-  return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : fallback;
+function positiveInteger(value, fallback) {
+  const number = Number(value ?? fallback);
+  return Number.isSafeInteger(number) && number > 0 ? number : fallback;
 }
 
 function ttlMinutes(env) {
-  return positiveMinutes(env.OFFER_TTL_MINUTES, DEFAULT_TTL_MINUTES);
+  return positiveInteger(env.OFFER_TTL_MINUTES, DEFAULT_TTL_MINUTES);
 }
 
 function holdMinutes(env) {
-  return positiveMinutes(env.RESERVATION_HOLD_MINUTES, DEFAULT_HOLD_MINUTES);
+  return positiveInteger(env.RESERVATION_HOLD_MINUTES, DEFAULT_HOLD_MINUTES);
+}
+
+function reservationsPerVisitor(env) {
+  return positiveInteger(env.RESERVATIONS_PER_VISITOR, DEFAULT_RESERVATIONS_PER_VISITOR);
 }
 
 /**
@@ -101,6 +109,16 @@ const HELD_UNITS = `(
   WHERE json_extract(offers.envelope, '$.statement.item.id') = items.id
     AND reservations.created_at > ?1)`;
 const AVAILABLE_STOCK = `MAX(0, items.stock - ${HELD_UNITS})`;
+
+/**
+ * VISITOR_HOLDS is the SQL expression for the units that one visitor holds now, for all items.
+ * Parameter ?1 is the start of the hold window, as in HELD_UNITS. Parameter ?2 is the visitor
+ * (visitorOfDay). A stock change of a demo item ends its holds, so they do not count here.
+ */
+const VISITOR_HOLDS = `(
+  SELECT COUNT(*) FROM reservation_visitors
+  JOIN reservations ON reservations.id = reservation_visitors.reservation_id
+  WHERE reservation_visitors.visitor = ?2 AND reservations.created_at > ?1)`;
 
 function holdStart(env, now) {
   return new Date(now.getTime() - holdMinutes(env) * 60_000).toISOString();
@@ -399,6 +417,8 @@ export async function handleGetOffer(env, ref) {
  * - "expired": the offer is no longer valid.
  * - "duplicate": the offer has a reservation already. One offer gives one reservation.
  * The request asks for no personal data. A bad request returns 400 and holds nothing.
+ * A visitor who holds RESERVATIONS_PER_VISITOR units gets 429 { error: "too_many_reservations" }.
+ * This answer has no signature: the unit can be available, so it does not break the promise.
  *
  * Each 201 and 409 answer also has "answer": the shop's signed answer (signAnswer in
  * shared/offer.js) with the ref, the reservation id or the reason, and the request time.
@@ -429,12 +449,20 @@ export async function handleReserve(request, env, now = new Date()) {
   // at the same time cannot both take the last unit. The UNIQUE ref stops a second
   // reservation for the same offer.
   const reservationId = `RSV-${newRef()}`;
-  const result = await env.DB.prepare(
-    `INSERT OR IGNORE INTO reservations (id, ref, created_at)
-     SELECT ?2, ?3, ?4 WHERE (SELECT ${AVAILABLE_STOCK} FROM items WHERE id = ?5) > 0`,
-  )
-    .bind(holdStart(env, now), reservationId, ref, now.toISOString(), statement.item.id)
-    .run();
+  // The same statement checks the limit of the visitor. One batch is one transaction, so each
+  // reservation has its visitor.
+  const visitor = await visitorOfDay(request, now);
+  const windowStart = holdStart(env, now);
+  const [result] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO reservations (id, ref, created_at)
+       SELECT ?3, ?4, ?5 WHERE (SELECT ${AVAILABLE_STOCK} FROM items WHERE id = ?6) > 0 AND ${VISITOR_HOLDS} < ?7`,
+    ).bind(windowStart, visitor, reservationId, ref, now.toISOString(), statement.item.id, reservationsPerVisitor(env)),
+    env.DB.prepare(
+      `INSERT INTO reservation_visitors (reservation_id, visitor)
+       SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM reservations WHERE id = ?1)`,
+    ).bind(reservationId, visitor),
+  ]);
   if (result.meta.changes === 1) {
     const answer = await signAnswer(
       { v: 1, kind: "reservation", ref, shop, reservation_id: reservationId, answered_at: answeredAt },
@@ -443,10 +471,18 @@ export async function handleReserve(request, env, now = new Date()) {
     );
     return json({ reservation_id: reservationId, answer }, 201);
   }
-  return refusal((await reserved()) ? "duplicate" : "out_of_stock");
+  if (await reserved()) return refusal("duplicate");
+  const { holds } = await env.DB.prepare(`SELECT ${VISITOR_HOLDS} AS holds`).bind(windowStart, visitor).first();
+  if (holds >= reservationsPerVisitor(env)) {
+    return json({ error: "too_many_reservations" }, 429, { "retry-after": String(holdMinutes(env) * 60) });
+  }
+  return refusal("out_of_stock");
 }
 
-async function demoVisitor(request, now) {
+/**
+ * Return the hash of the UTC day and the network address of the visitor, for the limits.
+ */
+async function visitorOfDay(request, now) {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const bytes = new TextEncoder().encode(`${now.toISOString().slice(0, 10)}|${visitorKey(ip)}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -502,7 +538,7 @@ export async function handleDemoStock(request, env, demoItemIds, waitUntil, now 
     KEY_ID,
   );
   const id = crypto.randomUUID();
-  const visitor = await demoVisitor(request, now);
+  const visitor = await visitorOfDay(request, now);
   const minuteAgo = new Date(now.getTime() - MINUTE_MS).toISOString();
   const dayAgo = new Date(now.getTime() - DAY_MS).toISOString();
   const count = (time, who) => `(SELECT COUNT(*) FROM demo_stock_changes WHERE changed_at > ${time}${who})`;
