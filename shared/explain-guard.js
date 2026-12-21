@@ -62,6 +62,7 @@ const REASON_TEXT = {
   item_mismatch: "the signed offer is for an item that does not match your product",
   key_unavailable: "the key of the shop was not available",
   shop_unreachable: "the shop did not answer",
+  not_asked: "the assistant did not ask this shop",
   consent_declined: "you did not let the site ask this shop",
   skipped_by_runtime: "the assistant did not get to this shop in time",
 };

@@ -69,6 +69,8 @@ test("one full request on the live sites gives a table with three rows and a cle
   }
   expect(shown.map((row) => row.shop).sort()).toEqual(Object.keys(SHOPS).sort());
   for (const row of shown) expect(STATES).toContain(row.state);
+  // The table shows a shop that the model left out as "not_asked". The model must ask all shops.
+  await expect(page.locator('#results-rows tr[data-reason="not_asked"]')).toHaveCount(0);
   // A used-up allowance is an HTTP 200, so it gives no console error. The notice shows it.
   await expect(page.locator("#model-notice")).toBeHidden();
   expect(await page.locator("#agent-app").textContent()).not.toContain("Skipped");
