@@ -59,6 +59,8 @@ const NETWORKS = {
   northbeam: "northbeam_electronics",
   corner: "corner_gadget",
 };
+// The second network of each signing shop, for the delivery options round.
+const OPTIONS_NETWORKS = { volta: "volta_delivery_options", northbeam: "northbeam_delivery_options" };
 const SHOPS = ["volta", "northbeam", "corner"];
 const SPEND_WARN_USD = 15;
 const CHECK_PARTNER = path.join(ROOT, "vendor/agentic-web/skills/agentify-website/scripts/check_partner.mjs");
@@ -212,10 +214,11 @@ function run(command, args, options = {}) {
 
 function checkPartners() {
   for (const shop of SHOPS) {
-    const target = `${PROD[shop]}/${NETWORKS[shop]}`;
-    const { code, output } = run(process.execPath, [CHECK_PARTNER, target, "--origin", PROD.compare]);
-    const line = output.trim().split("\n").at(-1) ?? "";
-    record(`check_partner ${shop}`, code === 0, line);
+    for (const network of [NETWORKS[shop], OPTIONS_NETWORKS[shop]].filter(Boolean)) {
+      const { code, output } = run(process.execPath, [CHECK_PARTNER, `${PROD[shop]}/${network}`, "--origin", PROD.compare]);
+      const line = output.trim().split("\n").at(-1) ?? "";
+      record(`check_partner ${shop} ${network}`, code === 0, line);
+    }
   }
 }
 

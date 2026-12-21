@@ -16,6 +16,20 @@
         "Firm offer for Drift Buds 2 to Lviv",
         "Do you sell vinyl record players?"
       ]
+    },
+    {
+      "name": "volta_delivery_options",
+      "front_man": "volta_options_assistant",
+      "hocon": "./volta_delivery_options.network.json",
+      "description": "Get delivery options from Volta Audio: signed firm offers for one item with different delivery dates.",
+      "tags": [
+        "agentified-website",
+        "firm-offer"
+      ],
+      "sample_queries": [
+        "Delivery options for Halo H3 delivered to Kyiv",
+        "Delivery options for Sonar SX-200 delivered to Warsaw"
+      ]
     }
   ],
   "llm_router": {

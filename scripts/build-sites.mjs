@@ -13,7 +13,8 @@
 //    "shared": true in sites.config.json also gets the modules of shared/ in dist/shared/.
 // 3. Adds the manifest fields that build_network.mjs at the pinned commit requires
 //    (llm_router.byok_router, linking, agent_mcp, actions.bridge), when the site has a manifest.
-// 4. Runs build_network.mjs for each network in the manifest.
+// 4. Runs build_network.mjs for each network in the manifest. A site can have
+//    two networks with different actions of actions.agentTools (buildNetwork).
 // 5. Writes links.json (when src/ has none) and _headers.
 //
 // In the "test" environment, a site with "testShops": true in sites.config.json (the
@@ -25,7 +26,8 @@
 // that tool. Other environments never get the test shops.
 
 import { spawnSync } from "node:child_process";
-import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { environmentOrigins } from "./origins.mjs";
 import { SKILL_DIR } from "./runtime-pin.mjs";
@@ -122,6 +124,69 @@ function completeManifest(manifest, protocol) {
   return manifest;
 }
 
+/**
+ * Run build_network.mjs for one network of a site.
+ *
+ * build_network.mjs builds only the first network of a manifest, and it refuses an action in
+ * actions.agentTools that no agent of this network lists. So a site with two networks builds
+ * each one in a copy of dist/, with a manifest that has this network only and the actions that
+ * its agents list. The first network gives all files of the build. From another network, only
+ * <network>.network.json goes into dist/. The published manifest keeps all networks and actions,
+ * and checkAgentTools makes sure that an agent of some network lists each action.
+ *
+ * Return the names of the tools that the agents of the network list.
+ */
+async function buildNetwork(name, protocol, distDir, network, source, first) {
+  const hocon = `${network.name}.hocon`;
+  const config = parseHocon(await readFile(path.join(distDir, hocon), "utf8"));
+  const listed = new Set((config.tools ?? []).flatMap((agent) => agent.tools ?? []));
+  const many = source.networks.length > 1;
+  const buildDir = many ? await mkdtemp(path.join(os.tmpdir(), "firm-offer-build-")) : distDir;
+  try {
+    if (many) {
+      await cp(distDir, buildDir, { recursive: true });
+      const manifest = structuredClone(source);
+      manifest.networks = [network];
+      if (manifest.actions?.agentTools) {
+        manifest.actions.agentTools = manifest.actions.agentTools.filter((action) => listed.has(`website_${action}`));
+      }
+      await writeFile(path.join(buildDir, "agent-manifest.json"), `${JSON.stringify(completeManifest(manifest, protocol), null, 2)}\n`);
+    }
+    const result = spawnSync(
+      process.execPath,
+      [path.resolve(SKILL_DIR, "scripts/build_network.mjs"), hocon, "--manifest", "agent-manifest.json"],
+      { cwd: buildDir, encoding: "utf8" },
+    );
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    if (result.status !== 0) {
+      throw new Error(`${name}: build_network.mjs failed for ${network.name} with exit code ${result.status}.`);
+    }
+    if (many && first) {
+      const published = await readFile(path.join(distDir, "agent-manifest.json"));
+      await cp(buildDir, distDir, { recursive: true });
+      await writeFile(path.join(distDir, "agent-manifest.json"), published);
+      // build_network.mjs copies manifest.linking to this file. It must name all networks too.
+      const { linking } = JSON.parse(published);
+      await writeFile(path.join(distDir, `.well-known/${protocol}.json`), `${JSON.stringify(linking, null, 2)}\n`);
+    } else if (many) {
+      await cp(path.join(buildDir, `${network.name}.network.json`), path.join(distDir, `${network.name}.network.json`));
+    }
+  } finally {
+    if (many) await rm(buildDir, { recursive: true, force: true });
+  }
+  return listed;
+}
+
+/** Stop when no agent of any network lists an action of actions.agentTools. */
+function checkAgentTools(name, manifest, listedByNetwork) {
+  for (const action of manifest.actions?.agentTools ?? []) {
+    if (!listedByNetwork.some((listed) => listed.has(`website_${action}`))) {
+      throw new Error(`${name}: actions.agentTools lists ${action}, but no agent of any network lists website_${action} in its tools.`);
+    }
+  }
+}
+
 function headersFor(manifest) {
   const corsPaths = ["/agent-manifest.json", "/links.json", "/agent-mcp.json", "/.well-known/*"];
   for (const network of manifest?.networks ?? []) {
@@ -211,24 +276,18 @@ async function buildSite(name, site, origins, testShops = []) {
   const manifestFile = path.join(distDir, "agent-manifest.json");
   let manifest = null;
   if (await exists(manifestFile)) {
-    manifest = completeManifest(JSON.parse(await readFile(manifestFile, "utf8")), site.protocol);
+    const source = JSON.parse(await readFile(manifestFile, "utf8"));
+    manifest = completeManifest(structuredClone(source), site.protocol);
     await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
-    for (const network of manifest.networks ?? []) {
+    const listedByNetwork = [];
+    for (const [index, network] of (source.networks ?? []).entries()) {
       const hocon = path.join(distDir, `${network.name}.hocon`);
       if (!(await exists(hocon))) {
         throw new Error(`${name}: the manifest names network "${network.name}", but ${distDir}/${network.name}.hocon does not exist after the copy of ${srcDir} and its shop layers.`);
       }
-      const result = spawnSync(
-        process.execPath,
-        [path.resolve(SKILL_DIR, "scripts/build_network.mjs"), `${network.name}.hocon`, "--manifest", "agent-manifest.json"],
-        { cwd: distDir, encoding: "utf8" },
-      );
-      process.stdout.write(result.stdout);
-      process.stderr.write(result.stderr);
-      if (result.status !== 0) {
-        throw new Error(`${name}: build_network.mjs failed for ${network.name} with exit code ${result.status}.`);
-      }
+      listedByNetwork.push(await buildNetwork(name, site.protocol, distDir, network, source, index === 0));
     }
+    checkAgentTools(name, manifest, listedByNetwork);
   } else {
     console.log(
       `NOTE: ${name}: ${hasSource ? `${srcDir} has no agent-manifest.json` : `${srcDir} does not exist`}. ` +

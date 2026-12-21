@@ -333,3 +333,52 @@ for (const width of [375, 1280]) {
     await context.close();
   });
 }
+
+// The network of each shop call of this page's front agent since the page opened, in order.
+function shopTools(page) {
+  return page.evaluate(() => window.__nsweb.trace.events
+    .filter((event) => event.kind === "tool" && event.phase === "end" && event.origin === location.host && !event.tool.startsWith("website_") && event.tool !== "offer_explainer")
+    .map((event) => event.tool));
+}
+
+// The tool names and the instructions that the shop agents got, from the captured model calls.
+function shopPrompts(page) {
+  return page.stubPrompts
+    .map((body) => ({ tools: (body.tools ?? []).map((tool) => tool.function.name), system: body.messages[0].content }))
+    .filter(({ tools }) => tools.includes("website_find_items"));
+}
+
+test("each round asks its own network of the signing shops", async ({ page }) => {
+  await roundOne(page);
+  expect((await shopTools(page)).sort()).toEqual(["corner_gadget", "northbeam_electronics", "volta_audio"]);
+  // The round 1 agent of a shop does not know the delivery options: they made it ask for the
+  // city that the request gives.
+  for (const { tools, system } of shopPrompts(page)) {
+    expect(system).not.toMatch(/delivery options/i);
+    expect(tools).not.toContain("website_request_options");
+  }
+
+  page.stubPrompts.length = 0;
+  await roundTwo(page);
+  expect((await shopTools(page)).slice(3).sort()).toEqual(["northbeam_delivery_options", "volta_delivery_options"]);
+  for (const { tools } of shopPrompts(page)) {
+    expect(tools).toContain("website_request_options");
+    expect(tools).not.toContain("website_request_offer");
+  }
+
+  // The next request from the form is round 1 again.
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await answerCards(page);
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+  expect((await shopTools(page)).slice(5).sort()).toEqual(["corner_gadget", "northbeam_electronics", "volta_audio"]);
+});
+
+test("a delivery options network that fails keeps the round 1 row", async ({ page, context }) => {
+  await context.route(`${VOLTA}/volta_delivery_options.network.json`, (route) => route.fulfill({ status: 500, body: "" }));
+  await roundOne(page);
+  const ref = await row(page, VOLTA).getAttribute("data-ref");
+  await roundTwo(page);
+  await expect(row(page, VOLTA)).toHaveAttribute("data-ref", ref);
+  await expect(page.locator("#results-status")).toContainText("No checked delivery options from Volta Audio");
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-options", "3");
+});

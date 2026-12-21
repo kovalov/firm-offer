@@ -13,6 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { installOptionsNetworks } from "./options-networks.js";
 import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
@@ -107,6 +108,7 @@ async function start() {
     ? installRogueDemo({ network: engine.top.network, frontAgent: FRONT_AGENT, shops: SHOPS, results })
     : null;
   const shops = rogue?.shops ?? SHOPS;
+  const setAgentRound = installOptionsNetworks({ network: engine.top.network, frontAgent: FRONT_AGENT, shops });
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
   installModelNotice(trace, document.querySelector("#model-notice"), document.querySelector("#ns-newchat"));
@@ -353,6 +355,8 @@ async function start() {
         : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
       round = pendingRound;
       pendingRound = 1;
+      // The runtime sends this event before it reads the tools of the front agent.
+      setAgentRound(round);
       roundBase = round === 2 ? shownRows : null;
       updateOptionsButton();
       if (!request) {
