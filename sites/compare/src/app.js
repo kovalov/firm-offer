@@ -8,6 +8,7 @@
 // guardExplanation removed any number that the page did not check. When the guard
 // replaced the answer, the chat bubble of the answer gets the same checked text.
 
+import { asksForOptions, namesShop, sameOffers } from "./chat-request.js";
 import { installConsentGate } from "./consent-gate.js";
 import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
@@ -119,11 +120,16 @@ async function start() {
   // typed in the chat has no form data.
   let request = null;
   let pendingRequest = null;
+  // The text that the page sends with pendingRequest and pendingRound. When the runtime did not
+  // take that message, the next message has another text and must not get them.
+  let pendingText = null;
+  // The text of the current message.
+  let messageText = "";
   // What the page compares with each signed offer. For a message typed in the chat the page
   // knows only a city that the message names.
   let compared = { product: null, city: null };
   // The round of the current message: 1 for a form or chat request, 2 for the delivery
-  // options that the "Ask for delivery options" button asks for. Only the button sets 2.
+  // options that the "Ask for delivery options" button or a chat message asks for.
   let round = 1;
   let pendingRound = 1;
   // The rows of the table when round 2 started. Round 2 merges its options into them.
@@ -180,7 +186,18 @@ async function start() {
     if (key === shownKey) return shownRows;
     const started = message;
     const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
-    if (rows.size > 0 && started === message && round === 2 && roundBase) {
+    if (rows.size > 0 && started === message && round === 2 && !request && !sameOffers(roundBase, rows)) {
+      // The buyer typed the request for delivery options, and the table shows other offers or
+      // none. So these rows make a new table, with one option for each shop that has a set.
+      const fresh = new Map([...rows].map(([origin, { options, ...row }]) => [origin, row]));
+      shownRequest = { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
+      shownLimits = { deadline: null, maxPriceMinor: null };
+      const merged = mergeOptionRows(fresh, rows, shownLimits, new Set());
+      shownKey = key;
+      showTable(merged.rows);
+      return merged.rows;
+    }
+    if (rows.size > 0 && started === message && round === 2) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
       // to a checked option of its set (mergeOptionRows in compare.js). A "not asked" row takes
       // any row of round 2 (withAskedLater in unasked-shops.js).
@@ -348,13 +365,16 @@ async function start() {
       limited = false;
       stopBubbleWait();
       showExplanation(results, null);
-      request = pendingRequest;
+      messageText = String(detail.input ?? "");
+      const fromPage = pendingText !== null && messageText.trim() === pendingText.trim();
+      request = fromPage ? pendingRequest : null;
+      round = fromPage ? pendingRound : asksForOptions(messageText) ? 2 : 1;
       pendingRequest = null;
+      pendingText = null;
+      pendingRound = 1;
       compared = request
         ? { product: request.product, city: request.city }
         : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
-      round = pendingRound;
-      pendingRound = 1;
       // The runtime sends this event before it reads the tools of the front agent.
       setAgentRound(round);
       roundBase = round === 2 ? shownRows : null;
@@ -381,8 +401,9 @@ async function start() {
           }
           // Wait for the end of the message, because a model can ask the shops one at a time. The
           // end can also be an error or a limit: the assistant did not ask the other shops then
-          // too. The form asks all shops. Round 2 and a chat message can ask some of them.
-          if (round === 1 && request) {
+          // too. The form asks all shops, and so does a chat message that names no shop. Round 2
+          // asks only the signing shops.
+          if (round === 1 && (request || !namesShop(messageText, shops))) {
             const full = addUnaskedShops(shownRows, shops);
             if (full.size > shownRows.size) showTable(full);
           }
@@ -437,6 +458,7 @@ async function start() {
     engine.slyData.deadline = shownLimits.deadline;
     engine.slyData.max_price_eur = shownLimits.maxPriceMinor === null ? null : shownLimits.maxPriceMinor / 100;
     input.value = `Ask the shops for delivery options for ${shownRequest.product} delivered to ${shownRequest.city}.`;
+    pendingText = input.value;
     send.click();
   });
   // The button is usable only while the runtime waits for a message (its Send button).
@@ -473,6 +495,7 @@ async function start() {
     engine.slyData.deadline = values.deadline;
     engine.slyData.max_price_eur = values.maxPriceEur;
     input.value = `Find firm offers for ${values.product} delivered to ${values.city}.`;
+    pendingText = input.value;
     send.click();
   });
 

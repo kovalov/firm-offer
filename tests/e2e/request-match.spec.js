@@ -61,8 +61,10 @@ async function chat(page, text, script) {
   await page.locator("#ns-input").fill(text);
   await page.locator("#ns-send").click();
   await page.locator("#agent-app .ns-consent").getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.locator("#results-rows tr")).toHaveCount(1);
   await expect(page.locator("#ns-send")).toHaveText("Send");
+  // The message names no shop, so the two shops that the assistant did not ask show too.
+  await expect(page.locator('#results-rows tr[data-reason="not_asked"]')).toHaveCount(2);
+  await expect(page.locator("#results-rows tr")).toHaveCount(3);
   return page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
 }
 
