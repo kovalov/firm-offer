@@ -119,3 +119,94 @@ test("scanner gives the same result for every split of the byte stream", async (
     }),
   );
 });
+
+function replyOf(chunks) {
+  const scanner = createUsageScanner();
+  for (const chunk of chunks) scanner.push(typeof chunk === "string" ? encoder.encode(chunk) : chunk);
+  scanner.finish();
+  return scanner.reply();
+}
+
+const finishChunk = (reason) => ({ choices: [{ index: 0, delta: {}, finish_reason: reason }] });
+
+test("reply gives the finish reason, the token counts and the text length of a full answer", () => {
+  const usage = { ...otariUsage, completion_tokens_details: { reasoning_tokens: 145, text_tokens: 164 } };
+  const chunks = [{ id: "chatcmpl-1", ...contentChunk("Hello") }, contentChunk(" there"), finishChunk("stop"), usageChunk(usage)];
+  assert.deepEqual(replyOf([sse(chunks)]), {
+    id: "chatcmpl-1",
+    finishReason: "stop",
+    completionTokens: 309,
+    reasoningTokens: 145,
+    contentChars: 11,
+    toolCalls: 0,
+    done: true,
+    streamError: false,
+  });
+});
+
+test("reply shows a stream that ends before the finish reason", () => {
+  assert.deepEqual(replyOf([sse([contentChunk("Which city should it")], { done: false })]), {
+    id: null,
+    finishReason: null,
+    completionTokens: null,
+    reasoningTokens: null,
+    contentChars: 20,
+    toolCalls: 0,
+    done: false,
+    streamError: false,
+  });
+});
+
+test("reply counts each tool call one time", () => {
+  const piece = (index, fn, id) => ({ choices: [{ index: 0, delta: { tool_calls: [{ index, ...(id ? { id } : {}), function: fn }] } }] });
+  const reply = replyOf([
+    sse([
+      piece(0, { name: "website_find_items", arguments: "" }, "call_a"),
+      piece(0, { arguments: '{"query":' }),
+      piece(0, { arguments: '"Halo H3"}' }),
+      piece(1, { name: "website_get_offer", arguments: "{}" }, "call_b"),
+      finishChunk("tool_calls"),
+    ]),
+  ]);
+  assert.equal(reply.toolCalls, 2);
+  assert.equal(reply.finishReason, "tool_calls");
+});
+
+test("reply shows an error object inside the stream, without its text", () => {
+  const reply = replyOf([sse([contentChunk("Which"), { error: { message: "secret detail" } }])]);
+  assert.equal(reply.streamError, true);
+  assert.equal(JSON.stringify(reply).includes("secret detail"), false);
+});
+
+test("reply ignores fields of the wrong type and cuts long strings", () => {
+  const reply = replyOf([
+    sse([
+      { id: "x".repeat(500), choices: [{ index: 0, delta: { content: 7, tool_calls: "no" }, finish_reason: "r".repeat(500) }] },
+      null,
+      { choices: [null], usage: { completion_tokens: "many", completion_tokens_details: "none" } },
+      { choices: "no", id: 5 },
+    ]),
+  ]);
+  assert.equal(reply.id.length, 100);
+  assert.equal(reply.finishReason.length, 100);
+  assert.equal(reply.contentChars, 0);
+  assert.equal(reply.toolCalls, 0);
+  assert.equal(reply.completionTokens, null);
+  assert.equal(reply.reasoningTokens, null);
+});
+
+test("reply is the same for every split of the byte stream", async () => {
+  const texts = fc.array(fc.string({ unit: "grapheme", maxLength: 20 }), { maxLength: 5 });
+  await fc.assert(
+    fc.property(texts, fc.constantFrom("stop", "length"), fc.constantFrom("\n", "\r\n"), fc.array(fc.nat(), { maxLength: 12 }), (parts, reason, eol, cuts) => {
+      const bytes = encoder.encode(sse([...parts.map(contentChunk), finishChunk(reason), usageChunk(otariUsage)], { eol }));
+      const points = [...new Set(cuts.map((cut) => cut % (bytes.length + 1)))].sort((a, b) => a - b);
+      const pieces = [...points, bytes.length].map((end, i) => bytes.slice(points[i - 1] ?? 0, end));
+      const reply = replyOf(pieces);
+      assert.equal(reply.contentChars, parts.join("").length);
+      assert.equal(reply.finishReason, reason);
+      assert.equal(reply.completionTokens, 309);
+      assert.equal(reply.done, true);
+    }),
+  );
+});

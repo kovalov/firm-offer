@@ -1,4 +1,5 @@
-// Read the model cost from an OpenAI-format server-sent event (SSE) stream.
+// Read the model cost, and how the reply ended, from an OpenAI-format server-sent event
+// (SSE) stream.
 //
 // The model router sends a chunk with "usage" near the end of the stream when the
 // request has stream_options.include_usage = true. Otari puts the cost in
@@ -8,6 +9,8 @@
 
 const MICROS_PER_USD = 1_000_000;
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
+// The longest string from the stream that reply() returns.
+const MAX_STRING = 100;
 
 /**
  * Convert a cost in US dollars to micro-USD.
@@ -34,23 +37,63 @@ function costOf(usage) {
   return fromCost ?? parseCostMicros(usage.estimated_cost);
 }
 
+function shortString(value) {
+  return typeof value === "string" && value ? value.slice(0, MAX_STRING) : null;
+}
+
+function tokenCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 /**
  * Make a scanner that reads the stream one chunk at a time.
  *
  * push(bytes) takes each Uint8Array chunk as it arrives. A chunk can end in the middle
  * of a line or of a UTF-8 character. finish() reads the last line and gives the result:
  * { costMicros, sawUsage }. costMicros is from the last usage chunk, or null.
+ *
+ * Call reply() after finish(). It tells how the reply ended, without the text of the reply:
+ *   id                the id of the reply at the router, or null.
+ *   finishReason      the last finish reason, such as "stop" or "length", or null.
+ *   completionTokens  the tokens of the reply, or null.
+ *   reasoningTokens   the part of completionTokens that the model used to think, or null.
+ *   contentChars      the length of the text, as the runtime counts it (contentChars).
+ *   toolCalls         the number of tool calls.
+ *   done              true when the stream had the [DONE] line.
+ *   streamError       true when the stream had an error object. The runtime ignores it.
  */
 export function createUsageScanner() {
   const decoder = new TextDecoder();
   let buffer = "";
   let costMicros = null;
   let sawUsage = false;
+  const reply = {
+    id: null,
+    finishReason: null,
+    completionTokens: null,
+    reasoningTokens: null,
+    contentChars: 0,
+    toolCalls: 0,
+    done: false,
+    streamError: false,
+  };
+
+  function readReply(event) {
+    reply.id ??= shortString(event.id);
+    if (event.error) reply.streamError = true;
+    const choice = event.choices?.[0];
+    reply.finishReason = shortString(choice?.finish_reason) ?? reply.finishReason;
+    const { content, tool_calls: pieces } = choice?.delta ?? {};
+    if (typeof content === "string") reply.contentChars += content.length;
+    // Only the first piece of a tool call has the name of the function.
+    if (Array.isArray(pieces)) reply.toolCalls += pieces.filter((piece) => piece?.function?.name).length;
+  }
 
   function readLine(line) {
     if (line.endsWith("\r")) line = line.slice(0, -1);
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
+    if (data === "[DONE]") reply.done = true;
     if (!data || data === "[DONE]") return;
     let event;
     try {
@@ -58,9 +101,13 @@ export function createUsageScanner() {
     } catch {
       return;
     }
-    if (event && typeof event.usage === "object" && event.usage !== null) {
+    if (event === null || typeof event !== "object") return;
+    readReply(event);
+    if (typeof event.usage === "object" && event.usage !== null) {
       sawUsage = true;
       costMicros = costOf(event.usage);
+      reply.completionTokens = tokenCount(event.usage.completion_tokens);
+      reply.reasoningTokens = tokenCount(event.usage.completion_tokens_details?.reasoning_tokens);
     }
   }
 
@@ -84,6 +131,9 @@ export function createUsageScanner() {
       readLine(buffer);
       buffer = "";
       return { costMicros, sawUsage };
+    },
+    reply() {
+      return { ...reply };
     },
   };
 }

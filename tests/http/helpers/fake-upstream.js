@@ -6,6 +6,9 @@
 //   "status:<n>"  the server answers with HTTP status <n> and a JSON error.
 //   "hold"        the server sends the first chunk, then waits for release().
 //   "cost:<usd>"  the usage chunk has cost_usd "<usd>". The default is "0.000487".
+//   "cut"         the stream closes after the first chunk: no finish reason, usage or [DONE].
+//   "cut-error"   as "cut", with an error object as the last event.
+//   "length"      the finish reason is "length", as when the reply reaches max_tokens.
 // The usage chunk is sent only when the request has stream_options.include_usage = true,
 // as Otari does. The usage line is sent in two writes, so a reader must join the parts.
 
@@ -47,7 +50,12 @@ export async function startFakeUpstream() {
     if (last === "hold") {
       await new Promise((resolve) => holds.push(resolve));
     }
-    res.write(event({ choices: [{ index: 0, delta: { content: " second" }, finish_reason: "stop" }] }));
+    if (last === "cut" || last === "cut-error") {
+      res.end(last === "cut-error" ? event({ error: { message: "fake provider detail" } }) : undefined);
+      return;
+    }
+    const finishReason = last === "length" ? "length" : "stop";
+    res.write(event({ choices: [{ index: 0, delta: { content: " second" }, finish_reason: finishReason }] }));
     if (body?.stream_options?.include_usage === true) {
       const usage = event({
         choices: [],

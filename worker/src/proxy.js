@@ -145,10 +145,25 @@ async function addSpend(env, micros) {
   await env.DB.prepare("UPDATE spend SET total_micro_usd = total_micro_usd + ?1 WHERE id = 1").bind(micros).run();
 }
 
+/** Log how a reply ended, without its text. A reply that stops in mid-sentence shows why here. */
+function logReply({ id, finishReason, completionTokens, reasoningTokens, contentChars, toolCalls, done, streamError }) {
+  log("model_reply", {
+    id,
+    finish_reason: finishReason,
+    completion_tokens: completionTokens,
+    reasoning_tokens: reasoningTokens,
+    content_chars: contentChars,
+    tool_calls: toolCalls,
+    done,
+    stream_error: streamError,
+  });
+}
+
 /**
  * Copy the router's stream to the client without buffering, and read the cost on the way.
  * The spend is written before the client stream closes, so a client that has read the
- * whole reply sees the new spend.
+ * whole reply sees the new spend. When the connection to the router breaks, or the client
+ * stops reading, flush() does not run: then there is no model_reply event and no cost.
  */
 function meterStream(body, env) {
   const scanner = createUsageScanner();
@@ -160,6 +175,7 @@ function meterStream(body, env) {
       },
       async flush() {
         const { costMicros, sawUsage } = scanner.finish();
+        logReply(scanner.reply());
         if (costMicros === null) {
           log(sawUsage ? "usage_without_cost" : "stream_without_usage");
           return;
