@@ -332,8 +332,11 @@ test("a Reserve click on an offer that expired while the timer was late opens no
   await ask(page, { beforeGoto: () => page.clock.install({ time: new Date() }) });
   const volta = row(page, VOLTA);
   await expect(volta).toHaveAttribute("data-state", "confirmed");
-  // A background tab runs its timers late: the time moves, the countdown does not run.
+  // A background tab runs its timers late: the time moves, the countdown does not run. So stop
+  // the clock first. If it runs, the countdown can remove the button before the click.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
   await page.clock.setSystemTime(Date.now() + 31 * 60_000);
+  await expect(volta).toHaveAttribute("data-state", "confirmed");
   const popups = [];
   page.context().on("page", (popup) => popups.push(popup));
   await volta.getByRole("button", { name: "Reserve" }).click();
