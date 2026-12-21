@@ -77,6 +77,44 @@ test("the delivery options round adds no such row and changes none", async ({ pa
   await expectNotAsked(page, CORNER);
 });
 
+// Round 1 asks Volta Audio only. Round 2 then asks both signing shops.
+async function optionsAfterOneShop(page) {
+  await askFromForm(page, { shops: ["volta_audio"] }, 1);
+  await expectNotAsked(page, NORTHBEAM);
+  await page.unroute("**/v1/chat/completions");
+  await installStubModel(page, { product: "Halo H3" });
+  await page.getByRole("button", { name: "Ask for delivery options" }).click();
+}
+
+test("the delivery options round can confirm a shop that round 1 did not ask", async ({ page }) => {
+  await optionsAfterOneShop(page);
+  await allowCards(page, 2);
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-state", "confirmed");
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-options", "3");
+  await expectNotAsked(page, CORNER);
+  // The page does not give its own finding to a model.
+  expect(JSON.stringify(page.stubPrompts)).not.toContain("not_asked");
+});
+
+test("a shop that only the delivery options round asked does not stay as not asked", async ({ page }) => {
+  await optionsAfterOneShop(page);
+  const cards = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
+  for (let shop = 0; shop < 2; shop += 1) {
+    const card = cards.first();
+    const northbeam = (await card.textContent()).includes("Northbeam Electronics");
+    await card.getByRole("button", { name: northbeam ? "Decline" : "Allow", exact: true }).click();
+  }
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+  await expect(row(page, NORTHBEAM)).toHaveAttribute("data-reason", "consent_declined");
+  await expect(page.locator("#results-status")).toContainText("2 shops checked. 1 shop not asked.");
+});
+
+test("the explanation cannot count a shop that the assistant did not ask", async ({ page }) => {
+  await askFromForm(page, { shops: ["volta_audio", "northbeam_electronics"], answer: "I asked 3 shops, and all gave firm offers." }, 2);
+  await expect(page.locator("#results-explanation")).toHaveAttribute("data-replaced", "true");
+  await expect(page.locator("#results-explanation")).toContainText("Corner Gadget (the assistant did not ask this shop)");
+});
+
 test("a shop that the buyer declined keeps its own reason", async ({ page }) => {
   await open(page, { shops: ["volta_audio", "northbeam_electronics"] });
   await page.getByLabel("Product").fill("Halo H3");

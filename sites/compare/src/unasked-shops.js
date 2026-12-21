@@ -21,3 +21,18 @@ export function addUnaskedShops(rows, shops) {
   }
   return full;
 }
+
+/** The rows of the shops that the assistant asked, from a list of rows. */
+export function askedRows(rows) {
+  return rows.filter((row) => row.reason !== NOT_ASKED);
+}
+
+/**
+ * Put the row of a later round in the place of each "not_asked" row, when that round has one.
+ * Else the reason stays on the page after the assistant asked the shop.
+ *
+ * first, later: Map shopOrigin -> RowResult. Return a new Map in the order of first.
+ */
+export function withAskedLater(first, later) {
+  return new Map([...first].map(([origin, row]) => [origin, row.reason === NOT_ASKED ? later.get(origin) ?? row : row]));
+}

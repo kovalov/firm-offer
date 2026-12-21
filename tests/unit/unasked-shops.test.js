@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addUnaskedShops } from "../../sites/compare/src/unasked-shops.js";
+import { addUnaskedShops, askedRows, withAskedLater } from "../../sites/compare/src/unasked-shops.js";
 
 const A = { id: "a", name: "Shop A", origin: "https://a.example" };
 const B = { id: "b", name: "Shop B", origin: "https://b.example" };
@@ -34,4 +34,21 @@ test("a shop with expected false gets no row, but keeps a row that it has", () =
 
 test("a message that asked no shop gets no rows", () => {
   assert.equal(addUnaskedShops(new Map(), [A, B]).size, 0);
+});
+
+test("a later round replaces only the not_asked rows, and keeps the order", () => {
+  const notAsked = (shop) => ({ shop, state: "unconfirmed", reason: "not_asked" });
+  const first = map({ shop: A, state: "confirmed", ref: "ABCDEFGH" }, notAsked(B), notAsked(C));
+  const later = map({ shop: B, state: "out_of_stock" }, { shop: A, state: "unconfirmed", reason: "consent_declined" });
+  const merged = withAskedLater(first, later);
+  assert.deepEqual([...merged.keys()], [A.origin, B.origin, C.origin]);
+  assert.equal(merged.get(A.origin), first.get(A.origin));
+  assert.equal(merged.get(B.origin), later.get(B.origin));
+  assert.equal(merged.get(C.origin).reason, "not_asked");
+  assert.equal(first.get(B.origin).reason, "not_asked", "the input does not change");
+});
+
+test("askedRows leaves out only the not_asked rows", () => {
+  const rows = [{ reason: "not_asked" }, { reason: "no_offer_ref" }, { state: "confirmed" }];
+  assert.deepEqual(askedRows(rows), rows.slice(1));
 });

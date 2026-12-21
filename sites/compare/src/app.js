@@ -13,7 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
-import { addUnaskedShops } from "./unasked-shops.js";
+import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -184,7 +184,7 @@ async function start() {
       // A row that the buyer reserved or recorded during this round (an option row already
       // shown) is locked too, and it stays as it is shown now.
       const lockedNow = lockedShops(shownRows);
-      const base = new Map(roundBase);
+      const base = withAskedLater(roundBase, rows);
       for (const origin of lockedNow) if (base.has(origin)) base.set(origin, shownRows.get(origin));
       const locked = new Set([...lockedShops(roundBase), ...lockedNow]);
       const merged = mergeOptionRows(base, rows, shownLimits, locked);
@@ -274,7 +274,9 @@ async function start() {
     const origins = shownRanked.map((row) => row.shop);
     const shown = linkParts(text, origins).map((part) => part.text).join("");
     const expired = shownRanked.some((row) => row.reason === "expired");
-    const passes = !expired && !guardExplanation(shown, shownRanked).replaced && !guardExplanation(text, shownRanked).replaced;
+    // A shop that the assistant did not ask does not count for the numbers in its answer.
+    const asked = askedRows(shownRanked);
+    const passes = !expired && !guardExplanation(shown, asked).replaced && !guardExplanation(text, asked).replaced;
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
     // After the limit message, the answer does not explain the offers: show no explanation.
     showExplanation(results, limited ? null : guarded);
@@ -372,8 +374,9 @@ async function start() {
             if (!results.hidden) layout.answered({ scroll: false });
             return;
           }
-          // Only a complete message shows which shops the assistant did not ask. The form asks
-          // all shops. Round 2 and a message typed in the chat can ask some of them.
+          // Wait for the end of the message, because a model can ask the shops one at a time. The
+          // end can also be an error or a limit: the assistant did not ask the other shops then
+          // too. The form asks all shops. Round 2 and a chat message can ask some of them.
           if (round === 1 && request) {
             const full = addUnaskedShops(shownRows, shops);
             if (full.size > shownRows.size) showTable(full);

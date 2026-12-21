@@ -8,7 +8,7 @@ import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
 import { sameName } from "./shared/request-match.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
-import { NOT_ASKED } from "./unasked-shops.js";
+import { NOT_ASKED, askedRows } from "./unasked-shops.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
@@ -323,8 +323,9 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   body.replaceChildren(...rows.map((row) => rowElement(row, request, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
-  const notAsked = rows.filter((row) => row.reason === NOT_ASKED).length;
-  const counts = [`${countText(rows.length - notAsked, "shop")} checked.`];
+  const checked = askedRows(rows).length;
+  const notAsked = rows.length - checked;
+  const counts = [`${countText(checked, "shop")} checked.`];
   if (notAsked > 0) counts.push(`${countText(notAsked, "shop")} not asked.`);
   status.textContent = rows.length === 0 ? "No shop was asked in this request." : counts.join(" ");
   section.hidden = false;
@@ -356,11 +357,12 @@ export function showExplanation(section, guarded) {
 
 /**
  * The rows that the model gets back from check_offers: no prices and no dates. The link
- * is the shop's origin from shops.js, never an address from the model's text.
+ * is the shop's origin from shops.js, never an address from the model's text. A shop that the
+ * assistant did not ask is a finding of the page, so the model does not get its row.
  */
 export function rowsForModel(rows) {
   return {
-    rows: [...rows.values()].map((row) => ({
+    rows: askedRows([...rows.values()]).map((row) => ({
       shop_name: row.shop.name,
       link: row.shop.origin,
       state: row.state,
