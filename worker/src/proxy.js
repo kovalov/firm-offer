@@ -12,6 +12,7 @@
 //   4. The size of one call: a body over MAX_BODY_BYTES gets 413, and the proxy sets
 //      max_tokens to MAX_TOKENS. Without these two limits one call from a script can cost
 //      as much as the whole context of the model, and the daily limit does not help.
+// The proxy also limits the time: see UPSTREAM_TIMEOUT_MS.
 // When limit 2 or 3 stops a call, or the site's own key has no allowance left, the reply is
 // HTTP 200 with the message as a normal assistant answer, in the stream format of the router
 // and without an "error" object. The contest check counts 402, 408, 429 and 5xx as a router
@@ -35,6 +36,7 @@ const MESSAGES = {
   notStreamed: "This model service accepts only streamed requests (stream: true).",
   badModel: (models) => `This site pays only for the model ${models.join(", ")}. To use a different model, add your own key in ⚙ AI model settings.`,
   upstreamDown: "The model service did not answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
+  upstreamSlow: "The model service took too long to answer. Try again in a minute, or add your own key in ⚙ AI model settings.",
   serviceError: "The model service of this site has a problem. Try again later, or add your own key in ⚙ AI model settings.",
   tooLarge: "This conversation is too long for the free model of this site. Click New chat and send your request again.",
 };
@@ -44,6 +46,13 @@ const MESSAGES = {
 export const MAX_BODY_BYTES = 256 * 1024;
 // The max_tokens of each forwarded call. The longest reply of the probe was 1,592 tokens.
 export const MAX_TOKENS = 4096;
+
+// The longest time without a byte from the router: before the reply starts, and between two
+// pieces of the reply. The runtime stops the whole message of the buyer after 90 seconds, so
+// without this limit one silent call takes the time of all the other shops. The slowest full
+// reply on production in December 2026 took 18.5 seconds. The variable UPSTREAM_TIMEOUT_MS
+// replaces this value in the tests.
+const UPSTREAM_TIMEOUT_MS = 30_000;
 
 // The request fields that the runtime sends (runtime/llm.js). The proxy forwards only
 // these, so a script cannot add fields such as n that make one call cost more.
@@ -160,20 +169,48 @@ function logReply({ id, finishReason, completionTokens, reasoningTokens, content
 }
 
 /**
+ * Make a timer that aborts its signal when nobody calls touch() for limitMs.
+ */
+function idleTimer(limitMs) {
+  const controller = new AbortController();
+  let timer;
+  const stop = () => clearTimeout(timer);
+  const touch = () => {
+    stop();
+    timer = setTimeout(() => controller.abort(new DOMException("The model router was silent.", "TimeoutError")), limitMs);
+  };
+  touch();
+  return { signal: controller.signal, touch, stop };
+}
+
+/**
  * Copy the router's stream to the client without buffering, and read the cost on the way.
  * The spend is written before the client stream closes, so a client that has read the
  * whole reply sees the new spend. When the connection to the router breaks, or the client
  * stops reading, flush() does not run: then there is no model_reply event and no cost.
+ * When the router is silent for too long, the client stream ends with an error, so the runtime
+ * does not take the first part of a reply for the whole reply.
  */
-function meterStream(body, env) {
+function meterStream(body, env, idle) {
   const scanner = createUsageScanner();
   return body.pipeThrough(
     new TransformStream({
+      start(controller) {
+        idle.signal.addEventListener("abort", () => {
+          log("upstream_timeout", { phase: "stream" });
+          controller.error(idle.signal.reason);
+        });
+      },
       transform(chunk, controller) {
+        idle.touch();
         scanner.push(chunk);
         controller.enqueue(chunk);
       },
+      cancel() {
+        idle.stop();
+      },
       async flush() {
+        idle.stop();
         const { costMicros, sawUsage } = scanner.finish();
         logReply(scanner.reply());
         if (costMicros === null) {
@@ -264,25 +301,33 @@ async function proxy(request, env, cors) {
     if (field in body) forwarded[field] = body[field];
   }
   forwarded.max_tokens = MAX_TOKENS;
+  const idle = idleTimer(Number(env.UPSTREAM_TIMEOUT_MS) || UPSTREAM_TIMEOUT_MS);
   let upstream;
   try {
     upstream = await fetch(`${env.UPSTREAM_BASE_URL}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.OTARI_API_KEY}` },
       body: JSON.stringify(forwarded),
+      signal: idle.signal,
     });
   } catch (error) {
+    idle.stop();
+    if (idle.signal.aborted) {
+      log("upstream_timeout", { phase: "headers" });
+      return textReply(504, MESSAGES.upstreamSlow, cors);
+    }
     log("upstream_unreachable", { error: String(error) });
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => "");
+    idle.stop();
     log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
     if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
 
-  return new Response(meterStream(upstream.body, env), {
+  return new Response(meterStream(upstream.body, env, idle), {
     status: 200,
     headers: {
       "Content-Type": upstream.headers.get("Content-Type") ?? "text/event-stream",

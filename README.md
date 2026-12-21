@@ -86,7 +86,7 @@ You can be the shop owner and two buyers, and get a signed "broken" promise. All
 5. In the first tab, click "Reserve" and confirm in the shop's window. The ledger gets `kept`.
 6. In the second tab, do the same. The shop signs a refusal, and the ledger gets `broken`.
 
-An offer is valid for 30 minutes, and a reservation holds its unit for 15 minutes. Other visitors can use the same demo item at the same time. If a result is different, start again from step 1.
+An offer is valid for 30 minutes, and a reservation holds its unit for 15 minutes. One visitor can hold 5 units at each shop at the same time. The shop refuses the next reservation without a signed answer, so the refusal does not count as `broken`. Other visitors can use the same demo item at the same time. If a result is different, start again from step 1.
 
 ## How it works
 
@@ -114,7 +114,7 @@ Each site has its own origin, so the browser treats each shop as a separate part
 
 ### Second round: signed delivery options
 
-After the first table, the buyer can click "Ask for delivery options". This sends a second message. The text of this message names only the product and the city. The deadline and the maximum price stay in private page context, as in the first round.
+After the first table, the buyer can click "Ask for delivery options", or ask for delivery options in the chat. The button sends a second message. The text of this message names only the product and the city. The deadline and the maximum price stay in private page context, as in the first round.
 
 1. The front agent asks only the two signing shops, Volta Audio and Northbeam Electronics. Each of these shops publishes a second agent network for the delivery options. The code of the page selects these networks for this message (`sites/compare/src/options-networks.js`). The runtime asks for consent for each network. It shows no card when the buyer chose "Always allow" for the shop in the first round.
 2. The shop agent calls the read action `request_options` with the product words and the city, as in the first round. The shop server signs two or three offers for the item and the city. They are a faster offer at a higher price, the standard offer, and a later offer at a lower price. Each offer is a normal signed offer with its own code. Two signed fields, `set` and `terms`, mark it as a member of one set (see `OFFER.md`).

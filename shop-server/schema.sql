@@ -38,3 +38,13 @@ CREATE TABLE IF NOT EXISTS reservations (
   ref TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL
 );
+
+-- Who made each reservation, for the limit of open reservations for one visitor. visitor is a
+-- hash of the UTC day and the network address, as in demo_stock_changes. This is a table of its
+-- own, because the reservations table of a running shop cannot get a column with a statement
+-- that is safe to run again. Apply this file to the production database before the deploy.
+CREATE TABLE IF NOT EXISTS reservation_visitors (
+  reservation_id TEXT PRIMARY KEY,
+  visitor TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reservation_visitors_visitor ON reservation_visitors (visitor);

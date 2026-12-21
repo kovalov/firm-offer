@@ -437,3 +437,40 @@ describe("model proxy without database tables", () => {
     assert.equal(upstream.requests.length, seen);
   });
 });
+
+describe("model proxy with a silent router", () => {
+  let worker;
+  before(async () => {
+    worker = await start({ UPSTREAM_TIMEOUT_MS: "1000" });
+  });
+  after(() => upstream.release());
+
+  const waitForLog = async (text) => {
+    const end = Date.now() + 5_000;
+    while (!worker.log().includes(text) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.ok(worker.log().includes(text), text);
+  };
+
+  test("a router that sends no reply gives 504 text/plain with CORS", { timeout: 15_000 }, async () => {
+    const response = await chat(worker, { content: "silent" });
+    assertBuyerText(response, 504);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), COMPARE);
+    assert.match(await response.text(), /took too long/);
+    await waitForLog('"event":"upstream_timeout","phase":"headers"');
+  });
+
+  test("a reply that stops in the middle ends with an error, not as a full reply", { timeout: 15_000 }, async () => {
+    const response = await chat(worker, { content: "hold" });
+    assert.equal(response.status, 200);
+    await assert.rejects(response.text());
+    await waitForLog('"event":"upstream_timeout","phase":"stream"');
+  });
+
+  test("a normal reply is complete, and the timer does not stop it later", { timeout: 15_000 }, async () => {
+    const mark = worker.log().length;
+    const response = await chat(worker);
+    assert.match(await response.text(), /second[^]*\[DONE\]/);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    assert.equal(worker.log().slice(mark).includes("upstream_timeout"), false);
+  });
+});

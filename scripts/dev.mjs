@@ -133,6 +133,8 @@ async function main() {
       ...(await d1Args(site.dir)),
       // The comparison site forwards the API routes to the Worker through a service binding.
       ...(await serviceArgs(site.dir)),
+      // All end-to-end tests come from one address, so the limit for one visitor must not stop them.
+      ...(env === "test" ? ["--binding", "RESERVATIONS_PER_VISITOR=1000"] : []),
       // Each site gets its own state folder, so two shops never share one D1 file.
       ...(persistTo ? ["--persist-to", path.join(persistTo, name)] : []),
     ]);

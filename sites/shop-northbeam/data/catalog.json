@@ -11,7 +11,7 @@
     "id": "halo-h3",
     "title": "Halo H3",
     "price_minor": 14500,
-    "stock": 5,
+    "stock": 40,
     "delivery_days": { "Kyiv": 3, "Lviv": 2, "Odesa": 3, "Warsaw": 2, "Berlin": 3 },
     "alternative_id": null
   },

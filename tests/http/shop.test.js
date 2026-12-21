@@ -107,6 +107,12 @@ function testDay() {
   return Date.now() + nextDay * 24 * 60 * MINUTE_MS;
 }
 
+let visitors = 0;
+function newVisitor() {
+  visitors += 1;
+  return `198.51.${100 + Math.floor(visitors / 250)}.${1 + (visitors % 250)}`;
+}
+
 /**
  * The client functions for one running shop.
  */
@@ -152,7 +158,9 @@ function client(shop) {
     assert.equal(response.status, 201, await response.clone().text());
     return response.json();
   };
-  const reserveAt = (time, ref) => postReservation({ ref }, clockAt(time));
+  // Each call comes from a new visitor, so the limit of one visitor does not stop a test.
+  const reserveAt = (time, ref, visitor = newVisitor()) =>
+    postReservation({ ref }, { ...clockAt(time), "CF-Connecting-IP": visitor });
   const stockAt = async (time, id) => {
     const response = await fetch(`${shop().origin}/api/items`, { headers: clockAt(time) });
     assert.equal(response.status, 200);
@@ -531,6 +539,31 @@ function defineShopTests(config) {
     assert.equal(statuses.filter((status) => status === 201).length, stock, statuses.join(","));
     for (const response of responses.filter((entry) => entry.status !== 201)) await expect409(response, "out_of_stock");
     assert.equal(await stockAt(now, id), 0);
+  });
+
+  test("one visitor holds 5 units at most, and the refusal is not signed", async () => {
+    const now = testDay();
+    const id = roles.inStock;
+    const stock = item(id).stock;
+    assert.ok(stock > 6, "the item has more units than one visitor can hold");
+    const visitor = newVisitor();
+    const offers = [];
+    for (let i = 0; i < 8; i += 1) offers.push(await offerAt(now, id));
+    // At the same time: the limit is in the statement that adds the reservation.
+    const responses = await Promise.all(offers.slice(0, 7).map(({ ref }) => reserveAt(now, ref, visitor)));
+    const refused = responses.filter((response) => response.status !== 201);
+    assert.equal(refused.length, 2);
+    for (const response of refused) {
+      assert.equal(response.status, 429);
+      assert.equal(response.headers.get("retry-after"), "900");
+      assert.deepEqual(await response.json(), { error: "too_many_reservations" });
+    }
+    assert.equal(await stockAt(now, id), stock - 5);
+    // Another visitor can reserve, and the first visitor can reserve again after the hold time.
+    assert.equal((await reserveAt(now, offers[7].ref)).status, 201);
+    const later = now + 15 * MINUTE_MS;
+    const { ref } = await offerAt(later, id);
+    assert.equal((await reserveAt(later, ref, visitor)).status, 201);
   });
 
   test("POST /api/reservations for an unknown ref returns 409 not_found", async () => {

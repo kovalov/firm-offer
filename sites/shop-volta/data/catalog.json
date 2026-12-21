@@ -3,7 +3,7 @@
     "id": "sx-200",
     "title": "Sonar SX-200",
     "price_minor": 18900,
-    "stock": 4,
+    "stock": 40,
     "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 2, "Warsaw": 4, "Berlin": 5 },
     "alternative_id": null
   },
@@ -11,7 +11,7 @@
     "id": "halo-h3",
     "title": "Halo H3",
     "price_minor": 14900,
-    "stock": 6,
+    "stock": 40,
     "delivery_days": { "Kyiv": 1, "Lviv": 2, "Odesa": 3, "Warsaw": 4, "Berlin": 5 },
     "alternative_id": null
   },

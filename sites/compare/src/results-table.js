@@ -34,6 +34,7 @@ const RESERVE_NOTES = {
   expired: "The offer expired. Ask for new offers.",
   out_of_stock: "The item is out of stock now. Nothing was reserved.",
   duplicate: "This offer is already reserved.",
+  too_many_reservations: "You already hold several units at this shop. Each hold ends after 15 minutes. Try again then.",
   unavailable: "The shop could not make the reservation. Nothing was reserved.",
   popup_blocked: "Your browser blocked the shop's window. Allow pop-ups for this page, then try again.",
   window_closed: "The shop's window closed. Check with the shop before you try again.",
