@@ -19,7 +19,8 @@ async function ask(page, { product, city }, script) {
   await page.getByRole("button", { name: "Find firm offers" }).click();
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
   for (let shop = 0; shop < 2; shop += 1) await open.first().getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.locator("#results-rows tr")).toHaveCount(2);
+  // The two asked shops, and Corner Gadget as "not asked" (unasked-shop.spec.js).
+  await expect(page.locator("#results-rows tr")).toHaveCount(3);
   await expect(page.locator("#ns-send")).toHaveText("Send");
 }
 

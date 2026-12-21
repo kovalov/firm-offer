@@ -207,7 +207,8 @@ async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
  * "confirmed" and "out_of_stock". envelope is the signed envelope of the shop, without a
  * change. key is { kid, thumbprint, url } of the key that passed the check, and verifiedAt
  * the ISO time of the check.
- * Shops that this message did not ask get no row.
+ * Shops that this message did not ask get no row. After a request from the form, app.js adds
+ * their rows (unasked-shops.js).
  * request: { product, city } of the buyer. A part that the page does not know is null.
  * An offer for another city or item is "unconfirmed" (shared/request-match.js).
  * With options true (round 2), a confirmed row also has options: the checked offers of

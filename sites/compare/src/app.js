@@ -13,6 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -179,11 +180,12 @@ async function start() {
     const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
-      // to a checked option of its set (mergeOptionRows in compare.js).
+      // to a checked option of its set (mergeOptionRows in compare.js). A "not asked" row takes
+      // any row of round 2 (withAskedLater in unasked-shops.js).
       // A row that the buyer reserved or recorded during this round (an option row already
       // shown) is locked too, and it stays as it is shown now.
       const lockedNow = lockedShops(shownRows);
-      const base = new Map(roundBase);
+      const base = withAskedLater(roundBase, rows);
       for (const origin of lockedNow) if (base.has(origin)) base.set(origin, shownRows.get(origin));
       const locked = new Set([...lockedShops(roundBase), ...lockedNow]);
       const merged = mergeOptionRows(base, rows, shownLimits, locked);
@@ -273,7 +275,9 @@ async function start() {
     const origins = shownRanked.map((row) => row.shop);
     const shown = linkParts(text, origins).map((part) => part.text).join("");
     const expired = shownRanked.some((row) => row.reason === "expired");
-    const passes = !expired && !guardExplanation(shown, shownRanked).replaced && !guardExplanation(text, shownRanked).replaced;
+    // A shop that the assistant did not ask does not count for the numbers in its answer.
+    const asked = askedRows(shownRanked);
+    const passes = !expired && !guardExplanation(shown, asked).replaced && !guardExplanation(text, asked).replaced;
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
     // After the limit message, the answer does not explain the offers: show no explanation.
     showExplanation(results, limited ? null : guarded);
@@ -370,6 +374,13 @@ async function start() {
           if (rows.size === 0) {
             if (!results.hidden) layout.answered({ scroll: false });
             return;
+          }
+          // Wait for the end of the message, because a model can ask the shops one at a time. The
+          // end can also be an error or a limit: the assistant did not ask the other shops then
+          // too. The form asks all shops. Round 2 and a chat message can ask some of them.
+          if (round === 1 && request) {
+            const full = addUnaskedShops(shownRows, shops);
+            if (full.size > shownRows.size) showTable(full);
           }
           layout.answered();
           if (answer) explain(answer);

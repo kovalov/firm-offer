@@ -8,6 +8,7 @@ import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
 import { sameName } from "./shared/request-match.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
+import { NOT_ASKED, askedRows } from "./unasked-shops.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
@@ -20,6 +21,7 @@ const REASONS = {
   item_mismatch: "The shop's signed offer is for an item that does not match your product.",
   key_unavailable: "The shop sent a signed offer, but the page found no public key of the shop to check it.",
   shop_unreachable: "The shop did not answer.",
+  [NOT_ASKED]: "The assistant did not ask this shop.",
   consent_declined: "You declined to contact this shop.",
   skipped_by_runtime: "The assistant runtime stopped the call to this shop: a limit for one request, or a call that loops back.",
 };
@@ -321,7 +323,11 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   body.replaceChildren(...rows.map((row) => rowElement(row, request, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
-  status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${countText(rows.length, "shop")} checked.`;
+  const checked = askedRows(rows).length;
+  const notAsked = rows.length - checked;
+  const counts = [`${countText(checked, "shop")} checked.`];
+  if (notAsked > 0) counts.push(`${countText(notAsked, "shop")} not asked.`);
+  status.textContent = rows.length === 0 ? "No shop was asked in this request." : counts.join(" ");
   section.hidden = false;
 }
 
@@ -351,11 +357,12 @@ export function showExplanation(section, guarded) {
 
 /**
  * The rows that the model gets back from check_offers: no prices and no dates. The link
- * is the shop's origin from shops.js, never an address from the model's text.
+ * is the shop's origin from shops.js, never an address from the model's text. A shop that the
+ * assistant did not ask is a finding of the page, so the model does not get its row.
  */
 export function rowsForModel(rows) {
   return {
-    rows: [...rows.values()].map((row) => ({
+    rows: askedRows([...rows.values()]).map((row) => ({
       shop_name: row.shop.name,
       link: row.shop.origin,
       state: row.state,
