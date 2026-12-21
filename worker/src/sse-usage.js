@@ -9,8 +9,8 @@
 
 const MICROS_PER_USD = 1_000_000;
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
-// The longest string from the stream that reply() returns.
-const MAX_STRING = 100;
+// The strings of the stream that reply() returns. A text of the reply does not match.
+const SHORT_WORD = /^[\w.:-]{1,100}$/;
 
 /**
  * Convert a cost in US dollars to micro-USD.
@@ -37,8 +37,8 @@ function costOf(usage) {
   return fromCost ?? parseCostMicros(usage.estimated_cost);
 }
 
-function shortString(value) {
-  return typeof value === "string" && value ? value.slice(0, MAX_STRING) : null;
+function shortWord(value) {
+  return typeof value === "string" && SHORT_WORD.test(value) ? value : null;
 }
 
 function tokenCount(value) {
@@ -58,9 +58,13 @@ function tokenCount(value) {
  *   completionTokens  the tokens of the reply, or null.
  *   reasoningTokens   the part of completionTokens that the model used to think, or null.
  *   contentChars      the length of the text, as the runtime counts it (contentChars).
- *   toolCalls         the number of tool calls.
+ *   toolCalls         the number of pieces with a function name: one for each tool call.
  *   done              true when the stream had the [DONE] line.
- *   streamError       true when the stream had an error object. The runtime ignores it.
+ *   streamError       true when the stream had an error object or an error event. The
+ *                     runtime ignores both.
+ *
+ * The runtime does not read a last line that has no line end. So the cost comes from that
+ * line too, but id, finishReason, contentChars and toolCalls do not.
  */
 export function createUsageScanner() {
   const decoder = new TextDecoder();
@@ -79,18 +83,18 @@ export function createUsageScanner() {
   };
 
   function readReply(event) {
-    reply.id ??= shortString(event.id);
-    if (event.error) reply.streamError = true;
+    reply.id ??= shortWord(event.id);
     const choice = event.choices?.[0];
-    reply.finishReason = shortString(choice?.finish_reason) ?? reply.finishReason;
+    reply.finishReason = shortWord(choice?.finish_reason) ?? reply.finishReason;
     const { content, tool_calls: pieces } = choice?.delta ?? {};
     if (typeof content === "string") reply.contentChars += content.length;
-    // Only the first piece of a tool call has the name of the function.
+    // In the OpenAI format only the first piece of a tool call has the name of the function.
     if (Array.isArray(pieces)) reply.toolCalls += pieces.filter((piece) => piece?.function?.name).length;
   }
 
-  function readLine(line) {
+  function readLine(line, hasLineEnd) {
     if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (/^event: ?error$/.test(line)) reply.streamError = true;
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
     if (data === "[DONE]") reply.done = true;
@@ -102,7 +106,8 @@ export function createUsageScanner() {
       return;
     }
     if (event === null || typeof event !== "object") return;
-    readReply(event);
+    if (event.error) reply.streamError = true;
+    if (hasLineEnd) readReply(event);
     if (typeof event.usage === "object" && event.usage !== null) {
       sawUsage = true;
       costMicros = costOf(event.usage);
@@ -114,7 +119,7 @@ export function createUsageScanner() {
   function readLines() {
     let end = buffer.indexOf("\n");
     while (end !== -1) {
-      readLine(buffer.slice(0, end));
+      readLine(buffer.slice(0, end), true);
       buffer = buffer.slice(end + 1);
       end = buffer.indexOf("\n");
     }
@@ -128,7 +133,7 @@ export function createUsageScanner() {
     finish() {
       buffer += decoder.decode();
       readLines();
-      readLine(buffer);
+      readLine(buffer, false);
       buffer = "";
       return { costMicros, sawUsage };
     },

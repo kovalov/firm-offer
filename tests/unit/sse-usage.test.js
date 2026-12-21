@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
 import { createUsageScanner, parseCostMicros } from "../../worker/src/sse-usage.js";
+import { LlmClient } from "../../vendor/agentic-web/skills/agentify-website/runtime/llm.js";
 
 const encoder = new TextEncoder();
 
@@ -178,21 +179,58 @@ test("reply shows an error object inside the stream, without its text", () => {
   assert.equal(JSON.stringify(reply).includes("secret detail"), false);
 });
 
-test("reply ignores fields of the wrong type and cuts long strings", () => {
+test("reply shows an SSE event of the type error", () => {
+  const text = `${sse([contentChunk("Which")], { done: false })}event: error\ndata: {"message":"secret detail"}\n\n`;
+  assert.equal(replyOf([text]).streamError, true);
+});
+
+test("reply shows an error object in a last line that has no line end", () => {
+  assert.equal(replyOf(['data: {"error":{"message":"secret detail"}}']).streamError, true);
+});
+
+test("reply ignores fields of the wrong type", () => {
   const reply = replyOf([
     sse([
-      { id: "x".repeat(500), choices: [{ index: 0, delta: { content: 7, tool_calls: "no" }, finish_reason: "r".repeat(500) }] },
+      { id: 5, choices: [{ index: 0, delta: { content: 7, tool_calls: "no" }, finish_reason: 5 }] },
       null,
       { choices: [null], usage: { completion_tokens: "many", completion_tokens_details: "none" } },
       { choices: "no", id: 5 },
+      { choices: [{ delta: { tool_calls: [null, { function: null }] } }] },
+      { choices: [{ delta: null }] },
     ]),
   ]);
-  assert.equal(reply.id.length, 100);
-  assert.equal(reply.finishReason.length, 100);
+  assert.equal(reply.id, null);
+  assert.equal(reply.finishReason, null);
   assert.equal(reply.contentChars, 0);
   assert.equal(reply.toolCalls, 0);
   assert.equal(reply.completionTokens, null);
   assert.equal(reply.reasoningTokens, null);
+});
+
+test("reply takes the id and the finish reason only when they are short words without spaces", () => {
+  for (const value of ["Which city should it", "x".repeat(101), "", "a\nb"]) {
+    const reply = replyOf([sse([{ id: value, choices: [{ index: 0, delta: {}, finish_reason: value }] }])]);
+    assert.deepEqual([reply.id, reply.finishReason], [null, null], JSON.stringify(value));
+  }
+});
+
+test("reply agrees with the runtime for a stream that closes at any byte", async () => {
+  const client = new LlmClient({ baseUrl: "http://127.0.0.1", publisherFunded: true });
+  const call = { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_a", function: { name: "website_find_items", arguments: "{}" } }] } }] };
+  const chunks = [contentChunk("Which “city” 🎧"), contentChunk(" should it"), call, finishChunk("stop"), usageChunk(otariUsage)];
+  for (const eol of ["\n", "\r\n"]) {
+    const bytes = encoder.encode(sse(chunks, { eol }));
+    for (let end = 0; end <= bytes.length; end += 1) {
+      const cut = bytes.slice(0, end);
+      const seen = await client._readSse(new Response(cut));
+      const reply = replyOf([cut]);
+      assert.deepEqual(
+        [reply.contentChars, reply.finishReason, reply.toolCalls],
+        [seen.content.length, seen.finishReason, seen.toolCalls.length],
+        `the stream closes at byte ${end} of ${bytes.length}`,
+      );
+    }
+  }
 });
 
 test("reply is the same for every split of the byte stream", async () => {
