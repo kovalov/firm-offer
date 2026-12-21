@@ -8,6 +8,7 @@ import { rankRows } from "./shared/compare.js";
 import { linkParts } from "./shared/explain-links.js";
 import { sameName } from "./shared/request-match.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
+import { NOT_ASKED } from "./unasked-shops.js";
 import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
@@ -20,6 +21,7 @@ const REASONS = {
   item_mismatch: "The shop's signed offer is for an item that does not match your product.",
   key_unavailable: "The shop sent a signed offer, but the page found no public key of the shop to check it.",
   shop_unreachable: "The shop did not answer.",
+  [NOT_ASKED]: "The assistant did not ask this shop.",
   consent_declined: "You declined to contact this shop.",
   skipped_by_runtime: "The assistant runtime stopped the call to this shop: a limit for one request, or a call that loops back.",
 };
@@ -321,7 +323,10 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   body.replaceChildren(...rows.map((row) => rowElement(row, request, openBadges)));
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
-  status.textContent = rows.length === 0 ? "No shop was asked in this request." : `${countText(rows.length, "shop")} checked.`;
+  const notAsked = rows.filter((row) => row.reason === NOT_ASKED).length;
+  const counts = [`${countText(rows.length - notAsked, "shop")} checked.`];
+  if (notAsked > 0) counts.push(`${countText(notAsked, "shop")} not asked.`);
+  status.textContent = rows.length === 0 ? "No shop was asked in this request." : counts.join(" ");
   section.hidden = false;
 }
 

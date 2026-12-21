@@ -160,8 +160,9 @@ async function addTestShops(distDir, testShops) {
   front.instructions = front.instructions.replace(line, (_, names) => `The shop tools are: ${[names, ...testShops.map((shop) => shop.network)].join(", ")}.`);
   await writeFile(hoconFile, `${JSON.stringify(config, null, 2)}\n`);
 
+  // expected: false: most tests do not ask these shops, so the page does not report them.
   const shopsFile = path.join(distDir, "shops.js");
-  const entries = testShops.map(({ id, name, origin, network: shopNetwork }) => ({ id, name, origin, network: shopNetwork }));
+  const entries = testShops.map(({ id, name, origin, network: shopNetwork }) => ({ id, name, origin, network: shopNetwork, expected: false }));
   await writeFile(
     shopsFile,
     `${await readFile(shopsFile, "utf8")}\n// Test shops of the "test" environment (scripts/build-sites.mjs).\nSHOPS.push(...${JSON.stringify(entries, null, 2)});\n`,

@@ -201,8 +201,8 @@ test("counts use the correct word form", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await askFromForm(page);
-  await expect(page.locator("#results-rows tr")).toHaveCount(1);
-  await expect(page.locator("#results-status")).toHaveText("1 shop checked.");
+  await expect(page.locator("#results-rows tr")).toHaveCount(3);
+  await expect(page.locator("#results-status")).toHaveText("1 shop checked. 2 shops not asked.");
   const ledger = page.locator(`#results-rows tr[data-shop="${VOLTA}"] [data-cell="ledger"]`);
   await expect(ledger).toHaveAttribute("data-count", /^\d+$/);
   const count = Number(await ledger.getAttribute("data-count"));

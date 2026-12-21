@@ -13,6 +13,7 @@ import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
+import { addUnaskedShops } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -370,6 +371,12 @@ async function start() {
           if (rows.size === 0) {
             if (!results.hidden) layout.answered({ scroll: false });
             return;
+          }
+          // Only a complete message shows which shops the assistant did not ask. The form asks
+          // all shops. Round 2 and a message typed in the chat can ask some of them.
+          if (round === 1 && request) {
+            const full = addUnaskedShops(shownRows, shops);
+            if (full.size > shownRows.size) showTable(full);
           }
           layout.answered();
           if (answer) explain(answer);
