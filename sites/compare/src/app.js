@@ -180,7 +180,8 @@ async function start() {
     const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
     if (rows.size > 0 && started === message && round === 2 && roundBase) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
-      // to a checked option of its set (mergeOptionRows in compare.js).
+      // to a checked option of its set (mergeOptionRows in compare.js). A "not asked" row takes
+      // any row of round 2 (withAskedLater in unasked-shops.js).
       // A row that the buyer reserved or recorded during this round (an option row already
       // shown) is locked too, and it stays as it is shown now.
       const lockedNow = lockedShops(shownRows);
