@@ -207,6 +207,7 @@ The script checks the key against `worker/ledger-key.json` when that file exists
 
 - [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site with this file and the reference code.
 - [SHOP-KIT.md](SHOP-KIT.md) shows how to add firm offers to your own shop in five steps, with the reference shop server.
+- Mandate Desk, another entry of the contest, ran its sealed-bid test against Volta Audio and Northbeam Electronics on 21 December 2026. Its code checked both Ed25519 signatures with the keys from the shops' own sites before it used the prices, and it did not send the buyer's price ceiling to the shops. The test shows that the two designs work together. It is not an integration. The result is in [Mandate Desk EVIDENCE.md](https://github.com/JM-03/mandate-desk/blob/main/EVIDENCE.md#firm-offer-interop-21-dec-2026).
 - The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
 
 ### Model
