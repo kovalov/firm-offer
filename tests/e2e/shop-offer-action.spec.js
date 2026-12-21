@@ -1,4 +1,4 @@
-// website_request_offer of a signing shop takes the product words and the city. The code of the
+// website_request_offer and website_request_options of a signing shop take the product words and the city. The code of the
 // shop finds the item, so the agent has no step between the request and the offer.
 import { test, expect } from "@playwright/test";
 import { environmentOrigins } from "../../scripts/origins.mjs";
@@ -8,20 +8,20 @@ import { sendForm } from "./run-record.js";
 
 const { compare: COMPARE, volta: VOLTA } = environmentOrigins(JSON.parse(readFileSync(new URL("../../sites.config.json", import.meta.url), "utf8")), "test");
 
-/** Call request_offer through the bridge of Volta Audio, as the shop agent does. */
-async function requestOffer(page, args) {
+/** Call request_offer, or another action, through the bridge of Volta Audio, as the shop agent does. */
+async function requestOffer(page, args, action = "request_offer") {
   // A static file of the comparison site, so no other bridge of the page starts at the same time.
   if (page.url() === "about:blank") await page.goto(`${COMPARE}/links.json`);
-  return page.evaluate(async ([volta, input]) => {
+  return page.evaluate(async ([volta, input, name]) => {
     const { ActionBridgeClient } = await import("/runtime/action-transport.js");
     const client = new ActionBridgeClient(`${volta}/bridge/action-bridge.html`, "Volta Audio");
     await client.connect();
     try {
-      return await client.request("execute", { name: "request_offer", args: input, requestId: crypto.randomUUID() });
+      return await client.request("execute", { name, args: input, requestId: crypto.randomUUID() });
     } finally {
       client.dispose();
     }
-  }, [VOLTA, args]);
+  }, [VOLTA, args, action]);
 }
 
 test("the shop finds the item by its name and signs the offer for the city", async ({ page }) => {
@@ -30,6 +30,16 @@ test("the shop finds the item by its name and signs the offer for the city", asy
   const { statement } = await (await page.request.get(`${VOLTA}/api/offers/${ref}`)).json();
   expect(statement.item.id).toBe("halo-h3");
   expect(statement.city).toBe("Lviv");
+});
+
+test("the shop finds the item by its name for the delivery options too", async ({ page }) => {
+  const { ref, kind, count } = await requestOffer(page, { product: "Halo H3", city: "Kyiv" }, "request_options");
+  expect({ kind, count }).toEqual({ kind: "offer", count: 2 });
+  const { statement } = await (await page.request.get(`${VOLTA}/api/offers/${ref}`)).json();
+  expect(statement.item.id).toBe("halo-h3");
+  expect(await requestOffer(page, { product: "Halo H3 headphones", city: "Kyiv" }, "request_options")).toEqual({
+    kind: "near_items", items: [{ id: "halo-h3", title: "Halo H3", price_eur: 149 }],
+  });
 });
 
 test("a name that is not exact signs nothing and gives the items that are near", async ({ page }) => {
