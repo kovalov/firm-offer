@@ -74,7 +74,7 @@ describe("ledger A2A endpoint", () => {
       { event: "a2a_call", method: "SendMessage", version: "1.0", status: 200, code: null },
     ]);
     assert.deepEqual(await eventsOf("a2a_", () => rpc("SendMessage", userMessage([{ text: "my private words" }]))), [
-      { event: "a2a_refused", method: "SendMessage", version: "1.0", note: "no_shop_in_message", status: 200, code: null },
+      { event: "a2a_call", method: "SendMessage", version: "1.0", note: "no_shop_in_message", status: 200, code: null },
     ]);
     assert.deepEqual(await eventsOf("a2a_", () => rpc("message/send", {}, { "a2a-version": "" })), [
       { event: "a2a_refused", method: "message/send", version: null, status: 200, code: -32009 },
@@ -120,13 +120,15 @@ describe("ledger A2A endpoint", () => {
     assert.equal(answer.result.message.contextId, undefined);
   });
 
-  test("SendMessage without a shop origin returns an agent message that asks for one", async () => {
+  test("SendMessage without a shop origin returns a guide, and its example message works", async () => {
     const { answer } = await rpc("SendMessage", userMessage([{ text: "Which shop keeps its promises?" }]));
     const { message } = answer.result;
     assert.equal(message.role, "ROLE_AGENT");
-    assert.equal(message.parts.length, 1);
+    assert.equal(message.parts.length, 2);
     assert.match(message.parts[0].text, /shop origin/);
     assert.equal(validateResponse(answer.result), true, JSON.stringify(validateResponse.errors));
+    const second = await rpc("SendMessage", { message: message.parts[1].data.example_message });
+    assert.equal(second.answer.result.message.parts[1].data.shop, "https://voltaudio-shop.pages.dev");
   });
 
   test("SendMessage without a valid user message returns error -32602", async () => {

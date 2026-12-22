@@ -29,13 +29,14 @@ async function bodyOf(response) {
  * Log one POST of a JSON-RPC endpoint: "<name>_call", or "<name>_refused" for an error.
  *
  * :param name: "a2a" or "mcp".
- * :param seen: What the handler read from the request, such as { method, version }. note is a
- *   fixed word for a normal answer that did not give what the caller wanted.
+ * :param seen: What the handler read from the request, such as { method, version }. reason is a
+ *   fixed word for a refusal without a JSON-RPC error code. note is a fixed word about a normal
+ *   answer, and does not make it a refusal.
  * :param response: The reply. code is its JSON-RPC error code, or null.
  */
 export async function logRpc(name, seen, response) {
   const code = (await bodyOf(response))?.error?.code ?? null;
-  const refused = response.status >= 400 || code !== null || seen.note !== undefined;
+  const refused = response.status >= 400 || code !== null || seen.reason !== undefined;
   log(`${name}_${refused ? "refused" : "call"}`, { ...seen, status: response.status, code });
 }
 

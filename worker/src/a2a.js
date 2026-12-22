@@ -28,6 +28,20 @@ const URL_IN_TEXT = /https?:\/\/[^\s"'<>()[\]{}]+/i;
 // A sentence can end right after a URL, as in "Check https://shop.example." These characters
 // at the end of a URL in text are punctuation, not part of the URL.
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const EXAMPLE_SHOP = "https://voltaudio-shop.pages.dev";
+// The answer to a message without a shop: what the agent does, and a message that works.
+const GUIDE_PARTS = [
+  {
+    text:
+      "I read the public promise ledger of Firm Offer: which signed offers a shop made, and how many of them it kept or broke. " +
+      `Send a shop origin in a text part, such as "What did ${EXAMPLE_SHOP} promise?", or in a data part: {"shop": "${EXAMPLE_SHOP}"}. ` +
+      "The next part of this message holds an example of a full message.",
+  },
+  {
+    data: { example_message: { role: "ROLE_USER", messageId: "example-1", parts: [{ data: { shop: EXAMPLE_SHOP } }] } },
+    mediaType: "application/json",
+  },
+];
 const CORS = { "Access-Control-Allow-Origin": "*" };
 
 // JSON-RPC codes of A2A 1.0, section 5.4 and 9.5 of the specification.
@@ -111,8 +125,9 @@ async function sendMessage(id, params, env, seen) {
   const shop = shopIn(message.parts);
   const record = shop ? await shopPromises(env, shop) : null;
   if (!record) {
+    // A normal answer, not a refusal: some clients send such a message each minute.
     seen.note = "no_shop_in_message";
-    return rpcResult(id, agentMessage(message, [{ text: "Send a shop origin, such as https://voltaudio-shop.pages.dev, and I give its promises from the ledger." }]));
+    return rpcResult(id, agentMessage(message, GUIDE_PARTS));
   }
   return rpcResult(id, agentMessage(message, [{ text: summary(record) }, { data: record, mediaType: "application/json" }]));
 }

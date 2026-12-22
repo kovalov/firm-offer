@@ -136,7 +136,7 @@ async function callTool(id, params, env, seen) {
   // An argument error goes back as a tool result with isError: true, so that the model can correct the call.
   const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
   if (!answer) {
-    seen.note = "bad_shop_argument";
+    seen.reason = "bad_shop_argument";
     return rpcResult(id, toolText(true, "shop must be an origin, such as https://voltaudio-shop.pages.dev, without a path."));
   }
   return rpcResult(id, toolText(false, JSON.stringify(answer), answer));
