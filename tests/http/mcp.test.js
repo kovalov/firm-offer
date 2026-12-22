@@ -71,7 +71,7 @@ describe("ledger MCP server", () => {
       { event: "mcp_call", method: "tools/list", version: null, status: 200, code: null },
     ]);
     assert.deepEqual(await eventsOf("mcp_", () => rpc("tools/call", { name: "get_shop_promises", arguments: {} })), [
-      { event: "mcp_refused", method: "tools/call", version: null, note: "bad_shop_argument", status: 200, code: null },
+      { event: "mcp_refused", method: "tools/call", version: null, reason: "bad_shop_argument", status: 200, code: null },
     ]);
     assert.deepEqual(await eventsOf("mcp_", () => rpc("resources/list")), [
       { event: "mcp_refused", method: "resources/list", version: null, status: 200, code: -32601 },
