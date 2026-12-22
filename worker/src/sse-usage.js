@@ -52,6 +52,8 @@ function tokenCount(value) {
  * of a line or of a UTF-8 character. finish() reads the last line and gives the result:
  * { costMicros, sawUsage }. costMicros is from the last usage chunk, or null.
  *
+ * cost() gives the cost from the complete lines so far, or null. It works before finish().
+ *
  * Call reply() after finish(). It tells how the reply ended, without the text of the reply:
  *   id                the id of the reply at the router, or null.
  *   finishReason      the last finish reason, such as "stop" or "length", or null.
@@ -129,6 +131,9 @@ export function createUsageScanner() {
     push(bytes) {
       buffer += decoder.decode(bytes, { stream: true });
       readLines();
+    },
+    cost() {
+      return costMicros;
     },
     finish() {
       buffer += decoder.decode();

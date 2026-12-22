@@ -11,10 +11,10 @@ import { PROXY_PATH, handleProxy } from "./proxy.js";
 import { runWatchdog } from "./watchdog.js";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith(LEDGER_PREFIX)) return handleLedger(request, env);
-    if (pathname === PROXY_PATH) return handleProxy(request, env);
+    if (pathname === PROXY_PATH) return handleProxy(request, env, ctx);
     if (pathname === MCP_PATH) return handleMcp(request, env);
     if (pathname === A2A_PATH) return handleA2a(request, env);
     if (pathname === AGENT_CARD_PATH) return handleAgentCard(request, env);

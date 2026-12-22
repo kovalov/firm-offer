@@ -34,6 +34,8 @@ crons = ["17 * * * *"]
 # A2A Agent Card (worker/src/agent-card.js); without it the card goes out without signatures.
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
+# The proxy estimates the cost of a stopped call with the prices of this model in src/proxy.js.
+# Change them there too when you change the model.
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"
 # One full request on the comparison site makes about 13 model calls (session 10: 129 calls
 # for 10 requests), so 200 calls are about 15 full requests for each IP address in each day.

@@ -76,6 +76,15 @@ test("scanner uses the last usage chunk when the stream has more than one", () =
   assert.equal(result.costMicros, 250);
 });
 
+test("scanner gives the cost before the end of the stream, after the full usage line", () => {
+  const scanner = createUsageScanner();
+  const line = `data: ${JSON.stringify(usageChunk(otariUsage))}`;
+  scanner.push(encoder.encode(line));
+  assert.equal(scanner.cost(), null);
+  scanner.push(encoder.encode("\n"));
+  assert.equal(scanner.cost(), 487);
+});
+
 test("scanner reads CRLF line ends", () => {
   const result = scan([sse([contentChunk("a"), usageChunk(otariUsage)], { eol: "\r\n" })]);
   assert.equal(result.costMicros, 487);
