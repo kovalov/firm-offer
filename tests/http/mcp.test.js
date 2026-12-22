@@ -134,18 +134,17 @@ describe("ledger MCP server", () => {
     assert.deepEqual(answer.result, {});
   });
 
-  test("tools/list returns get_shop_promises as a read-only tool that needs a shop", async () => {
+  test("tools/list returns three read-only tools, and get_shop_promises needs a shop", async () => {
     const { response, answer } = await rpc("tools/list", {}, { "mcp-protocol-version": "2025-06-18" });
     assert.equal(response.status, 200);
-    assert.equal(answer.result.tools.length, 1);
+    assert.deepEqual(answer.result.tools.map((entry) => entry.name), ["get_shop_promises", "verify_offer", "list_shops"]);
+    for (const entry of answer.result.tools) assert.equal(entry.annotations.readOnlyHint, true, entry.name);
     const [tool] = answer.result.tools;
-    assert.equal(tool.name, "get_shop_promises");
     assert.equal(typeof tool.description, "string");
     assert.equal(tool.inputSchema.type, "object");
     assert.deepEqual(tool.inputSchema.required, ["shop"]);
     assert.equal(tool.inputSchema.properties.shop.type, "string");
     assert.equal(tool.outputSchema.type, "object");
-    assert.equal(tool.annotations.readOnlyHint, true);
   });
 
   test("the tool tells that an overdue promise is not a broken promise and gives the last watchdog run", async () => {
@@ -347,7 +346,7 @@ describe("ledger MCP server", () => {
   test("the MCP client of the agentic web runtime lists and calls the tool", async () => {
     const client = new McpClient({ url });
     const tools = await client.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name), ["get_shop_promises"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["get_shop_promises", "verify_offer", "list_shops"]);
     const text = await client.callTool("get_shop_promises", { shop: DEMO_VOLTA });
     const record = JSON.parse(text);
     assert.equal(record.count, 0);
