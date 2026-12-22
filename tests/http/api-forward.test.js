@@ -83,7 +83,7 @@ describe("API routes of the comparison site", () => {
     assert.match(response.headers.get("content-type"), /^application\/json/);
     assert.equal(response.headers.get("access-control-allow-origin"), "*");
     const answer = await response.json();
-    assert.deepEqual(answer.result.tools.map((tool) => tool.name), ["get_shop_promises"]);
+    assert.deepEqual(answer.result.tools.map((tool) => tool.name), ["get_shop_promises", "verify_offer", "list_shops"]);
   });
 
   test("POST /a2a reaches the A2A endpoint and its answer names the shop's promises", async () => {
