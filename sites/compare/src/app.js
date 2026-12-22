@@ -10,6 +10,7 @@
 
 import { asksForOptions, namesShop, sameOffers } from "./chat-request.js";
 import { installConsentGate } from "./consent-gate.js";
+import { deliveryLink } from "./delivery-link.js";
 import { installLedgerPanel } from "./ledger-panel.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
@@ -435,7 +436,7 @@ async function start() {
     redrawReserve();
     reservation.then((result) => {
       reservations.set(ref, result.reserved
-        ? { status: "reserved", reservation_id: result.reservation_id }
+        ? { status: "reserved", reservation_id: result.reservation_id, deliveryLink: deliveryLink(row.shop, row.envelope?.statement) }
         : { status: result.reason === "cancelled" ? "cancelled" : result.reason });
       // The shop's signed answer goes to the ledger with the promise (ledger-panel.js).
       if (result.answer) ledger.answered(row.shop.origin, ref, result.answer);

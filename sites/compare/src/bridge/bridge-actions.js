@@ -12,8 +12,9 @@ export function registerActions(actions) {
       "Read the promises of one shop in the public Firm Offer ledger. " +
       "Give the origin of the shop, such as https://voltaudio-shop.pages.dev. " +
       "Returns count, kept, broken and overdue of the signed promises that are not demo data, demo (the counts of the demo records: " +
-      "promises for a demo item and records that the operator added) and the latest promises with item, price, delivery_date, issued_at, expires_at, demo and outcome. " +
+      "promises for a demo item and records that the operator added) and the latest promises with item, price, delivery_date, issued_at, expires_at, demo, outcome and delivery. " +
       "kept and broken come from the shop's signed answer to a reservation. " +
+      "delivery counts the deliveries that the shop reported, on_time or late against the promised date. The shop reports the date, and nobody else confirms it. " +
       "overdue counts the promises that the ledger watchdog marked: the delivery date passed and nobody reported the outcome. " +
       "overdue is not broken. " +
       "Changes nothing.",

@@ -34,3 +34,9 @@ test("a signed answer replaces a watchdog outcome, and a signed broken is final"
   assert.equal(replaces(kept, { outcome: "broken", source: "signed_answer", at: "2026-12-18T10:00:00.000Z" }), true);
   assert.equal(replaces(kept, { outcome: "broken", source: "signed_answer", at: "2026-12-18T10:09:00.000Z" }), false);
 });
+
+test("the watchdog does not mark a promise whose delivery the shop reported", () => {
+  const delivered = { ...signedRow, delivered_on: "2026-12-20" };
+  assert.equal(replaces(delivered, { outcome: "overdue_unknown", source: "watchdog", at: null }), false);
+  assert.equal(replaces(delivered, { outcome: "kept", source: "signed_answer", at }), true);
+});

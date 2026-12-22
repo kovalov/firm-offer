@@ -85,6 +85,7 @@ You can be the shop owner and two buyers, and get a signed "broken" promise. All
 4. In each tab, click "Record promises in the ledger", then "Record".
 5. In the first tab, click "Reserve" and confirm in the shop's window. The ledger gets `kept`.
 6. In the second tab, do the same. The shop signs a refusal, and the ledger gets `broken`.
+7. In the first tab, click "Report the delivery (demo)" on the reserved row. The page of Volta Audio opens with your offer code. Click "Delivered 2 days late". The shop signs this day, and the ledger compares it with the promised date: `late`. The stock outcome stays `kept`.
 
 An offer is valid for 30 minutes, and a reservation holds its unit for 15 minutes. One visitor can hold 5 units at each shop at the same time. The shop refuses the next reservation without a signed answer, so the refusal does not count as `broken`. Other visitors can use the same demo item at the same time. If a result is different, start again from step 1.
 
@@ -128,7 +129,7 @@ A row that the buyer reserved or recorded does not change in the second round. A
 Limits of the second round:
 
 - The shop learns which offer the buyer chose when the buyer reserves or records it. The shop never gets the deadline or the maximum price, but the choice tells it something about them.
-- The outcome of the delivery date is demo data, as in the first round. An option does not hold a unit of stock.
+- An option does not hold a unit of stock.
 - The second round uses 9 or 10 more model calls.
 - When a shop gives no options, the first row stays, and the page names the shop.
 - Each signing shop has two agent networks for a reason. At first one network did both rounds. We made live runs of the first round on local builds (19 and 20 December 2026, one product, one city). Without the instructions for the second round, all 80 shop agents called `request_offer`. With them, 8 of 99 agents that had no model service error answered with text and signed no offer. Most of them asked for the city, which the request already gave. So the second round has a network of its own. A failed row shows "Not confirmed", never a false promise.
@@ -148,7 +149,7 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - A second write of the same offer does not make a duplicate. A record with a bad signature gets a refusal.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
 - Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises that are not demo data. `demo` counts the demo records, and each such promise has `demo: true`. A demo record is a promise for a demo item (`DEMO_ITEMS` of the Worker) or a record that the operator added.
-- A ledger watchdog runs on a Cron Trigger in the Worker. It finds signed promises that have no outcome after their delivery date ended in every time zone (36 hours after 00:00 UTC of the date). It marks each one `overdue_unknown`: the delivery date passed and nobody reported the outcome. This is not a broken promise. Each mark is a new entry in the hash chain, and a later signed answer of the shop replaces it. `watchdog.last_run_at` in the GET answer is the time of the last run that ended without an error.
+- A ledger watchdog runs on a Cron Trigger in the Worker. It finds signed promises that have no outcome and no reported delivery after their delivery date ended in every time zone (36 hours after 00:00 UTC of the date). It marks each one `overdue_unknown`: the delivery date passed and nobody reported the outcome. This is not a broken promise. Each mark is a new entry in the hash chain, and a later signed answer of the shop replaces it. `watchdog.last_run_at` in the GET answer is the time of the last run that ended without an error.
 - Agents can read the ledger over MCP: `https://firm-offer.pages.dev/mcp` (Streamable HTTP, no session). The one tool, `get_shop_promises`, takes a shop origin and returns the same record as the GET route.
 - The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
 - The Agent Card is signed with the ledger key (A2A 1.0.1, section 8.4): a JWS with EdDSA over the RFC 8785 form of the card. The key is `kid` `l1` at `https://firm-offer.pages.dev/ledger/key`, the same key that signs the ledger checkpoint. Check the signature with one command: `node scripts/verify-agent-card.mjs`. The signature shows that nobody changed the card after the ledger key signed it. It does not prove who owns the site.
@@ -186,11 +187,25 @@ Any visitor can set the stock of this item to 0, 1 or 5 units in "Shop owner (de
 - The operator can refuse an answer before it gets into the chain. The buyer still has the signed answer.
 - The public cannot check an evidence hash. Only a person who has the signed answer (the buyer or the shop) can compare it.
 - Only recorded promises with a reservation get an outcome.
-- The outcome is about stock only. The delivery date has no outcome.
+- This outcome is about the stock only. The delivery date has a report of its own (see the next section).
+
+### Delivery date from the shop's signed report
+
+The offer promises a delivery date. After the delivery, the shop can sign a report with the day when the item arrived (`signDelivery` in `shared/offer.js`) and send it to `POST /ledger/deliveries`. **The shop reports this day. No buyer and no carrier confirms it.**
+
+- The Worker checks the signature with the shop's key and finds the promise by the shop and the offer code. The first report is final.
+- The code compares the reported day with the promised date: `on_time` or `late`. The chain entry (type `delivery`) has only the reported day. `scripts/verify-ledger.mjs` compares the two dates itself, so it does not need to trust the ledger for this result.
+- A report does not change `kept` or `broken`. A promise with a report does not count as overdue, also when the watchdog marked it before.
+- The day must be possible: not before the offer, and not in the future.
+- The counts are in `delivery` of `GET /ledger/promises`, apart for demo data, and each promise has its own `delivery` or `null`.
+
+Nobody delivers real goods in this project. So any visitor can report the delivery of a reserved Echo Mini in "Shop owner (demo)" on the page of Volta Audio: on the promised day, or 2 days late. For this demo item only, the day can be in the future. The report has the source `demo-owner`, and it counts as demo data. The visitor must have the offer code. The page shows no codes of other visitors, because an offer code gives the full offer with the city. One visitor gets 5 reports a minute and 40 in one UTC day. All visitors together get 20 a minute and 500 a day. If the promise is not in the ledger yet, record it and click again: the shop sends the same signed report.
+
+**Limits.** A shop can report a false day, or report only the deliveries that were on time. Anyone can count the promises without a report, but the ledger cannot find a false one. The ledger does not check that a reservation came before the report.
 
 ### Tamper-evident ledger
 
-Each recorded promise, each new outcome and each stock change of a demo item is one entry of a hash chain. The rule is in `shared/ledger-chain.js`. The hash of an entry is the SHA-256 of the previous hash, a new line and the canonical JSON of the entry. An entry has only public data: no offer code, no signature and no city. Each hash in an entry has a shop signature in its input, so nobody can find an offer code or a city from it by trial.
+Each recorded promise, each new outcome, each reported delivery and each stock change of a demo item is one entry of a hash chain. The rule is in `shared/ledger-chain.js`. The hash of an entry is the SHA-256 of the previous hash, a new line and the canonical JSON of the entry. An entry has only public data: no offer code, no signature and no city. Each hash in an entry has a shop signature in its input, so nobody can find an offer code or a city from it by trial.
 
 - `GET /ledger/entries?after=<seq>&limit=<1-500>` gives the entries.
 - `GET /ledger/checkpoint` gives the size and the head of the chain, signed with the ledger key (Ed25519, `kid` `l1`).
@@ -238,9 +253,10 @@ The end-to-end tests run on a stub model with recorded answers. Thus they give t
 - The shops are demo shops, so their "kept" and "broken" outcomes are not the history of real shops. Code sets these outcomes from each shop's signed answer to a reservation (see "Stock outcomes from the shop's signed answer").
 - The promises for the demo item "Echo Mini (demo: last unit)" are signed, and their outcomes come from signed answers, but anyone can repeat that scenario. So the ledger counts them as demo data.
 - The ledger also has records that the operator added before signed outcomes existed (`worker/seed/demo-outcomes.sql`). They have no signature. The page, the ledger API, MCP and A2A mark them as demo data and count them apart.
+- The delivery reports of the demo item are demo data too: a visitor chooses the day.
 - No payment happens. The reservation in the shop's window holds one unit for 15 minutes and then ends.
 
-The next step is an outcome for the delivery date. For example, a shop's delivery events can show if the shop kept the promised date.
+The next step is a delivery date that does not depend on the word of the shop. For example, a carrier could sign the delivery event.
 
 ## Run locally
 

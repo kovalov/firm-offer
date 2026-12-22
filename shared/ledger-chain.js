@@ -1,7 +1,8 @@
 // The hash chain of the promise ledger.
 //
-// Each change of the ledger is one entry: a recorded promise, a new outcome of a promise, or a
-// change of the stock of a demo item (demo_stock_change), which a visitor made as "shop owner".
+// Each change of the ledger is one entry: a recorded promise, a new stock outcome of a promise,
+// the shop's report of its delivery (delivery), or a change of the stock of a demo item
+// (demo_stock_change), which a visitor made as "shop owner".
 // An entry has a number (seq, from 1 without gaps), a body (the public data of the change)
 // and a hash. The hash of entry n is the SHA-256 of the hash of entry n - 1, a new line and
 // the canonical JSON of the body of entry n, as lower-case hex. Entry 1 uses GENESIS (64
@@ -15,7 +16,7 @@
 // module. It runs in Workers and in Node and uses only Web APIs.
 
 import { canonicalJson } from "./canonical-json.js";
-import { DEMO_OWNER, DEMO_STOCK_LEVELS } from "./offer.js";
+import { DEMO_OWNER, DEMO_STOCK_LEVELS, deliveryResult, isCalendarDate, latestStartedDate } from "./offer.js";
 
 export const GENESIS = "0".repeat(64);
 
@@ -57,7 +58,24 @@ function outcomeMatches(body, promise) {
   if (body.source === "signed_answer") {
     return promise.signed && typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256);
   }
-  return body.source === "watchdog" && !promise.demo;
+  // The watchdog marks only a promise without a report of its delivery.
+  return body.source === "watchdog" && !promise.demo && promise.deliveredOn === null;
+}
+
+// A delivery belongs to a signed promise of the same shop and has the hash of the shop's signed
+// report. Its source says if a visitor chose the date (a demo item) or the shop reported it.
+// Only a visitor can choose a date in the future.
+function deliveryMatches(body, promise) {
+  const recordedAt = Date.parse(body.recorded_at);
+  return (
+    body.shop === promise.shop &&
+    promise.signed &&
+    body.source === (promise.demo ? DEMO_OWNER : "shop") &&
+    isCalendarDate(body.delivered_on) &&
+    !Number.isNaN(recordedAt) &&
+    (promise.demo || body.delivered_on <= latestStartedDate(recordedAt)) &&
+    typeof body.evidence_sha256 === "string" && HEX64.test(body.evidence_sha256)
+  );
 }
 
 // A stock change has the source "demo-owner" and the hash of the shop's signed change.
@@ -81,8 +99,10 @@ function isStockChange(body) {
  * outcome_before_promise (an outcome of a promise that no earlier entry records),
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
  * signed answer on a promise without a signature or without its evidence hash, or a watchdog
- * outcome on a demo promise), bad_stock_change (a demo_stock_change without the source
- * "demo-owner", an allowed level or its evidence hash).
+ * outcome on a demo promise or after a delivery), delivery_before_promise, bad_delivery (the
+ * delivery names another shop, has the wrong source, a date that is not possible or no evidence
+ * hash), duplicate_delivery (the first report is final), bad_stock_change (a demo_stock_change
+ * without the source "demo-owner", an allowed level or its evidence hash).
  */
 export async function verifyChain(entries) {
   let prev = GENESIS;
@@ -93,7 +113,7 @@ export async function verifyChain(entries) {
     if (seq !== expected) return { ok: false, seq, reason: "gap" };
     if (body?.seq !== seq) return { ok: false, seq, reason: "seq_mismatch" };
     if ((await entryHash(prev, body)) !== hash) return { ok: false, seq, reason: "bad_hash" };
-    if (!["promise", "outcome", "demo_stock_change"].includes(body.type)) return { ok: false, seq, reason: "unknown_type" };
+    if (!["promise", "outcome", "delivery", "demo_stock_change"].includes(body.type)) return { ok: false, seq, reason: "unknown_type" };
     if (body.type === "demo_stock_change") {
       if (!isStockChange(body)) return { ok: false, seq, reason: "bad_stock_change" };
     } else if (body.type === "promise") {
@@ -101,7 +121,13 @@ export async function verifyChain(entries) {
       // A signed promise has the hash of its signed statement. Only a demo promise can have none.
       const signed = typeof body.signed_sha256 === "string" && HEX64.test(body.signed_sha256);
       if (!signed && !(body.demo === true && body.signed_sha256 === null)) return { ok: false, seq, reason: "bad_promise" };
-      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, signed });
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, signed, deliveredOn: null });
+    } else if (body.type === "delivery") {
+      const promise = promises.get(body.promise_id);
+      if (!promise) return { ok: false, seq, reason: "delivery_before_promise" };
+      if (promise.deliveredOn !== null) return { ok: false, seq, reason: "duplicate_delivery" };
+      if (!deliveryMatches(body, promise)) return { ok: false, seq, reason: "bad_delivery" };
+      promise.deliveredOn = body.delivered_on;
     } else if (!promises.has(body.promise_id)) {
       return { ok: false, seq, reason: "outcome_before_promise" };
     } else if (!outcomeMatches(body, promises.get(body.promise_id))) {
@@ -114,30 +140,49 @@ export async function verifyChain(entries) {
 
 /**
  * Replay the entries and return, for each shop, what GET /ledger/promises must count:
- * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken }, outcomes }.
+ * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken },
+ *   delivery: { on_time, late, demo: { on_time, late } }, outcomes, deliveries }.
  * count, kept, broken and overdue count the promises that are not demo. demo counts the demo promises.
+ * overdue does not count a promise whose delivery the shop reported.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
+ * deliveries is Map promise_id -> { delivered_on, result, source, reported_at }, or null. No entry
+ * says "on time" or "late": result comes from the promised date and the reported date here.
  * A demo_stock_change changes no count.
  */
 // Call verifyChain first: replayChain trusts the entries it gets.
 export function replayChain(entries) {
   const promises = new Map();
   for (const { body } of entries) {
-    if (body.type === "promise") promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, outcome: null });
+    if (body.type === "promise") {
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, promised: body.delivery_date, outcome: null, delivery: null });
+    }
     else if (body.type === "outcome" && promises.has(body.promise_id)) promises.get(body.promise_id).outcome = body.outcome;
+    else if (body.type === "delivery" && promises.has(body.promise_id)) {
+      const promise = promises.get(body.promise_id);
+      const { delivered_on, source, reported_at } = body;
+      promise.delivery = { delivered_on, result: deliveryResult(promise.promised, delivered_on), source, reported_at };
+    }
   }
   const shops = new Map();
   for (const [id, promise] of promises) {
     if (!shops.has(promise.shop)) {
-      shops.set(promise.shop, { count: 0, kept: 0, broken: 0, overdue: 0, demo: { count: 0, kept: 0, broken: 0 }, outcomes: new Map() });
+      shops.set(promise.shop, {
+        count: 0, kept: 0, broken: 0, overdue: 0,
+        demo: { count: 0, kept: 0, broken: 0 },
+        delivery: { on_time: 0, late: 0, demo: { on_time: 0, late: 0 } },
+        outcomes: new Map(),
+        deliveries: new Map(),
+      });
     }
     const shop = shops.get(promise.shop);
     shop.outcomes.set(id, promise.outcome);
+    shop.deliveries.set(id, promise.delivery);
     const target = promise.demo ? shop.demo : shop;
     target.count += 1;
     if (promise.outcome === "kept") target.kept += 1;
     if (promise.outcome === "broken") target.broken += 1;
-    if (promise.outcome === "overdue_unknown" && !promise.demo) shop.overdue += 1;
+    if (promise.outcome === "overdue_unknown" && !promise.demo && !promise.delivery) shop.overdue += 1;
+    if (promise.delivery) (promise.demo ? shop.delivery.demo : shop.delivery)[promise.delivery.result] += 1;
   }
   return shops;
 }

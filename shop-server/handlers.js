@@ -8,12 +8,12 @@
 //   RESERVATION_HOLD_MINUTES  how long a reservation holds one unit (default 15)
 //   RESERVATIONS_PER_VISITOR  how many units one visitor can hold at the same time (default 5)
 //   TEST_CLOCK         "1" only in tests: the x-test-now header then sets the time
-//   LEDGER             optional: the service binding to the ledger Worker (handleDemoStock)
+//   LEDGER             optional: the service binding to the ledger Worker (handleDemoStock, handleDemoDelivery)
 //
 // Business endpoints send no CORS headers: only the shop's own bridge, on the same
 // origin, calls them. Only the public key file sends "Access-Control-Allow-Origin: *".
 
-import { DEMO_OWNER, DEMO_STOCK_LEVELS, OFFER_TERMS, signAnswer, signStatement, signStockChange } from "../shared/offer.js";
+import { DEMO_OWNER, DEMO_STOCK_LEVELS, OFFER_TERMS, deliveryResult, signAnswer, signDelivery, signStatement, signStockChange } from "../shared/offer.js";
 import { newRef, REF_PATTERN } from "../shared/ref.js";
 import { visitorKey } from "../shared/visitor-key.js";
 
@@ -33,6 +33,8 @@ const MINUTE_MS = 60 * 1000;
 // visitor is a hash that changes at 00:00 UTC, so the two visitor limits start again then.
 const DEMO_LIMITS = { visitorMinute: 5, visitorDay: 40, allMinute: 20, allDay: 500 };
 const LEDGER_TIMEOUT_MS = 5_000;
+// The days after the promised date that a visitor can choose for the delivery of a demo item.
+const DEMO_DAYS_LATE = [0, 2];
 // The shop removes an offer that nobody reserved this many days after it signed it. Each new
 // offer removes at most REMOVE_OLD_LIMIT old offers, so no request has much more work.
 const OFFER_KEEP_DAYS = 30;
@@ -517,26 +519,26 @@ async function visitorOfDay(request, now) {
 }
 
 /**
- * Send a signed stock change to the public ledger. The server sends it, not the page, and
+ * Send a signed statement to a write route of the public ledger, such as "stock-changes". The server sends it, not the page, and
  * waitUntil keeps the call alive when the visitor closes the connection. So a visitor cannot
  * leave it out. Return { recorded: true, seq } or { recorded: false, error }.
  * A ledger that does not answer does not stop the demo: the shop's own table has the change.
  */
-async function recordInLedger(env, change) {
+async function recordInLedger(env, route, body) {
   const failed = (code) => ({ recorded: false, error: code });
   if (!env.LEDGER) return failed("ledger_unavailable");
   try {
     // The service binding goes to the ledger Worker. The Worker reads only the path.
-    const response = await env.LEDGER.fetch("https://firm-offer.pages.dev/ledger/stock-changes", {
+    const response = await env.LEDGER.fetch(`https://firm-offer.pages.dev/ledger/${route}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ change }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
     });
-    const body = await response.json();
-    return response.ok ? { recorded: true, seq: body.seq } : failed(String(body.error ?? "ledger_unavailable"));
+    const answer = await response.json();
+    return response.ok ? { recorded: true, seq: answer.seq } : failed(String(answer.error ?? "ledger_unavailable"));
   } catch (failure) {
-    console.error(`Stock change not in the ledger: ${failure?.message ?? "unknown"}`);
+    console.error(`Not in the ledger (${route}): ${failure?.message ?? "unknown"}`);
     return failed("ledger_unavailable");
   }
 }
@@ -597,9 +599,80 @@ export async function handleDemoStock(request, env, demoItemIds, waitUntil, now 
     const dayIsOver = day.mine >= DEMO_LIMITS.visitorDay || day.everyone >= DEMO_LIMITS.allDay;
     return json({ error: "too_many_changes" }, 429, { "retry-after": dayIsOver ? "86400" : "60" });
   }
-  const recorded = recordInLedger(env, change);
+  const recorded = recordInLedger(env, "stock-changes", { change });
   waitUntil?.(recorded);
   return json({ item_id: itemId, stock, source: DEMO_OWNER, change, ledger: await recorded });
+}
+
+/**
+ * POST /api/demo/delivery { ref, days_late }: "Report a delivery (demo)" on the shop's page.
+ *
+ * Nobody delivers a demo item, so the visitor chooses the day: the promised day (0) or 2 days
+ * later (2). This day can be in the future. The offer must be for a demo item and must have a
+ * reservation. The shop signs the report with the source "demo-owner" and sends it to the ledger.
+ * The first report of an offer is final. A repeated request gets the same signed report and
+ * sends it to the ledger again, because the buyer can record the promise after the report.
+ *
+ * Return 200 { report, promised_date, result, repeated, ledger }, 404 { error: "offer_not_found" },
+ * 403 { error: "not_a_demo_item" }, 409 { error: "not_reserved" }, 400 for another request, or
+ * 429 with Retry-After over DEMO_LIMITS (counted apart from the stock changes).
+ */
+export async function handleDemoDelivery(request, env, demoItemIds, waitUntil, now = new Date()) {
+  const body = await readJsonBody(request, ["ref", "days_late"], { days_late: "number" });
+  if (body.refusal) return body.refusal;
+  const { ref, days_late: daysLate } = body;
+  if (!REF_PATTERN.test(ref) || !DEMO_DAYS_LATE.includes(daysLate)) return error(400, "bad_request");
+  const offer = await env.DB.prepare(
+    "SELECT envelope, EXISTS (SELECT 1 FROM reservations WHERE reservations.ref = offers.ref) AS reserved FROM offers WHERE ref = ?",
+  )
+    .bind(ref)
+    .first();
+  if (!offer) return error(404, "offer_not_found");
+  const { statement } = JSON.parse(offer.envelope);
+  if (!demoItemIds.includes(statement.item.id)) return error(403, "not_a_demo_item");
+  if (!offer.reserved) return error(409, "not_reserved");
+
+  const stored = () => env.DB.prepare("SELECT envelope FROM delivery_reports WHERE ref = ?").bind(ref).first();
+  let row = await stored();
+  let repeated = row !== null;
+  if (!row) {
+    const reportedAt = now.toISOString();
+    const deliveredOn = deliveryDate(new Date(`${statement.delivery_date}T00:00:00.000Z`), daysLate);
+    const report = await signDelivery(
+      { v: 1, kind: "delivery_report", ref, shop: shopOrigin(env), delivered_on: deliveredOn, source: DEMO_OWNER, reported_at: reportedAt },
+      readPrivateJwk(env),
+      KEY_ID,
+    );
+    const count = (time, who) => `(SELECT COUNT(*) FROM delivery_reports WHERE reported_at > ${time}${who})`;
+    // One statement checks the limits and stores the report. When two requests come at the same
+    // time, the first one wins and both get its report.
+    const inserted = await env.DB.prepare(
+      `INSERT OR IGNORE INTO delivery_reports (ref, envelope, visitor, reported_at)
+       SELECT ?1, ?2, ?3, ?4
+       WHERE ${count("?5", " AND visitor = ?3")} < ?7 AND ${count("?6", " AND visitor = ?3")} < ?8
+         AND ${count("?5", "")} < ?9 AND ${count("?6", "")} < ?10`,
+    )
+      .bind(
+        ref, JSON.stringify(report), await visitorOfDay(request, now), reportedAt,
+        new Date(now.getTime() - MINUTE_MS).toISOString(), new Date(now.getTime() - DAY_MS).toISOString(),
+        DEMO_LIMITS.visitorMinute, DEMO_LIMITS.visitorDay, DEMO_LIMITS.allMinute, DEMO_LIMITS.allDay,
+      )
+      .run();
+    row = await stored();
+    if (!row) return json({ error: "too_many_reports" }, 429, { "retry-after": "60" });
+    repeated = inserted.meta.changes !== 1;
+  }
+
+  const report = JSON.parse(row.envelope);
+  const recorded = recordInLedger(env, "deliveries", { report });
+  waitUntil?.(recorded);
+  return json({
+    report,
+    promised_date: statement.delivery_date,
+    result: deliveryResult(statement.delivery_date, report.statement.delivered_on),
+    repeated,
+    ledger: await recorded,
+  });
 }
 
 /**
@@ -636,8 +709,8 @@ function serverError(failure) {
  *
  * deliveryOptions is the shop's rule for a set of delivery options:
  * { express: { daysDelta, priceDeltaMinor }, economy: { daysDelta, priceDeltaMinor } }.
- * demoItems: the ids of the items whose stock a visitor can change (handleDemoStock). A shop
- * without demo items has no such route. waitUntil: the function of the Pages context.
+ * demoItems: the ids of the items whose stock and delivery a visitor can set (handleDemoStock,
+ * handleDemoDelivery). A shop without demo items has no such routes. waitUntil: the function of the Pages context.
  */
 export async function routeApi(request, env, { deliveryOptions, demoItems = [], waitUntil } = {}) {
   try {
@@ -675,6 +748,9 @@ async function dispatchApi(request, env, { deliveryOptions, demoItems, waitUntil
   }
   if (pathname === "/api/demo/stock" && demoItems.length > 0) {
     return request.method === "POST" ? handleDemoStock(request, env, demoItems, waitUntil, now) : error(405, "method_not_allowed");
+  }
+  if (pathname === "/api/demo/delivery" && demoItems.length > 0) {
+    return request.method === "POST" ? handleDemoDelivery(request, env, demoItems, waitUntil, now) : error(405, "method_not_allowed");
   }
   const match = pathname.match(/^\/api\/offers\/([^/]+)$/);
   if (match) {

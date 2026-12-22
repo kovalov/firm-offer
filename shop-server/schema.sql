@@ -35,6 +35,17 @@ CREATE TABLE IF NOT EXISTS demo_stock_changes (
 );
 CREATE INDEX IF NOT EXISTS demo_stock_changes_time ON demo_stock_changes (changed_at);
 
+-- The signed reports of deliveries of demo items (POST /api/demo/delivery). One report for each
+-- offer at most: the first one is final, and a repeated request gets the same report again.
+-- envelope is the signed report. visitor is a hash as in demo_stock_changes, for the limits.
+CREATE TABLE IF NOT EXISTS delivery_reports (
+  ref TEXT PRIMARY KEY,
+  envelope TEXT NOT NULL,
+  visitor TEXT NOT NULL,
+  reported_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS delivery_reports_time ON delivery_reports (reported_at);
+
 -- Reservations (Task 7). One reservation for each offer at most. A reservation holds one
 -- unit of the offer's item from created_at for RESERVATION_HOLD_MINUTES. The item comes
 -- from the stored envelope of the offer, so this table needs no item column. A stock change in

@@ -77,7 +77,7 @@ function parseTimestamp(value) {
   return written === value || written === value.replace("Z", ".000Z") ? time : null;
 }
 
-function isCalendarDate(value) {
+export function isCalendarDate(value) {
   if (typeof value !== "string" || !DATE.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00.000Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
@@ -345,4 +345,69 @@ export async function verifyStockChange(envelope, options = {}) {
   } catch (error) {
     return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
   }
+}
+
+// The shop's signed report of a delivery. The offer promised a delivery date, and this
+// statement names the day when the item arrived. The shop signs it with the same key as its
+// offers. It is the word of the shop: no buyer and no carrier confirms the date. source is
+// "demo-owner" for a demo item, where a visitor chose the day in "Shop owner (demo)", and
+// "shop" for every other item. The statement does not say "on time" or "late": each reader
+// compares the two dates (deliveryResult).
+
+export const DELIVERY_SOURCES = ["shop", DEMO_OWNER];
+const DELIVERY_FIELDS = ["delivered_on", "kind", "ref", "reported_at", "shop", "source", "v"];
+
+function checkDeliveryShape(statement) {
+  const fail = () => {
+    throw new Unconfirmed("bad_signature");
+  };
+  if (!isPlainObject(statement)) fail();
+  const found = Object.keys(statement).sort();
+  if (found.length !== DELIVERY_FIELDS.length || found.some((key, index) => key !== DELIVERY_FIELDS[index])) fail();
+  if (statement.v !== 1 || statement.kind !== "delivery_report" || !DELIVERY_SOURCES.includes(statement.source)) fail();
+  if (typeof statement.ref !== "string" || !REF_PATTERN.test(statement.ref)) fail();
+  if (typeof statement.shop !== "string") fail();
+  if (!isCalendarDate(statement.delivered_on)) fail();
+  if (parseTimestamp(statement.reported_at) === null) fail();
+}
+
+/**
+ * Sign a report of a delivery. Return the envelope { statement, signature, kid }.
+ */
+export async function signDelivery(statement, privateJwk, kid) {
+  try {
+    checkDeliveryShape(statement);
+  } catch {
+    throw new TypeError("signDelivery: the statement is not a report of a delivery");
+  }
+  return signWith(statement, privateJwk, kid);
+}
+
+/**
+ * Check a signed report of a delivery. Return { state: "reported", statement }, or
+ * { state: "unconfirmed", reason } with reason bad_signature, key_unavailable or wrong_shop.
+ * The function does not compare the dates and times: the ledger does. It never throws.
+ */
+export async function verifyDelivery(envelope, options = {}) {
+  try {
+    return { state: "reported", statement: await checkSigned(envelope, options ?? {}, checkDeliveryShape) };
+  } catch (error) {
+    return { state: "unconfirmed", reason: error instanceof Unconfirmed ? error.reason : "bad_signature" };
+  }
+}
+
+/**
+ * Compare the promised delivery date with the reported one, both as YYYY-MM-DD.
+ * Return "on_time" for the promised day or an earlier day, or "late".
+ */
+export function deliveryResult(promisedDate, deliveredOn) {
+  return deliveredOn <= promisedDate ? "on_time" : "late";
+}
+
+/**
+ * Return the latest date that already started in some time zone at this time, as YYYY-MM-DD.
+ * The first zone is UTC+14. A real delivery cannot have a later date.
+ */
+export function latestStartedDate(timeMs) {
+  return new Date(timeMs + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }

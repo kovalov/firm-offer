@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="shop.css">
   <script type="module" src="shop.js"></script>
   <script type="module" src="shop-owner.js"></script>
+  <script type="module" src="shop-delivery.js"></script>
   <script type="module" src="assistant.js"></script>
 </head>
 <body>
@@ -40,6 +41,17 @@
       </div>
       <p id="owner-status" role="status"></p>
       <p>Then <a href="{{origin:compare}}/?product=Echo+Mini&amp;city=Kyiv">ask for Echo Mini on Firm Offer</a> in two tabs, and reserve the last unit in both. The second reservation gives a broken promise, signed by this shop.</p>
+      <h3 id="delivery-heading">Report a delivery (demo)</h3>
+      <p>Nobody delivers a demo item, so you choose the day. Enter the offer code of an Echo Mini that you reserved. The shop signs a report with this day, and the public ledger compares it with the promised date. The day can be in the future. The first report is final.</p>
+      <form id="delivery-form" aria-labelledby="delivery-heading">
+        <label for="delivery-ref">Offer code</label>
+        <input id="delivery-ref" name="ref" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <div class="owner-buttons">
+          <button type="submit" data-days-late="0">Delivered on the promised day</button>
+          <button type="submit" data-days-late="2">Delivered 2 days late</button>
+        </div>
+      </form>
+      <p id="delivery-status" role="status"></p>
     </section>
 
     <section aria-labelledby="offers-heading">

@@ -169,7 +169,8 @@ export async function appendPromise(env, row) {
 /**
  * Decide if a new outcome replaces the current outcome of a promise.
  * - A record that the operator added (no signature) gets no new outcome.
- * - The watchdog sets an outcome only where there is none, and not on a demo promise.
+ * - The watchdog sets an outcome only where there is none, not on a demo promise, and not after
+ *   the shop reported the delivery.
  * - A signed answer replaces no outcome and an outcome of the watchdog.
  * - A signed "broken" is final. The shop sets answered_at itself, so a signed answer with an
  *   earlier time must not erase a refusal that the shop signed.
@@ -178,7 +179,7 @@ export async function appendPromise(env, row) {
  */
 export function replaces(row, { outcome, source, at }) {
   if (row.signature === "") return false;
-  if (source === "watchdog") return row.outcome === null && row.demo !== 1;
+  if (source === "watchdog") return row.outcome === null && row.demo !== 1 && !row.delivered_on;
   if (source !== "signed_answer") return false;
   if (row.outcome === null) return true;
   if (row.outcome_source !== "signed_answer") return true;
@@ -202,7 +203,7 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
     // The promise must have its entry before its outcome gets one.
     await ensureChain(env);
     const row = await env.DB.prepare(
-      "SELECT id, shop, signature, demo, outcome, outcome_source, outcome_at, outcome_seq FROM promises WHERE id = ?1",
+      "SELECT id, shop, signature, demo, outcome, outcome_source, outcome_at, outcome_seq, delivered_on FROM promises WHERE id = ?1",
     )
       .bind(promiseId)
       .first();
@@ -224,12 +225,13 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
     let results;
     try {
       // The UPDATE changes the row only when outcome_seq is still as read and the promise has
-      // its chain entry. The entry is added only when the row has the new outcome_seq, so a
-      // lost race adds no entry.
+      // its chain entry. A delivery that came after the read stops the mark of the watchdog.
+      // The entry is added only when the row has the new outcome_seq, so a lost race adds no
+      // entry.
       results = await env.DB.batch([
         env.DB.prepare(
           `UPDATE promises SET outcome = ?1, outcome_source = ?2, outcome_at = ?3, outcome_evidence = ?4, outcome_seq = ?5
-           WHERE id = ?6 AND outcome_seq IS ?7
+           WHERE id = ?6 AND outcome_seq IS ?7 AND (?2 <> 'watchdog' OR delivered_on IS NULL)
              AND EXISTS (SELECT 1 FROM ledger_entries
                          WHERE json_extract(body, '$.type') = 'promise' AND json_extract(body, '$.promise_id') = ?6)`,
         ).bind(outcome, source, at, evidence ? JSON.stringify(evidence) : null, seq, promiseId, row.outcome_seq),
@@ -245,6 +247,66 @@ export async function appendOutcome(env, { promiseId, outcome, source, at = null
     if (results[1].meta.changes === 1) {
       log("ledger_outcome_recorded", { id: promiseId, outcome, source, seq });
       return { changed: true, outcome };
+    }
+  }
+  throw new Error(`No free chain position after ${MAX_ATTEMPTS} attempts.`);
+}
+
+/**
+ * Record the shop's verified report of a delivery and add its chain entry, in one transaction.
+ * The first report is final. The stock outcome of the promise does not change.
+ *
+ * :param promiseId: The id of the promise.
+ * :param report: The shop's signed report as an envelope { statement, signature, kid }. The
+ *   ledger keeps it and publishes only its hash.
+ * :returns: { changed, seq, deliveredOn }: the report that the ledger has after the call.
+ */
+export async function appendDelivery(env, { promiseId, report }) {
+  const { statement } = report;
+  const evidence = await envelopeSha256(report);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    // The promise must have its entry before its delivery gets one.
+    await ensureChain(env);
+    const row = await env.DB.prepare("SELECT shop, delivered_on, delivery_seq FROM promises WHERE id = ?1").bind(promiseId).first();
+    if (!row) throw new Error(`No promise ${promiseId}.`);
+    if (row.delivery_seq !== null) return { changed: false, seq: row.delivery_seq, deliveredOn: row.delivered_on };
+    const head = await chainHead(env);
+    const seq = head.seq + 1;
+    const recordedAt = new Date().toISOString();
+    const body = {
+      type: "delivery",
+      seq,
+      promise_id: promiseId,
+      shop: row.shop,
+      delivered_on: statement.delivered_on,
+      source: statement.source,
+      reported_at: statement.reported_at,
+      evidence_sha256: evidence,
+      recorded_at: recordedAt,
+    };
+    const hash = await entryHash(head.hash, body);
+    let results;
+    try {
+      // As in appendOutcome: a lost race changes no row and adds no entry.
+      results = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE promises SET delivered_on = ?1, delivery_source = ?2, delivery_reported_at = ?3, delivery_evidence = ?4, delivery_seq = ?5
+           WHERE id = ?6 AND delivery_seq IS NULL
+             AND EXISTS (SELECT 1 FROM ledger_entries
+                         WHERE json_extract(body, '$.type') = 'promise' AND json_extract(body, '$.promise_id') = ?6)`,
+        ).bind(statement.delivered_on, statement.source, statement.reported_at, JSON.stringify(report), seq, promiseId),
+        env.DB.prepare(
+          `INSERT INTO ledger_entries (seq, body, hash, created_at)
+           SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM promises WHERE id = ?5 AND delivery_seq = ?1)`,
+        ).bind(seq, canonicalJson(body), hash, recordedAt, promiseId),
+      ]);
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      continue;
+    }
+    if (results[1].meta.changes === 1) {
+      log("ledger_delivery_recorded", { id: promiseId, source: statement.source, seq });
+      return { changed: true, seq, deliveredOn: statement.delivered_on };
     }
   }
   throw new Error(`No free chain position after ${MAX_ATTEMPTS} attempts.`);

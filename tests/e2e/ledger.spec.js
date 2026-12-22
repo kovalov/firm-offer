@@ -10,7 +10,7 @@
 // unconfirmed row.
 
 import { test, expect } from "@playwright/test";
-import { reputationText } from "../../sites/compare/src/reputation.js";
+import { reputationLines } from "../../sites/compare/src/reputation.js";
 import { installStubModel } from "./stub-model.js";
 
 const COMPARE = "http://localhost:8788";
@@ -84,7 +84,7 @@ test('table column "In ledger" shows count from GET /ledger/promises for each sh
   for (const shop of SHOP_ORIGINS) {
     const cell = row(page, shop).locator('[data-cell="ledger"]');
     await expect(cell).toHaveAttribute("data-count", String(before[shop]));
-    await expect(cell.locator(".ledger-count")).toHaveText(reputationText({ status: "ok", ...(await ledgerOf(request, shop)) }));
+    await expect(cell.locator(".ledger-count")).toHaveText(reputationLines({ status: "ok", ...(await ledgerOf(request, shop)) }).signed);
   }
   expect(errors).toEqual([]);
 });
@@ -226,7 +226,7 @@ test("the ledger cell shows signed and demo outcomes apart", async ({ page, requ
   for (const shop of SHOP_ORIGINS) {
     const answer = await ledgerOf(request, shop);
     const text = row(page, shop).locator('[data-cell="ledger"] .ledger-count');
-    await expect(text).toHaveText(reputationText({ status: "ok", ...answer }));
+    await expect(text).toHaveText(reputationLines({ status: "ok", ...answer }).signed);
     await expect(text).not.toContainText("%");
   }
   expect(errors).toEqual([]);
@@ -252,5 +252,5 @@ test("the counts link to the raw ledger data of the shop, and How outcomes are s
   await page.getByRole("button", { name: "Record promises in the ledger" }).click();
   await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
   await expect(row(page, VOLTA).locator('[data-cell="ledger"]')).toHaveAttribute("data-count", String(before + 1));
-  await expect(count).toHaveText(reputationText({ status: "ok", ...(await ledgerOf(request, VOLTA)) }));
+  await expect(count).toHaveText(reputationLines({ status: "ok", ...(await ledgerOf(request, VOLTA)) }).signed);
 });
