@@ -54,6 +54,34 @@ describe("ledger MCP server", () => {
     return { response, answer };
   }
 
+  /** Run the request and return the events of its log lines with this word in the name. */
+  async function eventsOf(word, send) {
+    const mark = worker.log().length;
+    await send();
+    const events = () =>
+      worker.log().slice(mark).split("\n").filter((line) => line.includes('{"event":"')).map((line) => JSON.parse(line.slice(line.indexOf("{"))))
+        .filter((entry) => entry.event.includes(word));
+    const end = Date.now() + 5_000;
+    while (events().length === 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    return events();
+  }
+
+  test("the log names the method and the reason of each call", async () => {
+    assert.deepEqual(await eventsOf("mcp_", () => rpc("tools/list")), [
+      { event: "mcp_call", method: "tools/list", version: null, status: 200, code: null },
+    ]);
+    assert.deepEqual(await eventsOf("mcp_", () => rpc("tools/call", { name: "get_shop_promises", arguments: {} })), [
+      { event: "mcp_refused", method: "tools/call", version: null, note: "bad_shop_argument", status: 200, code: null },
+    ]);
+    assert.deepEqual(await eventsOf("mcp_", () => rpc("resources/list")), [
+      { event: "mcp_refused", method: "resources/list", version: null, status: 200, code: -32601 },
+    ]);
+    // A notification gets 202 without a body: it is not a refusal.
+    assert.deepEqual(await eventsOf("mcp_", () => post({ jsonrpc: "2.0", method: "notifications/initialized" })), [
+      { event: "mcp_call", method: "notifications/initialized", version: null, status: 202, code: null },
+    ]);
+  });
+
   test("initialize returns the requested protocol version, the tools capability and no session id", async () => {
     const { response, answer } = await rpc("initialize", {
       protocolVersion: "2025-06-18",
