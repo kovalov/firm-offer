@@ -55,3 +55,17 @@ CREATE TABLE IF NOT EXISTS reservation_visitors (
   visitor TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS reservation_visitors_visitor ON reservation_visitors (visitor);
+
+-- How many offers (action "offers") and sets of delivery options ("offer-options") each visitor
+-- made, for the limits in shared/write-limit.js. visitor is a hash of the UTC day and the network
+-- address. minute is the minute of the last write. Rows of earlier days are removed. Without this
+-- table the shop still signs offers, but without these limits.
+CREATE TABLE IF NOT EXISTS visitor_writes (
+  day TEXT NOT NULL,
+  visitor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  minute TEXT NOT NULL,
+  minute_count INTEGER NOT NULL,
+  day_count INTEGER NOT NULL,
+  PRIMARY KEY (day, visitor, action)
+);

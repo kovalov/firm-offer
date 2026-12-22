@@ -53,6 +53,18 @@ test("a name that is not exact signs nothing and gives the items that are near",
   expect(posts).toEqual([]);
 });
 
+for (const [action, path] of [["request_offer", "/api/offers"], ["request_options", "/api/offer-options"]]) {
+  test(`${action} over the limit of a visitor tells the agent when to try again`, async ({ page }) => {
+    let wait = "40";
+    await page.context().route(`${VOLTA}${path}`, (route) =>
+      route.fulfill({ status: 429, headers: { "retry-after": wait }, contentType: "application/json", body: '{"error":"too_many_requests"}' }));
+    const text = (when) => `Volta Audio got too many requests from your network and signed no offer. Try again ${when}.`;
+    expect(await requestOffer(page, { product: "Halo H3", city: "Kyiv" }, action)).toEqual({ ok: false, reason: text("in one minute"), code: "too_many_requests" });
+    wait = "3600";
+    expect(await requestOffer(page, { product: "Halo H3", city: "Kyiv" }, action)).toEqual({ ok: false, reason: text("after 00:00 UTC"), code: "too_many_requests" });
+  });
+}
+
 test("the shop agent asks for the offer in its first step", async ({ page }) => {
   await installStubModel(page, { product: "Halo H3" });
   await page.goto(COMPARE);

@@ -7,6 +7,8 @@
 //   OFFER_TTL_MINUTES  how long an offer stays valid (default 30)
 //   RESERVATION_HOLD_MINUTES  how long a reservation holds one unit (default 15)
 //   RESERVATIONS_PER_VISITOR  how many units one visitor can hold at the same time (default 5)
+//   VISITOR_WRITES_PER_MINUTE, VISITOR_WRITES_PER_DAY  how many offers one visitor can ask for
+//                      (default 30 and 300, shared/write-limit.js)
 //   TEST_CLOCK         "1" only in tests: the x-test-now header then sets the time
 //   LEDGER             optional: the service binding to the ledger Worker (handleDemoStock)
 //
@@ -15,7 +17,8 @@
 
 import { DEMO_OWNER, DEMO_STOCK_LEVELS, OFFER_TERMS, signAnswer, signStatement, signStockChange } from "../shared/offer.js";
 import { newRef, REF_PATTERN } from "../shared/ref.js";
-import { visitorKey } from "../shared/visitor-key.js";
+import { visitorOfDay } from "../shared/visitor-key.js";
+import { TOO_MANY_REQUESTS, countWrite } from "../shared/write-limit.js";
 
 export const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
 export const KEY_ID = "k1";
@@ -268,6 +271,15 @@ async function readOfferRequest(request, env, now) {
   return { row, city: body.city };
 }
 
+/**
+ * Count one offer request of the visitor. Return the 429 answer when the visitor is over a
+ * limit (shared/write-limit.js), or null.
+ */
+async function overWriteLimit(request, env, action, now) {
+  const wait = await countWrite(env, request, action, now);
+  return wait === null ? null : json({ error: TOO_MANY_REQUESTS }, 429, { "retry-after": String(wait) });
+}
+
 /** Remove the oldest offers from before ?1 without a reservation, at most ?2 of them. */
 const REMOVE_OLD_OFFERS = `
   DELETE FROM offers WHERE ref IN (
@@ -291,12 +303,15 @@ async function removeOldOffers(env, now) {
  * POST /api/offers { item_id, city }
  *
  * Sign an offer for the live stock and store it. Return 201 { ref, kind }.
- * The request changes no stock. A bad request returns 400 and stores nothing.
+ * The request changes no stock. A bad request returns 400 and stores nothing. A visitor over a
+ * limit gets 429 { error: "too_many_requests" } with Retry-After, and the shop signs nothing.
  */
 export async function handleCreateOffer(request, env, now = new Date()) {
   const offerRequest = await readOfferRequest(request, env, now);
   if (offerRequest.refusal) return offerRequest.refusal;
   const { row } = offerRequest;
+  const refusal = await overWriteLimit(request, env, "offers", now);
+  if (refusal) return refusal;
 
   const jwk = readPrivateJwk(env);
   for (let attempt = 0; attempt < REF_ATTEMPTS; attempt += 1) {
@@ -373,13 +388,16 @@ function optionStatements(standard, row, refs, rule) {
  * count is the number of signed options. It is 2 or 3 with the catalogs of the demo shops. It is 1 when
  * express is not faster and the economy price is not above 0. An item with no available stock gives
  * one out_of_stock statement without a set, and count 0. The request changes no stock.
- * A bad request returns 400 and stores nothing.
+ * A bad request returns 400 and stores nothing. A visitor over a limit gets 429, as in
+ * handleCreateOffer.
  */
 export async function handleCreateOptions(request, env, now, rule) {
   checkOptionsRule(rule);
   const offerRequest = await readOfferRequest(request, env, now);
   if (offerRequest.refusal) return offerRequest.refusal;
   const { row, city } = offerRequest;
+  const refusal = await overWriteLimit(request, env, "offer-options", now);
+  if (refusal) return refusal;
 
   const jwk = readPrivateJwk(env);
   for (let attempt = 0; attempt < REF_ATTEMPTS; attempt += 1) {
@@ -504,16 +522,6 @@ export async function handleReserve(request, env, now = new Date()) {
     return json({ error: "too_many_reservations" }, 429, { "retry-after": String(holdMinutes(env) * 60) });
   }
   return refusal("out_of_stock");
-}
-
-/**
- * Return the hash of the UTC day and the network address of the visitor, for the limits.
- */
-async function visitorOfDay(request, now) {
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const bytes = new TextEncoder().encode(`${now.toISOString().slice(0, 10)}|${visitorKey(ip)}`);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /**

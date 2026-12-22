@@ -1,5 +1,5 @@
-// The visitor of a request, for the limits of the model proxy (worker/src/proxy.js) and of
-// "Shop owner (demo)" (shop-server/handlers.js).
+// The visitor of a request, for the limits of the model proxy (worker/src/proxy.js), of the signing
+// shops (shop-server/handlers.js) and of writes to the ledger (shared/write-limit.js).
 
 /**
  * Return the part of the address that identifies a visitor: the full IPv4 address, or
@@ -17,4 +17,14 @@ export function visitorKey(ip) {
     .slice(0, 4)
     .map((group) => group.replace(/^0+(?=.)/, ""))
     .join(":") + "::/64";
+}
+
+/**
+ * Return the hash of the UTC day and the network address of the visitor, for the limits.
+ */
+export async function visitorOfDay(request, now) {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const bytes = new TextEncoder().encode(`${now.toISOString().slice(0, 10)}|${visitorKey(ip)}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

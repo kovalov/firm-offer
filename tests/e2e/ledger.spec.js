@@ -134,6 +134,23 @@ test("Cancel sends nothing", async ({ page, context, request }) => {
   await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeEnabled();
 });
 
+test("the write limit of the ledger shows when to record again, and the button stays on", async ({ page }) => {
+  let wait = "40";
+  await askHalo(page);
+  await page.route(`${API}/ledger/promises`, (route) =>
+    route.fulfill({ status: 429, headers: { "retry-after": wait }, contentType: "application/json", body: '{"error":"too_many_requests"}' }));
+  const record = async () => {
+    await page.getByRole("button", { name: "Record promises in the ledger" }).click();
+    await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
+  };
+  await record();
+  await expect(page.locator("#ledger-status")).toContainText("Volta Audio: too many requests came from your network. The ledger takes new ones after one minute");
+  wait = "3600";
+  await record();
+  await expect(page.locator("#ledger-status")).toContainText("too many requests came from your network today. The ledger takes new ones after 00:00 UTC");
+  await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeEnabled();
+});
+
 test("Confirm sends one POST per confirmed row and the count grows by 1", async ({ page, context, request }) => {
   const errors = watchConsole(page);
   const posts = recordLedgerPosts(context);

@@ -50,6 +50,16 @@ export async function readShopPromises(shopOrigin) {
 }
 
 /**
+ * Return the reason of a refusal: the error of the ledger, or the status. A visitor over the limit
+ * of a day (429 with a long Retry-After) gets "too_many_requests_today".
+ */
+function refusalReason(response, body) {
+  if (typeof body?.error !== "string") return `status_${response.status}`;
+  const today = response.status === 429 && Number(response.headers.get("retry-after")) > 60;
+  return today ? `${body.error}_today` : body.error;
+}
+
+/**
  * Send one signed envelope to the ledger.
  * Return { recorded: true, id, duplicate } for 201 and 200, or { recorded: false, reason }.
  * The reason is the error of the ledger, such as "expired", or "ledger_unreachable".
@@ -76,7 +86,7 @@ export async function recordEnvelope(envelope) {
   if (response.status === 201 || response.status === 200) {
     return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true };
   }
-  return { recorded: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
+  return { recorded: false, reason: refusalReason(response, body) };
 }
 
 /**
@@ -104,5 +114,5 @@ export async function recordAnswer(answer) {
     body = null;
   }
   if (response.status === 200) return { sent: true, outcome: body?.outcome ?? null, changed: body?.changed === true };
-  return { sent: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
+  return { sent: false, reason: refusalReason(response, body) };
 }

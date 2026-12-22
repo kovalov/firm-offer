@@ -42,6 +42,7 @@ function run(args) {
  * Start the Worker.
  *
  * :param vars: The Worker variables for this test. They replace the [vars] of wrangler.toml.
+ *   All tests come from one address, so the write limits for one visitor are high by default.
  * :param options.migrate: Apply the D1 migrations before the start. The default is true.
  *   Use false to get a database without tables, as after a deploy without migrations.
  * :param options.name: Optional. A Worker name other than the name in wrangler.toml. The
@@ -57,7 +58,7 @@ export async function startWorker(vars, { migrate = true, name, testScheduled = 
 
   const port = await freePort();
   const inspectorPort = await freePort();
-  const varArgs = Object.entries(vars).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
+  const varArgs = Object.entries({ VISITOR_WRITES_PER_MINUTE: "100000", VISITOR_WRITES_PER_DAY: "100000", ...vars }).flatMap(([key, value]) => ["--var", `${key}:${value}`]);
   const child = spawn(
     WRANGLER,
     [
