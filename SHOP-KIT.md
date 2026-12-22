@@ -45,7 +45,7 @@ The reference server gives these routes on your shop's origin:
 To use the reference server:
 
 1. Make the D1 tables from [`shop-server/schema.sql`](shop-server/schema.sql). The `items` table has the price in cents, the stock and the delivery days for each city.
-2. Set the environment: `SHOP_ORIGIN` (your origin, for example `https://shop.example`), `OFFER_SIGNING_JWK` (the secret of step 1), `OFFER_TTL_MINUTES` (default 30).
+2. Set the environment: `SHOP_ORIGIN` (your origin, for example `https://shop.example`), `OFFER_SIGNING_JWK` (the secret of step 1), `OFFER_TTL_MINUTES` (default 30). One visitor can ask for 30 offers a minute and 300 a day. `VISITOR_WRITES_PER_MINUTE` and `VISITOR_WRITES_PER_DAY` change these numbers. The server knows the visitor from the `CF-Connecting-IP` header of Cloudflare. Without this header all visitors share one count, so on another host set this header from your proxy.
 3. Send `/api/*` to `routeApi`. In Cloudflare Pages, this is the file `functions/api/[[path]].js`. Change the import path to the place of `shop-server/` in your project:
 
 ```js

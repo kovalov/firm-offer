@@ -48,8 +48,10 @@ async function answers(origin) {
  *   header (TEST_CLOCK=1). Only tests use it.
  * :param ledger: Optional. The name of a Worker in "wrangler dev" (startWorker option "name")
  *   for the service binding LEDGER. Without it the shop has no ledger binding.
+ * :param writeLimits: Optional. { minute, day }: how many offers one visitor can ask for. All tests
+ *   come from one address, so the default is high.
  */
-export async function startShop(site, { inspectorPort, port, testClock = false, ledger } = {}) {
+export async function startShop(site, { inspectorPort, port, testClock = false, ledger, writeLimits = { minute: 100000, day: 100000 } } = {}) {
   const config = JSON.parse(await readFile(path.join(ROOT, "sites.config.json"), "utf8"));
   const configured = new URL(config.environments.local[site]);
   if (port !== undefined) configured.port = String(port);
@@ -80,6 +82,8 @@ export async function startShop(site, { inspectorPort, port, testClock = false, 
     "--binding", `SHOP_ORIGIN=${origin}`,
     "--binding", "OFFER_TTL_MINUTES=30",
     "--binding", "RESERVATION_HOLD_MINUTES=15",
+    "--binding", `VISITOR_WRITES_PER_MINUTE=${writeLimits.minute}`,
+    "--binding", `VISITOR_WRITES_PER_DAY=${writeLimits.day}`,
     ...(testClock ? ["--binding", "TEST_CLOCK=1"] : []),
     ...(ledger ? ["--service", `LEDGER=${ledger}`] : []),
     "--show-interactive-dev-session=false",

@@ -133,8 +133,10 @@ async function main() {
       ...(await d1Args(site.dir)),
       // The comparison site forwards the API routes to the Worker through a service binding.
       ...(await serviceArgs(site.dir)),
-      // All end-to-end tests come from one address, so the limit for one visitor must not stop them.
-      ...(env === "test" ? ["--binding", "RESERVATIONS_PER_VISITOR=1000"] : []),
+      // All end-to-end tests come from one address, so the limits for one visitor must not stop them.
+      ...(env === "test"
+        ? ["RESERVATIONS_PER_VISITOR=1000", "VISITOR_WRITES_PER_MINUTE=100000", "VISITOR_WRITES_PER_DAY=100000"].flatMap((value) => ["--binding", value])
+        : []),
       // Each site gets its own state folder, so two shops never share one D1 file.
       ...(persistTo ? ["--persist-to", path.join(persistTo, name)] : []),
     ]);
@@ -158,6 +160,7 @@ async function main() {
       "--show-interactive-dev-session=false",
       // The local shops use http://127.0.0.1, so the ledger may get their keys over http.
       "--var", "ALLOW_LOCAL_HTTP_SHOPS:true",
+      ...(env === "test" ? ["--var", "VISITOR_WRITES_PER_MINUTE:100000", "--var", "VISITOR_WRITES_PER_DAY:100000"] : []),
       // The Agent Card names the API on the local origin of the comparison site.
       "--var", `PUBLIC_ORIGIN:${origins.compare}`,
       // A new local ledger key for each start: it signs the Agent Card and the ledger

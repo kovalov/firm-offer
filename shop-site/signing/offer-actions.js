@@ -52,6 +52,11 @@ async function postOfferRequest(path, { product, city }) {
       ? { answer: { ok: false, reason: `${SHOP_NAME} delivers only to ${CITIES.join(", ")}.`, field: "city" } }
       : { answer: { ok: false, reason: "The shop refused the request.", field: "product" } };
   }
+  if (response.status === 429) {
+    const wait = Number(response.headers.get("retry-after")) > 60 ? "after 00:00 UTC" : "in one minute";
+    const reason = `${SHOP_NAME} got too many requests from your network and signed no offer. Try again ${wait}.`;
+    return { answer: { ok: false, reason, code: "too_many_requests" } };
+  }
   if (response.status !== 201) throw new Error(`The shop server answered ${response.status}.`);
   return { body: await response.json() };
 }

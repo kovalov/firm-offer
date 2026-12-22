@@ -33,6 +33,10 @@
 // source "demo-owner" and changes no count. No page sends it, so its answers
 // have no CORS headers.
 //
+// One visitor can send only some promises and some answers in a minute and in a day
+// (shared/write-limit.js). Over a limit the POST gets 429 { error: "too_many_requests" } with
+// Retry-After. The count comes before the key request below, so it also limits these requests.
+//
 // Each recorded promise and each outcome is also an entry of the hash chain
 // (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint
 // the signed head of the chain, GET /ledger/key the ledger's public key. All have CORS *.
@@ -44,6 +48,7 @@
 
 import { signCheckpoint } from "../../shared/ledger-chain.js";
 import { verifyAnswer, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
+import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
 import { appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
@@ -245,11 +250,21 @@ async function answerFor(answer, offer, { keys, shop, now }) {
   return outcomeFor(result.statement, offer) === null ? null : result.statement;
 }
 
+/**
+ * Count one write of the visitor. Return the 429 answer when the visitor is over a limit, or null.
+ */
+async function overWriteLimit(request, env, cors, action) {
+  const wait = await countWrite(env, request, action, new Date());
+  return wait === null ? null : json(429, { error: TOO_MANY_REQUESTS }, { ...cors, "Retry-After": String(wait) });
+}
+
 async function recordPromise(request, env) {
   const cors = writeCors(request, env);
   const read = await readEnvelope(request, cors, "envelope");
   if (read.refusal) return read.refusal;
   const envelope = read.value;
+  const refusal = await overWriteLimit(request, env, cors, "promises");
+  if (refusal) return refusal;
 
   // The key comes from the shop that the statement names. The signature check below
   // proves that this shop signed the statement. Before the key request, the Worker does the
@@ -322,6 +337,8 @@ async function recordAnswer(request, env) {
   const read = await readEnvelope(request, cors, "answer");
   if (read.refusal) return read.refusal;
   const answer = read.value;
+  const refusal = await overWriteLimit(request, env, cors, "answers");
+  if (refusal) return refusal;
   const found = await shopKeysFor(answer, env, cors);
   if (found.refusal) return found.refusal;
   const result = await verifyAnswer(answer, { keys: found.keys, expectedShop: found.shop });
