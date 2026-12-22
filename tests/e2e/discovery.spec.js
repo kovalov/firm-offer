@@ -25,12 +25,12 @@ test("agent-mcp.json and its .well-known copy point to the ledger MCP server", a
     network: "firm_offer_desk",
     front_man: "firm_offer_assistant",
     available: false,
-    ledger_mcp: { url: `${API}/mcp`, transport: "streamable-http", tools: ["get_shop_promises"] },
+    ledger_mcp: { url: `${API}/mcp`, transport: "streamable-http", tools: ["get_shop_promises", "verify_offer", "list_shops"] },
   });
   expect(await getJson(request, `${COMPARE}/.well-known/firm-offer-agent.json`)).toEqual(descriptor);
 });
 
-test("the MCP server that agent-mcp.json names lists get_shop_promises", async ({ request }) => {
+test("the MCP server that agent-mcp.json names lists the same tools", async ({ request }) => {
   const { ledger_mcp: ledger } = await getJson(request, `${COMPARE}/agent-mcp.json`);
   const response = await request.post(ledger.url, {
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", origin: COMPARE },

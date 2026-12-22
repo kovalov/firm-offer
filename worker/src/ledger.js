@@ -57,7 +57,7 @@ const MAX_ENTRIES = 500;
 // An answer may come from a shop whose clock is a little ahead of the Worker's clock.
 const ANSWER_CLOCK_SKEW_MS = 5 * 60_000;
 
-const KEY_PATH = "/.well-known/firm-offer-key.json";
+export const KEY_PATH = "/.well-known/firm-offer-key.json";
 const KEY_TIMEOUT_MS = 5_000;
 const MAX_KEY_BYTES = 16 * 1024;
 const MAX_BODY_BYTES = 8 * 1024;
@@ -166,6 +166,29 @@ async function fetchKeys(url) {
 }
 
 /**
+ * Get the keys of a shop: the pinned keys, or else the keys that the shop publishes. The
+ * ledger and the MCP tool verify_offer (mcp.js) use the same limits for the key request.
+ *
+ * :param shop: The shop origin that the caller gave.
+ * :param env: The Worker environment with SHOP_KEYS and ALLOW_LOCAL_HTTP_SHOPS.
+ * :returns: { allowed, pinned, keys }. allowed is false when the Worker must not call this
+ *   address. keys is the JWK Set, or null when it is not available.
+ */
+export async function shopKeys(shop, env) {
+  const pinned = pinnedKeys(shop, env);
+  if (pinned) return { allowed: true, pinned: true, keys: pinned };
+  const url = keyUrl(shop, env);
+  return { allowed: url !== null, pinned: false, keys: url ? await fetchKeys(url) : null };
+}
+
+/**
+ * True when the text has the form of an Ed25519 signature. It needs no key.
+ */
+export function isSignatureText(value) {
+  return typeof value === "string" && SIGNATURE_TEXT.test(value);
+}
+
+/**
  * Read a JSON body of at most MAX_BODY_BYTES with an object in the field "name".
  * Return { value } or { refusal: Response }.
  */
@@ -193,12 +216,10 @@ async function readEnvelope(request, cors, name) {
  */
 async function shopKeysFor(envelope, env, cors) {
   const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
-  if (typeof shop !== "string" || typeof envelope.kid !== "string" || !SIGNATURE_TEXT.test(envelope.signature ?? "")) {
+  if (typeof shop !== "string" || typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) {
     return { refusal: json(422, { error: "bad_signature" }, cors) };
   }
-  const pinned = pinnedKeys(shop, env);
-  const url = pinned ? null : keyUrl(shop, env);
-  const keys = pinned ?? (url ? await fetchKeys(url) : null);
+  const { keys } = await shopKeys(shop, env);
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
 }

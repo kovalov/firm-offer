@@ -170,7 +170,7 @@ The comparison site keeps an open ledger of promises.
 
 - `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`. It does not keep `city` or the fields that a shop added.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
-- The same data is available over MCP (`/mcp`) and A2A (`/a2a`).
+- The same data is available over MCP (`/mcp`) and A2A (`/a2a`). The MCP server also has the tool `verify_offer`: it does the check of section 6 on an envelope that you send, and adds nothing to the ledger.
 
 ### Signed reservation answers
 

@@ -1,7 +1,11 @@
 // The MCP server of the promise ledger: /mcp (Task 24, step 1).
 //
-// An MCP client, such as an agent in a chat app, reads the ledger with one tool:
-// get_shop_promises. The tool gives the same record as GET /ledger/promises?shop=.
+// An MCP client, such as an agent in a chat app, has three tools. None of them changes data:
+// - get_shop_promises gives the same record as GET /ledger/promises?shop=.
+// - verify_offer checks a signed offer that the client already has, with the steps of
+//   OFFER.md, section 6. It gets the shop's key as the ledger does (shopKeys in ledger.js),
+//   with the same limits, and records nothing. It never reads an offer from an address.
+// - list_shops gives the shops that the comparison site asks (shop-list.js).
 // The server uses the Streamable HTTP transport of the MCP revisions 2025-06-18 and
 // 2025-11-25, without sessions:
 // - Each POST holds one JSON-RPC message. The answer is one JSON body, never an event stream.
@@ -14,16 +18,19 @@
 
 import { readLimited } from "./body.js";
 import { log, logRpc, shortName } from "./call-log.js";
-import { shopPromises } from "./ledger.js";
+import { KEY_PATH, isSignatureText, shopKeys, shopPromises } from "./ledger.js";
+import { listedShops } from "./shop-list.js";
+import { verifyEnvelope } from "../../shared/offer.js";
 
 export const MCP_PATH = "/mcp";
 
 // The first version is the one that the server sends when it does not know the client's version.
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18"];
 const MAX_BODY_BYTES = 8 * 1024;
-const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledger", version: "1.0.0" };
+const SERVER_INFO = { name: "firm-offer-ledger", title: "Firm Offer promise ledger", version: "1.1.0" };
 const INSTRUCTIONS =
-  "Read the public ledger of Firm Offer. Shops sign promises of stock, price and delivery date, " +
+  "Check the signed offers of shops and read the public ledger of Firm Offer. list_shops gives the shops, " +
+  "verify_offer checks one signed offer, get_shop_promises gives the record of one shop. Shops sign promises of stock, price and delivery date, " +
   "and the Firm Offer comparison site records them. The stock outcome kept or broken comes from the shop's " +
   "signed answer to a reservation, never from the operator. Demo records (promises for a demo item, and records that the operator added) " +
   "count apart, in demo, and each such promise has demo: true.";
@@ -61,7 +68,7 @@ const COUNTS_SCHEMA = {
   required: ["count", "kept", "broken"],
 };
 
-const TOOL = {
+const PROMISES_TOOL = {
   name: "get_shop_promises",
   title: "Promises of one shop",
   description:
@@ -107,6 +114,142 @@ const TOOL = {
   annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 };
 
+// The fields of a checked offer that the tool returns. It leaves out other fields that a shop signed.
+const OFFER_FIELDS = ["kind", "ref", "shop", "item", "price", "city", "delivery_date", "issued_at", "expires_at", "alternative", "set", "terms"];
+
+const REASON_TEXTS = {
+  offer_not_found: "There is no offer: the shop answered that it did not find it.",
+  bad_signature: "The signature does not match the offer, or the signed text is not a valid offer. Do not use its data.",
+  key_unavailable: "The public key of the shop is not available, so nobody can check the signature now.",
+  wrong_shop: "The offer does not name the expected shop, or it names no https shop origin.",
+  expired: "The signature is correct, but the offer time ended. Ask the shop for a new offer.",
+};
+
+const ITEM_SCHEMA = { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] };
+
+const VERIFY_TOOL = {
+  name: "verify_offer",
+  title: "Check a signed offer",
+  description:
+    "Check one signed shop offer with code, before a buyer relies on it. Give the full envelope { statement, signature, kid } " +
+    "without a change, as the shop returned it (list_shops gives the address where a shop returns its offers). " +
+    "The tool gets the shop's public key, checks the Ed25519 signature, the fields, the shop and the offer time. " +
+    "state is confirmed (the shop signed this item, price, city and delivery date, and the offer is valid now), " +
+    "out_of_stock (the shop signed that it has no stock) or unconfirmed (reason says why). " +
+    "Use only the data in offer: it is the signed data. It is null when the signature is not correct. " +
+    "Also give shop, the origin that the buyer wants to buy from. Without it, the tool uses the shop that the offer names, " +
+    "and a correct signature then proves only which site signed the offer, not that this site is honest. " +
+    "listed_shop is true for a shop that the Firm Offer comparison site asks. " +
+    "The tool records nothing and reserves nothing.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      offer: {
+        type: "object",
+        description: "The signed envelope, exactly as the shop returned it.",
+        properties: {
+          statement: { type: "object", description: "The signed statement, with all its fields." },
+          signature: { type: "string", description: "The Ed25519 signature, base64url." },
+          kid: { type: "string", description: "The name of the shop's key." },
+        },
+        required: ["statement", "signature", "kid"],
+      },
+      shop: {
+        type: "string",
+        description: "Optional. The expected shop origin: scheme and host, no path. Example: https://voltaudio-shop.pages.dev",
+      },
+    },
+    required: ["offer"],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      state: { type: "string", enum: ["confirmed", "out_of_stock", "unconfirmed"] },
+      reason: { type: ["string", "null"], enum: [...Object.keys(REASON_TEXTS), null] },
+      reason_text: { type: ["string", "null"] },
+      signature_valid: { type: "boolean", description: "True when the shop signed this offer. Also true for an expired offer." },
+      shop: { type: ["string", "null"], description: "The shop origin whose key the check needs." },
+      listed_shop: { type: "boolean", description: "True when the Firm Offer comparison site asks this shop." },
+      key_source: {
+        type: ["string", "null"],
+        enum: ["shop_site", "stored_copy", null],
+        description: "shop_site: the key came from the shop's own origin now. stored_copy: this server keeps a copy of the shop's public key. null: no key.",
+      },
+      checked_at: { type: "string" },
+      offer: {
+        type: ["object", "null"],
+        description: "The signed data, or null when the signature is not correct.",
+        properties: {
+          kind: { type: "string", enum: ["offer", "out_of_stock"] },
+          ref: { type: "string" },
+          shop: { type: "string" },
+          item: ITEM_SCHEMA,
+          price: {
+            type: ["object", "null"],
+            description: "amount_minor is in the minor unit of the currency, such as cents.",
+            properties: { amount_minor: { type: "integer" }, currency: { type: "string" } },
+          },
+          city: { type: "string" },
+          delivery_date: { type: ["string", "null"], description: "YYYY-MM-DD." },
+          issued_at: { type: "string" },
+          expires_at: { type: "string" },
+          alternative: { ...ITEM_SCHEMA, type: ["object", "null"] },
+          set: { type: "string" },
+          terms: { type: "string" },
+        },
+      },
+    },
+    required: ["state", "reason", "reason_text", "signature_valid", "shop", "listed_shop", "key_source", "checked_at", "offer"],
+  },
+  // The key request can go to any shop site.
+  annotations: { title: "Check a signed offer", readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+};
+
+const SHOPS_TOOL = {
+  name: "list_shops",
+  title: "Shops of the comparison site",
+  description:
+    "List the shops that the Firm Offer comparison site asks. They are demo shops of this project, not real stores. " +
+    "Each shop has its name and its origin, for the argument shop of the other tools. " +
+    "signs_offers tells if the shop signs its offers. A shop with signs_offers false makes no promise that code can check. " +
+    "For a signing shop, key_url is the address of its public key, and offer_url is the address of a signed offer: " +
+    "replace {ref} with the offer code. The list is not a rating: get_shop_promises gives the record of a shop.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  outputSchema: {
+    type: "object",
+    properties: {
+      shops: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            origin: { type: "string" },
+            signs_offers: { type: "boolean" },
+            key_url: { type: ["string", "null"] },
+            offer_url: { type: ["string", "null"], description: "The address of a signed offer, with {ref} in place of the offer code." },
+          },
+          required: ["name", "origin", "signs_offers", "key_url", "offer_url"],
+        },
+      },
+    },
+    required: ["shops"],
+  },
+  annotations: { title: "Shops of the comparison site", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+};
+
+const BAD_SHOP = {
+  reason: "bad_shop_argument",
+  text: "shop must be an origin, such as https://voltaudio-shop.pages.dev, without a path.",
+};
+const BAD_OFFER = {
+  reason: "bad_offer_argument",
+  text:
+    "offer must be the signed envelope that the shop returned: an object with statement, signature and kid. " +
+    "This tool does not open links. If you have an offer link, get the JSON at that address first and send it here.",
+};
+
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -127,17 +270,100 @@ function toolText(isError, text, structuredContent) {
   return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError };
 }
 
+// Each tool gets the arguments and returns { answer }, or { reason, text } for an argument that
+// is not correct. reason goes to the log, and text goes to the model.
+
+async function getShopPromises(args, env) {
+  const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
+  return answer ? { answer } : BAD_SHOP;
+}
+
+/**
+ * Return the envelope of the argument offer, or null. Some models send an object as a JSON text.
+ */
+function envelopeIn(value) {
+  let envelope = value;
+  if (typeof value === "string") {
+    try {
+      envelope = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!isPlainObject(envelope)) return null;
+  return isPlainObject(envelope.statement) || envelope.found === false ? envelope : null;
+}
+
+function isOrigin(value) {
+  return typeof value === "string" && URL.canParse(value) && new URL(value).origin === value;
+}
+
+async function verifyOffer(args, env) {
+  const envelope = envelopeIn(args.offer);
+  if (!envelope) return BAD_OFFER;
+  if (args.shop !== undefined && !isOrigin(args.shop)) return BAD_SHOP;
+
+  // As in OFFER.md, section 6: the key comes from the expected shop. Without an expected
+  // shop, it comes from the shop that the statement names.
+  const named = envelope.statement?.shop;
+  const shop = args.shop ?? (typeof named === "string" ? named : null);
+  const now = new Date();
+  let keySource = null;
+  const result = (state, reason, statement) => ({
+    answer: {
+      state,
+      reason,
+      reason_text: reason === null ? null : REASON_TEXTS[reason],
+      signature_valid: statement !== null,
+      shop,
+      listed_shop: listedShops(env).some((listed) => listed.origin === shop),
+      key_source: keySource,
+      checked_at: now.toISOString(),
+      offer: statement && Object.fromEntries(OFFER_FIELDS.filter((field) => Object.hasOwn(statement, field)).map((field) => [field, statement[field]])),
+    },
+  });
+
+  if (envelope.found === false) return result("unconfirmed", "offer_not_found", null);
+  // These checks need no key, so an envelope without a signature sends no request.
+  if (typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) return result("unconfirmed", "bad_signature", null);
+  const found = shop === null ? { allowed: false } : await shopKeys(shop, env);
+  if (!found.allowed) return result("unconfirmed", "wrong_shop", null);
+  if (!found.keys) return result("unconfirmed", "key_unavailable", null);
+  keySource = found.pinned ? "stored_copy" : "shop_site";
+
+  const checked = await verifyEnvelope(envelope, { keys: found.keys, expectedShop: shop, now });
+  // verifyEnvelope checks the time last, so an expired offer passed every other check.
+  if (checked.state === "unconfirmed") return result("unconfirmed", checked.reason, checked.reason === "expired" ? envelope.statement : null);
+  return result(checked.state, null, checked.statement);
+}
+
+function listShops(args, env) {
+  const shops = listedShops(env).map((shop) => ({
+    ...shop,
+    key_url: shop.signs_offers ? `${shop.origin}${KEY_PATH}` : null,
+    offer_url: shop.signs_offers ? `${shop.origin}/api/offers/{ref}` : null,
+  }));
+  return { answer: { shops } };
+}
+
+const TOOLS = [PROMISES_TOOL, VERIFY_TOOL, SHOPS_TOOL];
+const TOOL_CALLS = new Map([
+  [PROMISES_TOOL.name, getShopPromises],
+  [VERIFY_TOOL.name, verifyOffer],
+  [SHOPS_TOOL.name, listShops],
+]);
+
 async function callTool(id, params, env, seen) {
   if (!isPlainObject(params) || typeof params.name !== "string") {
     return rpcError(id, -32602, "tools/call needs params.name.");
   }
-  if (params.name !== TOOL.name) return rpcError(id, -32602, `Unknown tool: ${params.name}.`);
-  const args = isPlainObject(params.arguments) ? params.arguments : {};
+  const call = TOOL_CALLS.get(params.name);
+  if (!call) return rpcError(id, -32602, `Unknown tool: ${params.name}.`);
+  const { answer, reason, text } = await call(isPlainObject(params.arguments) ? params.arguments : {}, env);
   // An argument error goes back as a tool result with isError: true, so that the model can correct the call.
-  const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
   if (!answer) {
-    seen.reason = "bad_shop_argument";
-    return rpcResult(id, toolText(true, "shop must be an origin, such as https://voltaudio-shop.pages.dev, without a path."));
+    seen.reason = reason;
+    return rpcResult(id, toolText(true, text));
   }
   return rpcResult(id, toolText(false, JSON.stringify(answer), answer));
 }
@@ -158,7 +384,7 @@ async function handleMessage(message, env, seen) {
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: [TOOL] });
+      return rpcResult(id, { tools: TOOLS });
     case "tools/call":
       return callTool(id, params, env, seen);
     default:

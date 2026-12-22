@@ -41,7 +41,9 @@
       "url": "{{origin:api}}/mcp",
       "transport": "streamable-http",
       "tools": [
-        "get_shop_promises"
+        "get_shop_promises",
+        "verify_offer",
+        "list_shops"
       ]
     }
   },
