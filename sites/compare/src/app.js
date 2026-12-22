@@ -314,7 +314,8 @@ async function start() {
     if (row?.state !== "confirmed" || !isExpired(row)) return;
     const reservationStatus = reservations.get(row.ref)?.status;
     if (reservationStatus === "pending" || reservationStatus === "reserved") {
-      // The row stays, but the ledger refuses the expired offer: turn "Record" off once.
+      // The row stays, but the ledger takes an expired offer only with the shop's signed answer
+      // (ledger-panel.js): let "Record" follow that once.
       if (!expiredKept.has(row.ref)) {
         expiredKept.add(row.ref);
         ledger.tableChanged();
@@ -438,7 +439,7 @@ async function start() {
         ? { status: "reserved", reservation_id: result.reservation_id }
         : { status: result.reason === "cancelled" ? "cancelled" : result.reason });
       // The shop's signed answer goes to the ledger with the promise (ledger-panel.js).
-      if (result.answer) ledger.answered(row.shop.origin, ref, result.answer);
+      if (result.answer) ledger.answered(row, result.answer);
     }).finally(() => {
       reserving = false;
       redrawReserve();

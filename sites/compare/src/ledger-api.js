@@ -14,7 +14,9 @@
 // POST /ledger/promises { envelope } is open to the comparison site only. The Worker gets
 // the shop's key from the shop's origin and checks the signature itself. The signed
 // statement holds the buyer's delivery city, because the shop signed the offer for that
-// city. The Worker does not keep the city and does not publish it.
+// city. The Worker does not keep the city and does not publish it. The body can also have
+// "answer", the shop's signed answer to a reservation of this offer: the Worker then sets the
+// outcome in the same request, and takes the offer also for 24 hours after it expired.
 
 export const LEDGER_URL = new URL("/ledger/promises", "{{origin:api}}").href;
 export const ANSWERS_URL = new URL("/ledger/answers", "{{origin:api}}").href;
@@ -50,17 +52,18 @@ export async function readShopPromises(shopOrigin) {
 }
 
 /**
- * Send one signed envelope to the ledger.
+ * Send one signed envelope to the ledger, with the shop's signed answer when there is one.
  * Return { recorded: true, id, duplicate } for 201 and 200, or { recorded: false, reason }.
+ * The result also has { outcome, changed } when the ledger took the answer.
  * The reason is the error of the ledger, such as "expired", or "ledger_unreachable".
  */
-export async function recordEnvelope(envelope) {
+export async function recordEnvelope(envelope, answer) {
   let response;
   try {
     response = await fetch(LEDGER_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ envelope }),
+      body: JSON.stringify(answer ? { envelope, answer } : { envelope }),
       cache: "no-store",
       credentials: "omit",
     });
@@ -74,7 +77,8 @@ export async function recordEnvelope(envelope) {
     body = null;
   }
   if (response.status === 201 || response.status === 200) {
-    return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true };
+    const set = typeof body?.outcome === "string" ? { outcome: body.outcome, changed: body.changed === true } : {};
+    return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true, ...set };
   }
   return { recorded: false, reason: typeof body?.error === "string" ? body.error : `status_${response.status}` };
 }

@@ -165,3 +165,46 @@ test("the ledger cell shows overdue promises apart from kept and broken", async 
   );
   expect(errors).toEqual([]);
 });
+
+test("a reload does not lose the signed answer: the page offers to record it", async ({ page }) => {
+  const errors = watchConsole(page);
+  const before = await ledgerOf(page.request);
+  const row = await offerRow(page, "Sonar SX-200");
+  await reserve(page, row);
+  await expect(row).toHaveAttribute("data-reserved", /^RSV-/);
+  // The table shows the offer, so its own button records it.
+  await expect(page.locator("#ledger-waiting")).toBeHidden();
+
+  await page.reload();
+  const notice = page.locator("#ledger-waiting");
+  await expect(notice).toBeVisible();
+  await expect(page.locator("#results")).toBeHidden();
+  await notice.getByRole("button", { name: "Record it in the ledger" }).click();
+  await expect(page.locator("#ledger-dialog-list li")).toHaveCount(1);
+  await expect(page.locator("#ledger-dialog-list")).toContainText("Sonar SX-200");
+
+  // The ledger does not answer: the page keeps the signed answer.
+  const promises = `${API}/ledger/promises`;
+  await page.route(promises, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"ledger_unavailable"}' }));
+  await page.locator("#ledger-confirm").click();
+  await expect(page.locator("#ledger-waiting-status")).toHaveText(
+    "Not recorded: Volta Audio: the ledger refused the record. The page keeps the shop's signed answer. Try again later.",
+  );
+  await page.unroute(promises);
+
+  await notice.getByRole("button", { name: "Record it in the ledger" }).click();
+  await page.locator("#ledger-confirm").click();
+  await expect(page.locator("#ledger-waiting-status")).toHaveText(
+    "1 promise recorded in the public ledger. The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
+  );
+  await expect(notice.getByRole("button")).toBeHidden();
+  const after = await ledgerOf(page.request);
+  expect({ count: after.count, kept: after.kept }).toEqual({ count: before.count + 1, kept: before.kept + 1 });
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  // The browser itself writes one line for the 503 of this test.
+  expect(errors.filter((text) => !text.includes("503"))).toEqual([]);
+
+  await page.reload();
+  await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+  await expect(notice).toBeHidden();
+});

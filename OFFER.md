@@ -168,7 +168,7 @@ The reasons of section 6, and seven reasons of the comparison page:
 
 The comparison site keeps an open ledger of promises.
 
-- `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`. It does not keep `city` or the fields that a shop added.
+- `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`. For an expired offer, see "Late records" below. It does not keep `city` or the fields that a shop added.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`). The MCP server also has the tool `verify_offer`: it does the check of section 6 on an envelope that you send, and adds nothing to the ledger.
 
@@ -189,6 +189,17 @@ The ledger finds the promise by `shop` and `ref` and checks the signature with t
 - A signed `broken` is final. A `broken` with an earlier `answered_at` replaces a `kept`.
 
 `verifyAnswer` in `shared/offer.js` checks an answer envelope. The ledger route is `POST /ledger/answers { answer }`.
+
+### Late records
+
+A buyer can reserve in time and record the promise later. So `POST /ledger/promises { "envelope": …, "answer": … }` also takes the shop's signed answer to a reservation of this offer. When the answer gives an outcome by the rules above, the ledger sets it in the same request, and the reply also has `outcome` and `changed`.
+
+The ledger accepts an expired offer only when all of these are true. If not, the error is `expired`.
+
+- The answer has a valid signature of the same shop and the same `ref`.
+- `answered_at` is not before `issued_at`, and it is before `expires_at`.
+- The answer gives an outcome, so it is not a `duplicate` refusal.
+- The offer expired less than 24 hours ago.
 
 Limits: a shop that answers `duplicate` or does not sign a refusal gets no outcome, not `broken`. The shop sets `answered_at` with its own clock. Anybody can ask for more offers than a shop has units, and a shop can reserve its own offers. Seeded demo outcomes are counted apart from signed ones.
 

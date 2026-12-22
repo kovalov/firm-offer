@@ -160,12 +160,13 @@ Code sets the stock outcome of a promise from the shop's signed answer. The oper
 
 1. The buyer reserves a confirmed offer in the shop's own window.
 2. The shop signs its answer with the same Ed25519 key as its offers: `reservation` with the reservation id, or `reservation_refused` with the reason (`out_of_stock`, `expired`, `duplicate`, `not_found`).
-3. The page sends the signed answer to `POST /ledger/answers`. If the buyer did not record the promise yet, the page keeps the answer and sends it after "Record".
+3. The page sends the signed answer to `POST /ledger/answers`. If the buyer did not record the promise yet, the page keeps the signed offer and the answer in `sessionStorage` and sends both after "Record". So a reload of the tab does not lose the answer. The browser removes them when the tab closes. The page removes them when the ledger took the answer or refused it for good, and 24 hours after the offer expired.
 4. The Worker gets the shop's key from the shop's domain and checks the signature. Then it applies this rule:
    - A reservation before the offer expires gives `kept`.
    - A refusal before the offer expires gives `broken`, for each reason except `duplicate`.
    - An answer after the offer expires, or a `duplicate` refusal, gives no outcome.
    - A signed `broken` is final. A `broken` with an earlier answer time replaces a `kept`.
+5. The ledger takes an expired offer only together with the shop's signed answer, when the shop gave the answer before the offer expired and the answer gives an outcome. It does so for 24 hours after the offer expired. `recorded_at` in the public data shows that such a record is late.
 
 The ledger keeps the signed answer but does not publish it, because the answer has the offer code. The public data has the SHA-256 of the signed answer, so the buyer and the shop can compare their copy.
 
@@ -182,7 +183,7 @@ Any visitor can set the stock of this item to 0, 1 or 5 units in "Shop owner (de
 - A shop can make `kept` itself: a reservation needs no payment and no identity, so a shop can reserve its own offers.
 - Anyone can cause `broken` at a small cost: take N+1 offers for N units and reserve N of them.
 - A shop can avoid `broken`: it can answer `duplicate`, or answer without a signature. The outcome then stays empty.
-- The shop sets the answer time with its own clock. A shop can send its own early `reservation` answer, and then a later real refusal does not count.
+- The shop sets the answer time with its own clock. So a shop can add a promise and its answer up to 24 hours after the offer expired, as if the buyer was late. A shop can send its own early `reservation` answer, and then a later real refusal does not count.
 - The operator can refuse an answer before it gets into the chain. The buyer still has the signed answer.
 - The public cannot check an evidence hash. Only a person who has the signed answer (the buyer or the shop) can compare it.
 - Only recorded promises with a reservation get an outcome.

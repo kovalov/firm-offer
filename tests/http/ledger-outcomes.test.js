@@ -191,6 +191,91 @@ describe("signed outcomes and the ledger chain", () => {
     assert.deepEqual(await backdated.json(), { id, outcome: "broken", changed: false });
   });
 
+  // An offer that expired some minutes ago, with the shop's answer from 10 minutes before that.
+  async function lateRecord({ expiredMinutes = 5, fields = { kind: "reservation", reservation_id: "RSV-LATE0001" }, signer = shop.jwk } = {}) {
+    const expires = Date.now() - expiredMinutes * MINUTE_MS;
+    const statement = offerFor(shop.origin, {
+      issued_at: new Date(expires - 30 * MINUTE_MS).toISOString(),
+      expires_at: new Date(expires).toISOString(),
+    });
+    const signed = await signAnswer(
+      { v: 1, ref: statement.ref, shop: statement.shop, answered_at: new Date(expires - 10 * MINUTE_MS).toISOString(), ...fields },
+      signer,
+      "k1",
+    );
+    return { statement, body: { envelope: await signStatement(statement, shop.jwk, "k1"), answer: signed } };
+  }
+
+  test("an expired offer with the shop's answer from before the expiry is recorded with its outcome", async () => {
+    for (const [fields, outcome] of [
+      [{ kind: "reservation", reservation_id: "RSV-LATE0001" }, "kept"],
+      [{ kind: "reservation_refused", reason: "out_of_stock" }, "broken"],
+    ]) {
+      const { statement, body } = await lateRecord({ fields });
+      const response = await post(worker, "/ledger/promises", body);
+      assert.equal(response.status, 201, await response.clone().text());
+      const result = await response.json();
+      assert.deepEqual(result, { id: result.id, outcome, changed: true });
+      const promise = await outcomeOf(result.id);
+      assert.equal(promise.outcome, outcome);
+      assert.equal(promise.outcome_source, "signed_answer");
+      assert.ok(Date.parse(promise.recorded_at) > Date.parse(statement.expires_at), "the public data shows a late record");
+      // The page can send the same record again after a lost reply.
+      const again = await post(worker, "/ledger/promises", body);
+      assert.equal(again.status, 200);
+      assert.deepEqual(await again.json(), { id: result.id, duplicate: true, outcome, changed: false });
+    }
+    assert.equal((await verifyChain(await allEntries(worker))).ok, true);
+  });
+
+  test("an expired offer without a good answer from before the expiry returns 422 expired", async () => {
+    const other = await newSigningJwk();
+    const good = await lateRecord();
+    const refused = [
+      ["no answer", { envelope: good.body.envelope }],
+      ["not an object", { ...good.body, answer: "text" }],
+      ["another offer", { ...good.body, answer: (await lateRecord()).body.answer }],
+      ["changed answer", { ...good.body, answer: { ...good.body.answer, statement: { ...good.body.answer.statement, reservation_id: "RSV-X" } } }],
+      ["another key", (await lateRecord({ signer: other })).body],
+      ["duplicate refusal", (await lateRecord({ fields: { kind: "reservation_refused", reason: "duplicate" } })).body],
+      ["too old", (await lateRecord({ expiredMinutes: 24 * 60 + 1 })).body],
+    ];
+    const at = (time) => ({ kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(time).toISOString() });
+    for (const [name, offset] of [["at the expiry", 0], ["after the expiry", MINUTE_MS], ["before the offer", -31 * MINUTE_MS]]) {
+      const { statement, body } = await lateRecord();
+      refused.push([name, { ...body, answer: await answer(statement, at(Date.parse(statement.expires_at) + offset)) }]);
+    }
+    const before = (await allEntries(worker)).length;
+    for (const [name, body] of refused) {
+      const response = await post(worker, "/ledger/promises", body);
+      assert.equal(response.status, 422, name);
+      assert.deepEqual(await response.json(), { error: "expired" }, name);
+    }
+    assert.equal((await allEntries(worker)).length, before);
+  });
+
+  test("an answer does not let in an expired offer with a bad signature", async () => {
+    const { body } = await lateRecord();
+    const envelope = { ...body.envelope, statement: { ...body.envelope.statement, price: { amount_minor: 1, currency: "EUR" } } };
+    const response = await post(worker, "/ledger/promises", { ...body, envelope });
+    assert.equal(response.status, 422);
+    assert.deepEqual(await response.json(), { error: "bad_signature" });
+  });
+
+  test("a valid offer with an answer is recorded with its outcome, and a bad answer sets none", async () => {
+    const statement = offerFor(shop.origin);
+    const envelope = await signStatement(statement, shop.jwk, "k1");
+    const bad = await signAnswer({ v: 1, kind: "reservation", ref: statement.ref, shop: shop.origin, reservation_id: "RSV-X", answered_at: new Date().toISOString() }, await newSigningJwk(), "k1");
+    const first = await post(worker, "/ledger/promises", { envelope, answer: bad });
+    assert.equal(first.status, 201);
+    const { id, ...rest } = await first.json();
+    assert.deepEqual(rest, {});
+    assert.equal((await outcomeOf(id)).outcome, null);
+    // The promise is recorded already: the answer still sets its outcome.
+    const second = await post(worker, "/ledger/promises", { envelope, answer: await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0010" }) });
+    assert.deepEqual(await second.json(), { id, duplicate: true, outcome: "kept", changed: true });
+  });
+
   test("answers that the ledger refuses", async () => {
     const { statement } = await recorded();
     const other = await newSigningJwk();

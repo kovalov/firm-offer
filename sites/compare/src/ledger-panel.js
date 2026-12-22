@@ -8,7 +8,9 @@
 // After a reservation, the shop's signed answer goes to the ledger (POST /ledger/answers),
 // which sets the stock outcome of the promise. The answer belongs to a promise that the
 // buyer recorded with the Record button. When the buyer reserves first, the page keeps the
-// answer and sends it right after the promise is recorded. An answer has no buyer data.
+// answer with the signed offer (waiting-answers.js), also after a reload of the tab, and sends
+// both after "Record". The ledger takes such an offer also when it expired in the meantime.
+// When no row of the table shows a waiting offer, #ledger-waiting offers to record it.
 //
 // The buyer records promises with the page's own button, never through an agent: so no
 // model carries the numbers of a record. The button opens a dialog that lists each record
@@ -22,6 +24,7 @@ import { countText } from "./count-text.js";
 import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { reputationText } from "./reputation.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
+import { offerKey, openWaitingAnswers } from "./waiting-answers.js";
 
 // What the page says when the ledger refuses a record.
 const REFUSALS = {
@@ -39,9 +42,12 @@ const OUTCOMES = {
   broken: "broken: the shop refused the reservation while its offer was valid",
 };
 
-function recordKey(shop, ref) {
-  return `${shop} ${ref}`;
-}
+// The refusals that do not change when the page sends the same data again. After any other
+// one, such as no connection or a limit, the page keeps the signed answer for another try.
+const FINAL_REFUSALS = new Set([
+  "bad_signature", "wrong_shop", "out_of_stock", "expired", "promise_not_found", "bad_answer_time", "bad_request", "payload_too_large",
+]);
+const TRY_AGAIN = "The page keeps the shop's signed answer. Try again later.";
 
 function field(name, text, value) {
   const dd = document.createElement("dd");
@@ -99,30 +105,34 @@ function countLink(shop, text) {
 /**
  * Add the ledger to the results section.
  *
- * section: the results section, with #results-rows, #ledger-record, #ledger-status,
- *   #ledger-dialog, #ledger-dialog-list, #ledger-confirm and #ledger-cancel.
+ * section: the results section, with #results-rows, #ledger-record and #ledger-status. The
+ *   page also has #ledger-waiting and #ledger-dialog with their parts.
  * currentRows: a function that returns the rows that the table shows now: Map
  *   shopOrigin -> RowResult of offer-resolver.js.
  * Return { newMessage, tableChanged, answered, locked }. Call newMessage() when a new message starts,
  * so the next table reads the counts again. Call tableChanged() after each new table. Call
- * answered(shopOrigin, ref, answer) with the shop's signed answer after a reservation.
+ * answered(row, answer) with the reserved RowResult and the shop's signed answer.
  * locked(shopOrigin, ref) says if the promise is recorded or has an answer that waits.
  */
 export function installLedgerPanel(section, { currentRows }) {
   const body = section.querySelector("#results-rows");
   const button = section.querySelector("#ledger-record");
   const status = section.querySelector("#ledger-status");
-  const dialog = section.querySelector("#ledger-dialog");
-  const list = section.querySelector("#ledger-dialog-list");
-  const confirm = section.querySelector("#ledger-confirm");
-  const cancel = section.querySelector("#ledger-cancel");
+  const dialog = document.querySelector("#ledger-dialog");
+  const list = dialog.querySelector("#ledger-dialog-list");
+  const confirm = dialog.querySelector("#ledger-confirm");
+  const cancel = dialog.querySelector("#ledger-cancel");
+  const notice = document.querySelector("#ledger-waiting");
+  const noticeText = notice.querySelector("#ledger-waiting-note");
+  const noticeButton = notice.querySelector("#ledger-waiting-record");
+  const noticeStatus = notice.querySelector("#ledger-waiting-status");
 
   // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo }.
   const summaries = new Map();
-  // The promises that this page recorded, by recordKey(shop, ref).
+  // The promises that this page recorded, by offerKey(shop, ref).
   const recorded = new Set();
-  // The signed answers of reservations whose promise is not recorded yet, by recordKey.
-  const pendingAnswers = new Map();
+  // The signed answers of reservations that the ledger does not have yet, by offerKey.
+  const waiting = openWaitingAnswers();
   // The records that the open dialog shows. "Record" sends exactly these.
   let shown = [];
   let busy = false;
@@ -131,12 +141,34 @@ export function installLedgerPanel(section, { currentRows }) {
     const records = [];
     for (const row of currentRows().values()) {
       if (row.state !== "confirmed" || !row.envelope) continue;
-      // The ledger refuses an offer that expired. A reserved row stays confirmed after that.
+      // The ledger refuses an offer that expired, except with a signed answer (below).
       if (Date.parse(row.envelope.statement?.expires_at) <= Date.now()) continue;
-      if (recorded.has(recordKey(row.shop.origin, row.ref))) continue;
+      if (recorded.has(offerKey(row.shop.origin, row.ref))) continue;
       records.push({ shopName: row.shop.name, envelope: row.envelope });
     }
+    const listed = new Set(records.map(keyOf));
+    for (const entry of waiting.entries()) if (!listed.has(keyOf(entry))) records.push(entry);
     return records;
+  }
+
+  function keyOf({ envelope }) {
+    return offerKey(envelope.statement.shop, envelope.statement.ref);
+  }
+
+  // Write to the status line that the buyer sees: the results are hidden after a reload.
+  function say(text) {
+    status.textContent = section.hidden ? "" : text;
+    noticeStatus.textContent = section.hidden ? text : "";
+  }
+
+  // Show the notice when a waiting offer is not in the table.
+  function redrawNotice() {
+    const inTable = new Set([...currentRows().values()].map((row) => offerKey(row.shop.origin, row.ref)));
+    const outside = waiting.entries().some((entry) => !inTable.has(keyOf(entry)));
+    noticeText.hidden = !outside;
+    noticeButton.hidden = !outside;
+    noticeButton.disabled = busy;
+    notice.hidden = !outside && noticeStatus.textContent === "";
   }
 
   function redraw() {
@@ -149,10 +181,11 @@ export function installLedgerPanel(section, { currentRows }) {
       else target.textContent = text;
       if (summary?.status === "ok") target.dataset.count = String(summary.count);
       else delete target.dataset.count;
-      if (tr.dataset.ref && recorded.has(recordKey(tr.dataset.shop, tr.dataset.ref))) tr.dataset.recorded = "true";
+      if (tr.dataset.ref && recorded.has(offerKey(tr.dataset.shop, tr.dataset.ref))) tr.dataset.recorded = "true";
       else delete tr.dataset.recorded;
     }
     button.disabled = busy || recordable().length === 0;
+    redrawNotice();
   }
 
   async function load(shop) {
@@ -183,40 +216,60 @@ export function installLedgerPanel(section, { currentRows }) {
 
   function newMessage() {
     stale = true;
-    status.textContent = "";
+    say("");
+    redrawNotice();
   }
 
   /**
-   * Send one signed answer and return the sentence that says what it did.
+   * Send the waiting answer of a recorded promise and return the sentence that says what it
+   * did. The answer waits on when the ledger can still take it later.
    */
-  async function sendAnswer(answer) {
-    const result = await recordAnswer(answer);
-    if (!result.sent) return `The ledger did not take the shop's signed answer: ${REFUSALS[result.reason] ?? result.reason}.`;
+  async function sendAnswer(key) {
+    const result = await recordAnswer(waiting.get(key).answer);
+    if (!result.sent) {
+      const refusal = `The ledger did not take the shop's signed answer: ${REFUSALS[result.reason] ?? result.reason}.`;
+      if (!FINAL_REFUSALS.has(result.reason)) return `${refusal} ${TRY_AGAIN}`;
+      waiting.remove(key);
+      return refusal;
+    }
+    waiting.remove(key);
+    return outcomeText(result);
+  }
+
+  function outcomeText(result) {
     if (result.changed && OUTCOMES[result.outcome]) return `The shop's signed answer set the stock outcome in the ledger: ${OUTCOMES[result.outcome]}.`;
     return "The shop's signed answer did not change the outcome in the ledger.";
   }
 
   /**
-   * Take the shop's signed answer to a reservation of the offer shop + ref. Send it now when
-   * the promise is recorded, or keep it until the buyer records the promise.
+   * Take the shop's signed answer to a reservation of this row. Keep it first, so that a
+   * reload does not lose it. Send it now when the promise is recorded, or after the buyer
+   * records the promise.
    */
-  async function answered(shop, ref, answer) {
-    const key = recordKey(shop, ref);
+  async function answered(row, answer) {
+    const key = offerKey(row.shop.origin, row.ref);
+    waiting.add({ shopName: row.shop.name, envelope: row.envelope, answer });
     if (!recorded.has(key)) {
-      pendingAnswers.set(key, answer);
-      status.textContent = "Record the promise to send the shop's signed answer to the ledger.";
+      say("Record the promise to send the shop's signed answer to the ledger.");
+      redraw();
       return;
     }
-    status.textContent = await sendAnswer(answer);
-    await load(shop);
+    say(await sendAnswer(key));
+    await load(row.shop.origin);
   }
 
-  button.addEventListener("click", () => {
+  function openDialog() {
     shown = recordable();
-    if (shown.length === 0) return;
+    if (shown.length === 0) {
+      // The last waiting offer got too old after the page showed the button.
+      redraw();
+      return;
+    }
     list.replaceChildren(...shown.map(recordItem));
     dialog.showModal();
-  });
+  }
+  button.addEventListener("click", openDialog);
+  noticeButton.addEventListener("click", openDialog);
 
   cancel.addEventListener("click", () => {
     shown = [];
@@ -233,32 +286,36 @@ export function installLedgerPanel(section, { currentRows }) {
     dialog.close();
     if (records.length === 0) return;
     busy = true;
-    status.textContent = "Recording the promises…";
+    say("Recording the promises…");
     redraw();
     const refused = [];
     const outcomes = [];
+    let keeps = false;
     let done = 0;
     for (const record of records) {
-      const { statement } = record.envelope;
-      const result = await recordEnvelope(record.envelope);
+      const key = keyOf(record);
+      const result = await recordEnvelope(record.envelope, waiting.get(key)?.answer);
       if (result.recorded) {
         done += 1;
-        const key = recordKey(statement.shop, statement.ref);
         recorded.add(key);
-        if (pendingAnswers.has(key)) {
-          const answer = pendingAnswers.get(key);
-          pendingAnswers.delete(key);
-          outcomes.push(await sendAnswer(answer));
+        if (result.outcome) {
+          waiting.remove(key);
+          outcomes.push(outcomeText(result));
+        } else if (waiting.has(key)) {
+          outcomes.push(await sendAnswer(key));
         }
       } else {
         refused.push(`${record.shopName}: ${REFUSALS[result.reason] ?? "the ledger refused the record"}`);
+        if (FINAL_REFUSALS.has(result.reason)) waiting.remove(key);
+        else if (waiting.has(key)) keeps = true;
       }
     }
     const parts = [];
     if (done > 0) parts.push(`${countText(done, "promise")} recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
     parts.push(...outcomes);
-    status.textContent = parts.join(" ");
+    if (keeps) parts.push(TRY_AGAIN);
+    say(parts.join(" "));
     busy = false;
     await Promise.all([...new Set(records.map((record) => record.envelope.statement.shop))].map(load));
   });
@@ -268,9 +325,10 @@ export function installLedgerPanel(section, { currentRows }) {
    * reservation waits for the record. The delivery options round never replaces such a row.
    */
   function locked(shop, ref) {
-    const key = recordKey(shop, ref);
-    return recorded.has(key) || pendingAnswers.has(key);
+    const key = offerKey(shop, ref);
+    return recorded.has(key) || waiting.has(key);
   }
 
+  redraw();
   return { newMessage, tableChanged, answered, locked };
 }

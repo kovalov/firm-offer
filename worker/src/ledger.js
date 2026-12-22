@@ -5,6 +5,10 @@
 // (verifyEnvelope from shared/offer.js). Only a valid, unexpired offer with kind "offer"
 // goes into the ledger. The record has no buyer data: the Worker removes the field city.
 // The same shop and ref again gives the first record's id and duplicate: true.
+// The body can also have "answer", the shop's signed answer to a reservation of this offer.
+// An answer that gives an outcome (the rule below) sets it in the same request. With such an
+// answer the ledger takes the offer also after it expired, for LATE_RECORD_MS: the shop's
+// signature shows that the reservation came in time, and only the record is late.
 // Only the comparison site gets CORS for POST (COMPARE_ORIGINS).
 //
 // GET ?shop=<origin> returns the shop's counts and its latest promises. Any site can read
@@ -56,6 +60,10 @@ const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
 // An answer may come from a shop whose clock is a little ahead of the Worker's clock.
 const ANSWER_CLOCK_SKEW_MS = 5 * 60_000;
+// How long after its expiry an offer with a signed answer can still get into the ledger. The
+// shop sets the times of the offer and of the answer itself, so without this limit it could
+// add promises with old dates at any time.
+const LATE_RECORD_MS = 24 * 60 * 60_000;
 
 export const KEY_PATH = "/.well-known/firm-offer-key.json";
 const KEY_TIMEOUT_MS = 5_000;
@@ -190,7 +198,7 @@ export function isSignatureText(value) {
 
 /**
  * Read a JSON body of at most MAX_BODY_BYTES with an object in the field "name".
- * Return { value } or { refusal: Response }.
+ * Return { value, body } or { refusal: Response }.
  */
 async function readEnvelope(request, cors, name) {
   const type = request.headers.get("Content-Type") ?? "";
@@ -207,7 +215,7 @@ async function readEnvelope(request, cors, name) {
     return { refusal: json(400, { error: "bad_request" }, cors) };
   }
   if (!isPlainObject(body) || !isPlainObject(body[name])) return { refusal: json(400, { error: "bad_request" }, cors) };
-  return { value: body[name] };
+  return { value: body[name], body };
 }
 
 /**
@@ -224,6 +232,19 @@ async function shopKeysFor(envelope, env, cors) {
   return { keys, shop };
 }
 
+/**
+ * Check the shop's answer that came together with an offer. The caller checked the signature
+ * of the offer. Return the statement of the answer when it gives an outcome for this offer,
+ * or null.
+ */
+async function answerFor(answer, offer, { keys, shop, now }) {
+  if (!isPlainObject(answer)) return null;
+  const result = await verifyAnswer(answer, { keys, expectedShop: shop });
+  if (result.state !== "answered" || result.statement.ref !== offer.ref) return null;
+  if (!answerTimeOk(result.statement, offer, now)) return null;
+  return outcomeFor(result.statement, offer) === null ? null : result.statement;
+}
+
 async function recordPromise(request, env) {
   const cors = writeCors(request, env);
   const read = await readEnvelope(request, cors, "envelope");
@@ -237,7 +258,15 @@ async function recordPromise(request, env) {
   if (found.refusal) return found.refusal;
   const { keys, shop } = found;
 
-  const result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now: new Date() });
+  const now = new Date();
+  let result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now });
+  // "expired" means that every other check passed (shared/offer.js).
+  const expired = result.state === "unconfirmed" && result.reason === "expired";
+  const answer = result.state === "confirmed" || expired ? await answerFor(read.body.answer, envelope.statement, { keys, shop, now }) : null;
+  if (expired && answer && now.getTime() < Date.parse(envelope.statement.expires_at) + LATE_RECORD_MS) {
+    // Check the offer at the time of the shop's answer, when it was still valid.
+    result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now: new Date(answer.answered_at) });
+  }
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
 
@@ -250,9 +279,11 @@ async function recordPromise(request, env) {
     signature: envelope.signature,
     recordedAt: new Date().toISOString(),
   });
-  if (stored.duplicate) return json(200, { id: stored.id, duplicate: true }, cors);
-  log("ledger_promise_recorded", { shop: statement.shop, id: stored.id });
-  return json(201, { id: stored.id }, cors);
+  if (!stored.duplicate) log("ledger_promise_recorded", { shop: statement.shop, id: stored.id, late: expired });
+  // Set the outcome also for a duplicate: an earlier request can have stopped after the promise.
+  const set = answer ? await setOutcome(env, stored.id, statement, answer, read.body.answer) : {};
+  if (stored.duplicate) return json(200, { id: stored.id, duplicate: true, ...set }, cors);
+  return json(201, { id: stored.id, ...set }, cors);
 }
 
 /**
@@ -262,6 +293,28 @@ function outcomeFor(answer, promise) {
   if (Date.parse(answer.answered_at) >= Date.parse(promise.expires_at)) return null;
   if (answer.kind === "reservation") return "kept";
   return answer.reason === "duplicate" ? null : "broken";
+}
+
+/** Return true when the time of an answer is not before its offer and not in the future. */
+function answerTimeOk(answer, promise, now) {
+  const answeredAt = Date.parse(answer.answered_at);
+  return answeredAt <= now.getTime() + ANSWER_CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at);
+}
+
+/**
+ * Set the outcome of a promise from a verified answer that gives one. Return { outcome, changed }.
+ */
+async function setOutcome(env, promiseId, promise, statement, envelope) {
+  // The ledger keeps the answer as the shop signed it, without other fields of the request,
+  // so its hash is the same as the hash of the buyer's and the shop's copy.
+  const { outcome, changed } = await appendOutcome(env, {
+    promiseId,
+    outcome: outcomeFor(statement, promise),
+    source: "signed_answer",
+    at: statement.answered_at,
+    evidence: { statement, signature: envelope.signature, kid: envelope.kid },
+  });
+  return { outcome, changed };
 }
 
 async function recordAnswer(request, env) {
@@ -280,22 +333,9 @@ async function recordAnswer(request, env) {
     .first();
   if (!row) return json(404, { error: "promise_not_found" }, cors);
   const promise = JSON.parse(row.statement);
-  const answeredAt = Date.parse(statement.answered_at);
-  if (answeredAt > Date.now() + ANSWER_CLOCK_SKEW_MS || answeredAt < Date.parse(promise.issued_at)) {
-    return json(422, { error: "bad_answer_time" }, cors);
-  }
-  const outcome = outcomeFor(statement, promise);
-  if (outcome === null) return json(200, { id: row.id, outcome: row.outcome, changed: false }, cors);
-  // The ledger keeps the answer as the shop signed it, without other fields of the request,
-  // so its hash is the same as the hash of the buyer's and the shop's copy.
-  const set = await appendOutcome(env, {
-    promiseId: row.id,
-    outcome,
-    source: "signed_answer",
-    at: statement.answered_at,
-    evidence: { statement, signature: answer.signature, kid: answer.kid },
-  });
-  return json(200, { id: row.id, outcome: set.outcome, changed: set.changed }, cors);
+  if (!answerTimeOk(statement, promise, new Date())) return json(422, { error: "bad_answer_time" }, cors);
+  if (outcomeFor(statement, promise) === null) return json(200, { id: row.id, outcome: row.outcome, changed: false }, cors);
+  return json(200, { id: row.id, ...(await setOutcome(env, row.id, promise, statement, answer)) }, cors);
 }
 
 async function recordStockChange(request, env) {
