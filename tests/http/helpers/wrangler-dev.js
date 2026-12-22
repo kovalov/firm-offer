@@ -95,7 +95,8 @@ export async function startWorker(vars, { migrate = true, name, testScheduled = 
     /** Run one SQL statement on the local D1 database and return its rows. */
     async query(sql) {
       const output = await run(["d1", "execute", "DB", "--local", "--persist-to", persistDir, "--json", "--command", sql]);
-      return JSON.parse(output.slice(output.indexOf("[")))[0].results;
+      // Wrangler can print a colored warning first, and a color code also has a "[".
+      return JSON.parse(output.slice(output.search(/^\[/m)))[0].results;
     },
     /**
      * Run the scheduled handler once, as the Cron Trigger "17 * * * *" does at the time nowMs.
