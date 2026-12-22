@@ -13,6 +13,8 @@ import { markBadgeExpiry, trustBadge } from "./trust-badge.js";
 
 const REASONS = {
   no_offer_ref: "The shop gave no signed offer.",
+  not_sold: "The shop does not sell this product. Its catalog has no item with this name.",
+  too_many_requests: "The shop got too many requests from you. Try again later.",
   offer_not_found: "The page found no offer for the code of this shop.",
   bad_signature: "The signed offer of the shop did not pass the check.",
   expired: "The offer expired. Ask for new offers.",

@@ -22,6 +22,10 @@
 //   such as a shop that is not in allowed_peers.
 // - "consent" with decision "declined": the buyer declined the card.
 //
+// The gate also wraps engine.actions.execute, which runs each action of a shop. The code of the
+// shop can refuse with { ok: false, code }. The trace has only the start of a result, so the
+// gate reads the code from the full receipt.
+//
 // Hosts are the runtime's peerOrigin values: host and port, such as "127.0.0.1:8791".
 // Compare them with new URL(origin).host, not with an origin.
 
@@ -36,6 +40,8 @@ const ALWAYS = "always";
  *   "always" in engine.consent that this message called.
  * - declinedHosts(): the hosts the buyer declined in this message.
  * - replies(host): the texts that the agents of this host wrote in this message.
+ * - refusalCode(host): the code of the last action of this host in this message, when the shop's
+ *   code refused it with { ok: false, code }. Else null.
  */
 export function installConsentGate(engine) {
   const runtimeCard = engine?.onConsent;
@@ -51,6 +57,7 @@ export function installConsentGate(engine) {
   let innerSkips = new Set();
   let failed = new Set();
   let failedTools = new Set();
+  let refusals = new Map();
   const ownHost = typeof location === "undefined" ? "" : location.host;
 
   function beginRun() {
@@ -62,6 +69,7 @@ export function installConsentGate(engine) {
     innerSkips = new Set();
     failed = new Set();
     failedTools = new Set();
+    refusals = new Map();
   }
 
   function hostOf(url) {
@@ -87,6 +95,22 @@ export function installConsentGate(engine) {
     }
     return decision;
   };
+
+  const runActions = engine.actions?.execute;
+  if (typeof runActions === "function") {
+    engine.actions.execute = async (...args) => {
+      // A result that comes after the next message started goes into the old map.
+      const current = refusals;
+      const receipts = await runActions.apply(engine.actions, args);
+      for (const { action, result } of receipts ?? []) {
+        const host = hostOf(action);
+        if (!host || result === undefined) continue;
+        if (result?.ok === false && typeof result.code === "string") current.set(host, result.code);
+        else current.delete(host);
+      }
+      return receipts;
+    };
+  }
 
   engine.trace?.addEventListener?.("event", (event) => {
     const detail = event.detail;
@@ -128,6 +152,9 @@ export function installConsentGate(engine) {
     },
     replies(host) {
       return [...(replies.get(host) ?? [])];
+    },
+    refusalCode(host) {
+      return refusals.get(host) ?? null;
     },
     // What the runtime refused or what failed in this message (see the top of the file).
     runtimeEvents() {

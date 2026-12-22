@@ -560,7 +560,7 @@ test("the summary for no rows is a text", () => {
 // Properties
 
 const SHOPS = ["https://a.example", "https://b.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792", "https://c.example"];
-const REASONS = ["no_offer_ref", "offer_not_found", "bad_signature", "expired", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
+const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
 
 const dateArb = fc
   .tuple(fc.integer({ min: 2026, max: 2027 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))

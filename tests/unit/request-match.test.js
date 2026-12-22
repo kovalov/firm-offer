@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { cityInText, requestMismatch } from "../../shared/request-match.js";
+import { catalogLacks, cityInText, requestMismatch } from "../../shared/request-match.js";
 
 const catalog = (site) => JSON.parse(readFileSync(new URL(`../../sites/shop-${site}/data/catalog.json`, import.meta.url), "utf8"));
 const ITEMS = [...catalog("volta"), ...catalog("northbeam")].map(({ id, title }) => ({ id, title }));
@@ -68,4 +68,28 @@ test("a very long title from a shop does not slow the page", () => {
     assert.equal(requestMismatch({ item: { id: title, title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
     assert.ok(performance.now() - started < 100);
   }
+});
+
+test("catalogLacks is true only when no item of the shop's answer is the product", () => {
+  const cases = [
+    ["Echo Mini", [], true], ["Echo Mini", [{ id: "pulse-mini", title: "Pulse Mini Speaker" }], true], ["Halo H3 Pro", [HALO], true],
+    ["Echo Mini", [{ id: "pulse-mini", title: "Pulse Mini Speaker" }, ECHO], false], ["sonar sx200 black", [HALO, SONAR], false],
+    // No word names a model, or the catalog search cannot use the word: the page does not know.
+    ["wireless headphones", [], false], ["H 3", [], false], ["!!!", [], false], ["", [], false], [null, [], false],
+  ];
+  for (const [product, items, expected] of cases) assert.equal(catalogLacks(items, product), expected, `${product} ${JSON.stringify(items)}`);
+});
+
+test("catalogLacks is false for an answer that is not a list of items", () => {
+  for (const items of [undefined, null, {}, "none", [null], [{ id: "x" }], [{ id: 1, title: "X" }]]) {
+    assert.equal(catalogLacks(items, "Echo Mini"), false, JSON.stringify(items));
+  }
+});
+
+test("catalogLacks never says that a shop does not sell an item of its answer", () => {
+  fc.assert(
+    fc.property(fc.constantFrom(...ITEMS), fc.subarray(ITEMS), (item, others) => {
+      assert.equal(catalogLacks([...others, item], item.title), false);
+    }),
+  );
 });

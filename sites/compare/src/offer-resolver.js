@@ -12,11 +12,19 @@ import { setMembers } from "./shared/compare.js";
 import { jwkThumbprint, keyForKid } from "./shared/jwk-thumbprint.js";
 import { verifyEnvelope } from "./shared/offer.js";
 import { normalizeRef } from "./shared/ref.js";
-import { requestMismatch } from "./shared/request-match.js";
+import { catalogLacks, requestMismatch } from "./shared/request-match.js";
 
 const BRIDGE_PATH = "/bridge/action-bridge.html";
 const KEY_PATH = "/.well-known/firm-offer-key.json";
 const READ_TIMEOUT_MS = 15_000;
+// The catalog search only makes a reason more exact, so the table waits less for it.
+const CATALOG_TIMEOUT_MS = 5_000;
+// The longest query that find_items of the shops takes.
+const MAX_QUERY_LENGTH = 200;
+
+// The codes of a refusal ({ ok: false, code }) that the page shows as the reason of the row.
+// Each one needs a text in results-table.js and explain-guard.js.
+const REFUSAL_REASONS = new Set(["too_many_requests"]);
 
 class Unreachable extends Error {}
 
@@ -89,6 +97,39 @@ async function readOptionSet(shop, ref) {
 }
 
 /**
+ * Say why a shop gave no reference. Both answers come from the code of the shop: the code of a
+ * refused action first, then the catalog search.
+ */
+async function noOfferReason(shop, host, gate, product) {
+  const code = gate.refusalCode?.(host);
+  if (REFUSAL_REASONS.has(code)) return code;
+  return (await doesNotSell(shop, product)) ? "not_sold" : "no_offer_ref";
+}
+
+/**
+ * Ask the shop's own catalog for the product, with the read action find_items of its bridge.
+ * Return true only when the code of the shop answered that it has no such item (catalogLacks
+ * in request-match.js). The text of the shop's agent does not count. A shop without this
+ * action, a failed read or an unknown product gives false.
+ */
+async function doesNotSell(shop, product) {
+  if (!product) return false;
+  const client = new ActionBridgeClient(new URL(shop.bridge ?? BRIDGE_PATH, shop.origin).href, shop.name);
+  const search = async () => {
+    await client.connect(false);
+    return client.request("execute", { name: "find_items", args: { query: product.slice(0, MAX_QUERY_LENGTH) }, requestId: crypto.randomUUID() });
+  };
+  try {
+    const answer = await withTimeout(search(), CATALOG_TIMEOUT_MS, `${shop.name} did not answer.`);
+    return catalogLacks(answer?.items, product);
+  } catch {
+    return false;
+  } finally {
+    client.dispose();
+  }
+}
+
+/**
  * Check each envelope of an option set with the keys that verified the standard offer.
  * Return the options that belong to the set of the anchor (setMembers in compare.js).
  * A set that the page could not read gives no options, not even the anchor. Then the
@@ -140,7 +181,7 @@ async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
 
   const shopRefs = new Set();
   for (const text of replies) for (const ref of refsInText(text)) shopRefs.add(ref);
-  if (!shopRefs.size) return unconfirmed("no_offer_ref");
+  if (!shopRefs.size) return unconfirmed(await noOfferReason(shop, host, gate, request.product));
 
   // The model must carry the same reference that the shop wrote.
   const candidates = [...shopRefs].filter((ref) => modelRefs.has(ref));
@@ -210,7 +251,8 @@ async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
  * Shops that this message did not ask get no row. After a request from the form, app.js adds
  * their rows (unasked-shops.js).
  * request: { product, city } of the buyer. A part that the page does not know is null.
- * An offer for another city or item is "unconfirmed" (shared/request-match.js).
+ * An offer for another city or item is "unconfirmed" (shared/request-match.js). When a shop
+ * gave no reference and its own catalog has no such product, the reason is "not_sold".
  * With options true (round 2), a confirmed row also has options: the checked offers of
  * its option set, the standard offer included (setMembers in compare.js).
  */
