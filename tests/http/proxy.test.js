@@ -158,6 +158,15 @@ describe("model proxy", () => {
     assert.equal(request.body.max_tokens, 4096);
   });
 
+  test("without REASONING_EFFORT, no reasoning_effort reaches the upstream, also not from the client", async () => {
+    const seen = upstream.requests.length;
+    const body = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "hello" }], stream: true, reasoning_effort: "max" });
+    const response = await chat(worker, { body });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal("reasoning_effort" in upstream.requests[seen].body, false);
+  });
+
   test("a body over 256 KiB returns 413 text/plain with CORS, is not forwarded and uses no daily call", async () => {
     const seen = upstream.requests.length;
     const visitor = newVisitor();
@@ -584,5 +593,27 @@ describe("model proxy with a silent router", () => {
     assert.match(await response.text(), /second[^]*\[DONE\]/);
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     assert.equal(worker.log().slice(mark).includes("upstream_timeout"), false);
+  });
+});
+
+describe("model proxy with REASONING_EFFORT", () => {
+  async function forwardedEffort(value) {
+    const worker = await start({ REASONING_EFFORT: value });
+    const seen = upstream.requests.length;
+    const body = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "hello" }], stream: true, reasoning_effort: "max" });
+    const response = await chat(worker, { body });
+    assert.equal(response.status, 200);
+    await response.text();
+    return { effort: upstream.requests[seen].body.reasoning_effort, log: worker.log() };
+  }
+
+  test("the value of the Worker reaches the upstream, and the value of the client does not", async () => {
+    assert.equal((await forwardedEffort("low")).effort, "low");
+  });
+
+  test("a value that the model does not take is not sent, so a mistake does not stop the site", async () => {
+    const { effort, log } = await forwardedEffort("lowest");
+    assert.equal(effort, undefined);
+    assert.match(log, /bad_reasoning_effort/);
   });
 });

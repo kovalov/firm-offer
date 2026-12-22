@@ -71,6 +71,12 @@ const BYTES_PER_TOKEN = 3;
 // these, so a script cannot add fields such as n that make one call cost more.
 const FORWARDED_FIELDS = ["model", "messages", "stream", "tools", "tool_choice"];
 
+// How much the model thinks before it answers. The variable REASONING_EFFORT of the Worker sets
+// it, never the client. Without a value the model uses its own default ("xhigh" for
+// qwen3.8-flash). These are the values that this model takes; it answers 400 to any other, so
+// the proxy ignores another value.
+const REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
 // Upstream statuses that mean the site's own key has no allowance left.
 const UPSTREAM_ALLOWANCE_STATUSES = new Set([402, 429]);
 
@@ -356,6 +362,8 @@ async function proxy(request, env, ctx, cors) {
     if (field in body) forwarded[field] = body[field];
   }
   forwarded.max_tokens = MAX_TOKENS;
+  if (REASONING_EFFORTS.has(env.REASONING_EFFORT)) forwarded.reasoning_effort = env.REASONING_EFFORT;
+  else if (env.REASONING_EFFORT) log("bad_reasoning_effort", { value: shortName(env.REASONING_EFFORT) });
   const payload = new TextEncoder().encode(JSON.stringify(forwarded));
   const settle = holdSpend(env, ctx, estimateMicros(payload.byteLength));
   const idle = idleTimer(Number(env.UPSTREAM_TIMEOUT_MS) || UPSTREAM_TIMEOUT_MS);
