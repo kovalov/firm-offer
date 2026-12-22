@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check your shop · Firm Offer</title>
+  <meta name="description" content="Type the address of your shop and see if it is ready for firm offers: the public key, the action bridge and a signed sample offer.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="compare.css">
+  <link rel="stylesheet" href="verify.css">
+  <link rel="stylesheet" href="check-shop.css">
+  <script type="module" src="check-shop.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Check your shop</h1>
+    <p>For shop owners. Type the address of your shop and see what is ready for firm offers and what to fix. The page checks the signature with the same code as the <a href="./">Firm Offer comparison page</a>. No AI model takes part in the check.</p>
+  </header>
+
+  <main>
+    <section class="verify-card" aria-labelledby="shop-heading">
+      <h2 id="shop-heading">Your shop</h2>
+      <form id="shop-form">
+        <label for="shop-address">Shop address</label>
+        <input id="shop-address" name="shop" type="text" inputmode="url" required maxlength="300" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="https://shop.example" aria-describedby="shop-hint shop-error">
+        <p id="shop-error" role="alert" hidden></p>
+        <details id="shop-sample">
+          <summary>Choose the item and the city for the sample offer (optional)</summary>
+          <div class="sample-fields">
+            <label for="shop-product">Product</label>
+            <input id="shop-product" name="product" type="text" maxlength="200" autocomplete="off">
+            <label for="shop-city">Delivery city</label>
+            <input id="shop-city" name="city" type="text" maxlength="80" autocomplete="off">
+            <p class="hint">Without them, the page takes the first items of your catalog and the first city that your bridge names.</p>
+          </div>
+        </details>
+        <p id="shop-hint" class="hint">The page contacts only this shop. It asks for one to three sample offers. It makes no reservation, records nothing in the ledger and does not change your stock.</p>
+        <p id="shop-pending" class="hint" role="status" hidden></p>
+        <button type="submit">Check the shop</button>
+      </form>
+    </section>
+
+    <section id="shop-result" class="verify-card" aria-labelledby="shop-result-heading" hidden>
+      <h2 id="shop-result-heading">Result</h2>
+      <p id="shop-verdict" class="verdict" role="status"></p>
+      <ol id="shop-steps"></ol>
+      <dl id="shop-offer" hidden></dl>
+      <p id="shop-next" hidden></p>
+      <p id="shop-share" hidden>Link to this page with your address: <a id="shop-share-link"></a></p>
+    </section>
+
+    <section class="verify-card" aria-labelledby="shop-limits-heading">
+      <h2 id="shop-limits-heading">What this check does not show</h2>
+      <ul class="steps">
+        <li>It does not test your reservation window, your signed reservation answers or your AI agent.</li>
+        <li>It does not show that you keep your promises, or that your stock data is correct.</li>
+        <li>It does not add your shop to the comparison page. That page asks a fixed list of demo shops.</li>
+      </ul>
+      <p>To add firm offers to your shop, follow <a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">SHOP-KIT.md</a>. To check one offer without an action bridge, use the page <a href="verify.html">Check a signed offer</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

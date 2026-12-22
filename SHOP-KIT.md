@@ -96,7 +96,27 @@ Tell your agent to return only the offer code, never a price or a date. The Volt
 
 The caller's page code then reads the signed offer with `get_offer` and checks it. The model carries only the code, so the model cannot change the price or the date.
 
-## Step 5. Check your offer
+## Step 5. Check your shop
+
+Open the page "Check your shop" and type the address of your shop:
+
+```text
+https://firm-offer.pages.dev/check-shop.html?shop=https://shop.example
+```
+
+The page starts after you click "Check the shop". It checks five things and says what to fix:
+
+| Check | What must work |
+|---|---|
+| Public key | `/.well-known/firm-offer-key.json` answers 200 without a redirect, has the CORS header and has a usable Ed25519 key. It has no private key |
+| Action bridge | `/bridge/action-bridge.html` answers in a frame of another site |
+| Offer actions | The bridge shares `request_offer` and `get_offer` as read actions. Without `find_items`, the page shows a note |
+| Sample offer | The shop gives an offer code, and `get_offer` returns the offer |
+| Signature | The key signed this offer, for your shop, the item and the city of the request. The offer did not expire |
+
+The page asks for one to three sample offers. It takes the first items of your catalog and the first city that `request_offer` names, or the item and the city that you type. It makes no reservation and writes nothing to the ledger. Your server stores the sample offers as any other offer. The page does not test your agent, your reservation window or your signed reservation answers.
+
+### Check one offer
 
 Open the check page with a link to one of your offers:
 

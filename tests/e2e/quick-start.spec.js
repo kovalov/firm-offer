@@ -91,13 +91,13 @@ test("the form suggests the models of the demo shops and refuses a day before to
 test("the footer leads to the signature check, the ledger and the open format", async ({ page }) => {
   await page.goto("/");
   const footer = page.getByRole("navigation", { name: "About Firm Offer" });
-  await expect(footer.getByRole("link")).toHaveCount(6);
+  await expect(footer.getByRole("link")).toHaveCount(7);
   await footer.getByRole("link", { name: "Check a signed offer" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Check a signed offer");
 });
 
 test("no other site can show the page in a frame, and the preview image exists", async ({ page }) => {
-  for (const path of ["/", "/verify"]) {
+  for (const path of ["/", "/verify", "/check-shop"]) {
     const response = await page.request.get(path);
     expect(response.headers()["content-security-policy"], path).toBe("frame-ancestors 'none'");
   }
