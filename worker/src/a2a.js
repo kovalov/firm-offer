@@ -17,6 +17,7 @@
 // 1.0, so such a request gets VersionNotSupportedError.
 
 import { readLimited } from "./body.js";
+import { log, logRpc, shortName } from "./call-log.js";
 import { shopPromises } from "./ledger.js";
 
 export const A2A_PATH = "/a2a";
@@ -41,10 +42,6 @@ const ERRORS = {
   unsupported: [-32004, "This operation is not supported"],
   versionNotSupported: [-32009, "Protocol version not supported"],
 };
-
-function log(event, fields = {}) {
-  console.log(JSON.stringify({ event, ...fields }));
-}
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -99,7 +96,7 @@ function summary(record) {
   );
 }
 
-async function sendMessage(id, params, env) {
+async function sendMessage(id, params, env, seen) {
   const message = isPlainObject(params) ? params.message : null;
   const valid =
     isPlainObject(message) &&
@@ -114,15 +111,16 @@ async function sendMessage(id, params, env) {
   const shop = shopIn(message.parts);
   const record = shop ? await shopPromises(env, shop) : null;
   if (!record) {
+    seen.note = "no_shop_in_message";
     return rpcResult(id, agentMessage(message, [{ text: "Send a shop origin, such as https://voltaudio-shop.pages.dev, and I give its promises from the ledger." }]));
   }
   return rpcResult(id, agentMessage(message, [{ text: summary(record) }, { data: record, mediaType: "application/json" }]));
 }
 
-function handleMessage({ id, method, params }, env) {
+function handleMessage({ id, method, params }, env, seen) {
   switch (method) {
     case "SendMessage":
-      return sendMessage(id, params, env);
+      return sendMessage(id, params, env, seen);
     case "GetTask":
     case "CancelTask":
       return rpcError(id, ERRORS.taskNotFound);
@@ -142,7 +140,7 @@ function handleMessage({ id, method, params }, env) {
   }
 }
 
-async function handlePost(request, env) {
+async function handlePost(request, env, seen) {
   const type = request.headers.get("Content-Type") ?? "";
   if (!/^application\/(a2a\+)?json\s*(;|$)/i.test(type)) return reply(415, { error: "unsupported_media_type" });
   if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) return reply(413, { error: "payload_too_large" });
@@ -162,12 +160,14 @@ async function handlePost(request, env) {
     (typeof message.id === "string" || Number.isInteger(message.id));
   if (!isRequest) return rpcError(null, ERRORS.invalidRequest, { status: 400 });
 
+  seen.method = shortName(message.method);
   // The version comes from the A2A-Version header or from the query string. Empty means 0.3.
   const asked = request.headers.get("A2A-Version") ?? new URL(request.url).searchParams.get("A2A-Version") ?? "";
+  seen.version = asked.trim() === "" ? null : shortName(asked.trim());
   if (asked.trim() !== VERSION) {
     return rpcError(message.id, ERRORS.versionNotSupported, { detail: `${asked.trim() || "0.3"}, supported: ${VERSION}` });
   }
-  return handleMessage(message, env);
+  return handleMessage(message, env, seen);
 }
 
 /**
@@ -190,7 +190,12 @@ export async function handleA2a(request, env) {
         },
       });
     }
-    if (request.method === "POST") return await handlePost(request, env);
+    if (request.method === "POST") {
+      const seen = { method: null, version: null };
+      const response = await handlePost(request, env, seen);
+      await logRpc("a2a", seen, response);
+      return response;
+    }
     return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST, OPTIONS" } });
   } catch (error) {
     log("a2a_error", { method: request.method, message: String(error?.message ?? error) });

@@ -128,6 +128,32 @@ describe("promise ledger", () => {
     return response.json();
   }
 
+  /** Run the request and return the events of its log lines with this word in the name. */
+  async function eventsOf(word, send) {
+    const mark = worker.log().length;
+    await send();
+    const events = () =>
+      worker.log().slice(mark).split("\n").filter((line) => line.includes('{"event":"')).map((line) => JSON.parse(line.slice(line.indexOf("{"))))
+        .filter((entry) => entry.event.includes(word));
+    const end = Date.now() + 5_000;
+    while (events().length === 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    return events();
+  }
+
+  test("the log gives the reason of each refusal, and no line for a good answer", async () => {
+    const envelope = await voltaEnvelope();
+    const changed = { ...envelope, statement: { ...envelope.statement, city: "Lviv" } };
+    const refusals = async (send, expected) => assert.deepEqual(await eventsOf("ledger_refused", send), [{ event: "ledger_refused", ...expected }]);
+    await refusals(() => postPromise(worker, { envelope: changed }), { method: "POST", path: "/ledger/promises", status: 422, reason: "bad_signature" });
+    await refusals(() => postPromise(worker, "{}"), { method: "POST", path: "/ledger/promises", status: 400, reason: "bad_request" });
+    await refusals(() => fetch(`${worker.origin}/ledger/secret-name`), { method: "GET", path: "other", status: 404, reason: "not_found" });
+    const mark = worker.log().length;
+    assert.equal((await getPromises(worker, shop.origin)).status, 200);
+    await refusals(() => getPromises(worker, "no origin"), { method: "GET", path: "/ledger/promises", status: 400, reason: "bad_request" });
+    assert.equal(worker.log().slice(mark).split("ledger_refused").length, 2);
+    assert.equal(worker.log().includes(envelope.statement.ref), false);
+  });
+
   test("POST a valid signed offer returns 201 with an id", async () => {
     const envelope = await voltaEnvelope();
     const response = await postPromise(worker, { envelope });

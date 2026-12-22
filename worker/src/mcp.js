@@ -13,6 +13,7 @@
 // The ledger is public and the server uses no credentials, so every origin gets CORS *.
 
 import { readLimited } from "./body.js";
+import { log, logRpc, shortName } from "./call-log.js";
 import { shopPromises } from "./ledger.js";
 
 export const MCP_PATH = "/mcp";
@@ -106,10 +107,6 @@ const TOOL = {
   annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 };
 
-function log(event, fields = {}) {
-  console.log(JSON.stringify({ event, ...fields }));
-}
-
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -130,7 +127,7 @@ function toolText(isError, text, structuredContent) {
   return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError };
 }
 
-async function callTool(id, params, env) {
+async function callTool(id, params, env, seen) {
   if (!isPlainObject(params) || typeof params.name !== "string") {
     return rpcError(id, -32602, "tools/call needs params.name.");
   }
@@ -139,12 +136,13 @@ async function callTool(id, params, env) {
   // An argument error goes back as a tool result with isError: true, so that the model can correct the call.
   const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
   if (!answer) {
+    seen.note = "bad_shop_argument";
     return rpcResult(id, toolText(true, "shop must be an origin, such as https://voltaudio-shop.pages.dev, without a path."));
   }
   return rpcResult(id, toolText(false, JSON.stringify(answer), answer));
 }
 
-async function handleMessage(message, env) {
+async function handleMessage(message, env, seen) {
   const { id, method, params } = message;
   switch (method) {
     case "initialize": {
@@ -162,16 +160,17 @@ async function handleMessage(message, env) {
     case "tools/list":
       return rpcResult(id, { tools: [TOOL] });
     case "tools/call":
-      return callTool(id, params, env);
+      return callTool(id, params, env, seen);
     default:
       return rpcError(id, -32601, `Method not found: ${method}.`);
   }
 }
 
-async function handlePost(request, env) {
+async function handlePost(request, env, seen) {
   const type = request.headers.get("Content-Type") ?? "";
   if (!/^application\/json\s*(;|$)/i.test(type)) return reply(415, { error: "unsupported_media_type" });
   const version = request.headers.get("MCP-Protocol-Version");
+  seen.version = version === null ? null : shortName(version);
   if (version !== null && !PROTOCOL_VERSIONS.includes(version)) {
     return rpcError(null, -32600, `Unsupported MCP-Protocol-Version: ${version}.`, 400);
   }
@@ -191,6 +190,7 @@ async function handlePost(request, env) {
   if (!isPlainObject(message) || message.jsonrpc !== "2.0") {
     return rpcError(null, -32600, "Send one JSON-RPC 2.0 message per request.", 400);
   }
+  if (typeof message.method === "string") seen.method = shortName(message.method);
   // MCP does not allow a null id. A message with a method and an id null is not a notification.
   if ("id" in message && message.id === null && typeof message.method === "string") {
     return rpcError(null, -32600, "The id of a request must not be null.", 400);
@@ -203,7 +203,7 @@ async function handlePost(request, env) {
     }
     return rpcError(null, -32600, "Invalid request.", 400);
   }
-  return handleMessage(message, env);
+  return handleMessage(message, env, seen);
 }
 
 /**
@@ -226,7 +226,12 @@ export async function handleMcp(request, env) {
         },
       });
     }
-    if (request.method === "POST") return await handlePost(request, env);
+    if (request.method === "POST") {
+      const seen = { method: null, version: null };
+      const response = await handlePost(request, env, seen);
+      await logRpc("mcp", seen, response);
+      return response;
+    }
     return new Response(null, { status: 405, headers: { ...CORS, Allow: "POST, OPTIONS" } });
   } catch (error) {
     log("mcp_error", { method: request.method, message: String(error?.message ?? error) });

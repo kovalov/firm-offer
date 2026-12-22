@@ -41,6 +41,7 @@
 import { signCheckpoint } from "../../shared/ledger-chain.js";
 import { verifyAnswer, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { readLimited } from "./body.js";
+import { log, logLedgerRefusal } from "./call-log.js";
 import { appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 
 export const LEDGER_PATH = "/ledger/promises";
@@ -76,10 +77,6 @@ function list(value) {
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function log(event, fields = {}) {
-  console.log(JSON.stringify({ event, ...fields }));
 }
 
 function json(status, body, headers = {}) {
@@ -441,7 +438,13 @@ const WRITE_ROUTES = { [LEDGER_PATH]: recordPromise, [ANSWERS_PATH]: recordAnswe
  */
 export async function handleLedger(request, env) {
   const { pathname } = new URL(request.url);
-  if (!READ_ROUTES[pathname] && !WRITE_ROUTES[pathname]) return json(404, { error: "not_found" }, READ_CORS);
+  const known = Object.hasOwn(READ_ROUTES, pathname) || Object.hasOwn(WRITE_ROUTES, pathname);
+  const response = known ? await route(request, env, pathname) : json(404, { error: "not_found" }, READ_CORS);
+  await logLedgerRefusal(request.method, known ? pathname : "other", response);
+  return response;
+}
+
+async function route(request, env, pathname) {
   // A GET, and a preflight for a GET, are open to every origin. POST is for the comparison site only.
   const isRead =
     request.method === "GET" ||

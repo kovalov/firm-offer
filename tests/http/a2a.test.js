@@ -56,6 +56,38 @@ describe("ledger A2A endpoint", () => {
     return (await fetch(`${worker.origin}/ledger/promises?shop=${encodeURIComponent(shop)}`)).json();
   }
 
+  /** Run the request and return the events of its log lines with this word in the name. */
+  async function eventsOf(word, send) {
+    const mark = worker.log().length;
+    await send();
+    const events = () =>
+      worker.log().slice(mark).split("\n").filter((line) => line.includes('{"event":"')).map((line) => JSON.parse(line.slice(line.indexOf("{"))))
+        .filter((entry) => entry.event.includes(word));
+    const end = Date.now() + 5_000;
+    while (events().length === 0 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    return events();
+  }
+
+  test("the log names the method and the reason of each call, and no text of the caller", async () => {
+    const mark = worker.log().length;
+    assert.deepEqual(await eventsOf("a2a_", () => rpc("SendMessage", userMessage([{ text: DEMO_VOLTA }]))), [
+      { event: "a2a_call", method: "SendMessage", version: "1.0", status: 200, code: null },
+    ]);
+    assert.deepEqual(await eventsOf("a2a_", () => rpc("SendMessage", userMessage([{ text: "my private words" }]))), [
+      { event: "a2a_refused", method: "SendMessage", version: "1.0", note: "no_shop_in_message", status: 200, code: null },
+    ]);
+    assert.deepEqual(await eventsOf("a2a_", () => rpc("message/send", {}, { "a2a-version": "" })), [
+      { event: "a2a_refused", method: "message/send", version: null, status: 200, code: -32009 },
+    ]);
+    assert.deepEqual(await eventsOf("a2a_", () => rpc("my private words", {})), [
+      { event: "a2a_refused", method: "other", version: "1.0", status: 200, code: -32601 },
+    ]);
+    assert.deepEqual(await eventsOf("a2a_", () => post("not json")), [
+      { event: "a2a_refused", method: null, version: null, status: 400, code: -32700 },
+    ]);
+    assert.equal(worker.log().slice(mark).includes("private words"), false);
+  });
+
   test("SendMessage with a shop origin in text returns an agent message with the ledger record", async () => {
     const { response, answer } = await rpc("SendMessage", userMessage([{ text: `What did ${DEMO_VOLTA} promise?` }], { contextId: "ctx-1" }));
     assert.equal(response.status, 200);

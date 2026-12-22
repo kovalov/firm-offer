@@ -27,6 +27,7 @@
 import { ALLOWANCE_MESSAGES } from "../../shared/model-allowance.js";
 import { visitorKey } from "../../shared/visitor-key.js";
 import { allowanceStream } from "./allowance-reply.js";
+import { log, shortName } from "./call-log.js";
 import { createUsageScanner, parseCostMicros } from "./sse-usage.js";
 
 export const PROXY_PATH = "/v1/chat/completions";
@@ -89,10 +90,6 @@ function allowanceReply(message, cors) {
     status: 200,
     headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", ...cors },
   });
-}
-
-function log(event, fields = {}) {
-  console.log(JSON.stringify({ event, ...fields }));
 }
 
 async function visitorHash(day, ip) {
@@ -271,17 +268,21 @@ async function proxy(request, env, cors) {
   try {
     body = JSON.parse(text);
   } catch {
+    log("refused_request", { reason: "bad_json" });
     return textReply(400, MESSAGES.badJson, cors);
   }
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    log("refused_request", { reason: "bad_json" });
     return textReply(400, MESSAGES.badJson, cors);
   }
 
   const models = list(env.ALLOWED_MODELS);
   if (!models.includes(body.model)) {
+    log("refused_request", { reason: "model_not_allowed", model: shortName(body.model) });
     return textReply(400, MESSAGES.badModel(models), cors);
   }
   if (body.stream !== true) {
+    log("refused_request", { reason: "not_streamed" });
     return textReply(400, MESSAGES.notStreamed, cors);
   }
 

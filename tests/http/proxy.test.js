@@ -222,6 +222,25 @@ describe("model proxy", () => {
     assertBuyerText(response, 400);
   });
 
+  test("the log gives the reason of each 400", async () => {
+    const mark = worker.log().length;
+    await chat(worker, { model: "other/model" });
+    await chat(worker, { model: "a model with my private words" });
+    await chat(worker, { body: "not json" });
+    await chat(worker, { body: "[]" });
+    await chat(worker, { body: JSON.stringify({ model: MODEL, messages: [] }) });
+    const lines = () => worker.log().slice(mark).split("\n").filter((line) => line.includes('"event":"refused_request"'));
+    const end = Date.now() + 5_000;
+    while (lines().length < 5 && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(lines().map((line) => JSON.parse(line.slice(line.indexOf("{")))), [
+      { event: "refused_request", reason: "model_not_allowed", model: "other/model" },
+      { event: "refused_request", reason: "model_not_allowed", model: "other" },
+      { event: "refused_request", reason: "bad_json" },
+      { event: "refused_request", reason: "bad_json" },
+      { event: "refused_request", reason: "not_streamed" },
+    ]);
+  });
+
   test("a request without stream: true returns 400", async () => {
     const seen = upstream.requests.length;
     const body = JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "x" }] });
