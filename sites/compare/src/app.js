@@ -16,7 +16,7 @@ import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installOptionsNetworks } from "./options-networks.js";
 import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
-import { fillFromAddress, fillQuickRequest } from "./request-link.js";
+import { fillFromAddress, fillQuickRequest, limitDeadline } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
@@ -90,6 +90,7 @@ async function start() {
   const results = document.querySelector("#results");
   const siteBase = new URL("./", import.meta.url).href;
   fillFromAddress(form, location.search);
+  limitDeadline(form);
 
   let booted;
   try {

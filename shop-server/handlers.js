@@ -33,6 +33,10 @@ const MINUTE_MS = 60 * 1000;
 // visitor is a hash that changes at 00:00 UTC, so the two visitor limits start again then.
 const DEMO_LIMITS = { visitorMinute: 5, visitorDay: 40, allMinute: 20, allDay: 500 };
 const LEDGER_TIMEOUT_MS = 5_000;
+// The shop removes an offer that nobody reserved this many days after it signed it. Each new
+// offer removes at most REMOVE_OLD_LIMIT old offers, so no request has much more work.
+const OFFER_KEEP_DAYS = 30;
+const REMOVE_OLD_LIMIT = 20;
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -264,6 +268,25 @@ async function readOfferRequest(request, env, now) {
   return { row, city: body.city };
 }
 
+/** Remove the oldest offers from before ?1 without a reservation, at most ?2 of them. */
+const REMOVE_OLD_OFFERS = `
+  DELETE FROM offers WHERE ref IN (
+    SELECT old.ref FROM offers AS old
+    WHERE old.created_at < ?1 AND NOT EXISTS (SELECT 1 FROM reservations WHERE reservations.ref = old.ref)
+    ORDER BY old.created_at LIMIT ?2)`;
+
+/**
+ * Remove old offers after a new offer is stored. A failure here must not fail the new offer.
+ */
+async function removeOldOffers(env, now) {
+  try {
+    const before = new Date(now.getTime() - OFFER_KEEP_DAYS * DAY_MS).toISOString();
+    await env.DB.prepare(REMOVE_OLD_OFFERS).bind(before, REMOVE_OLD_LIMIT).run();
+  } catch (failure) {
+    console.error(`Old offers not removed: ${failure?.message ?? "unknown"}`);
+  }
+}
+
 /**
  * POST /api/offers { item_id, city }
  *
@@ -284,7 +307,10 @@ export async function handleCreateOffer(request, env, now = new Date()) {
     const result = await env.DB.prepare("INSERT OR IGNORE INTO offers (ref, envelope, created_at) VALUES (?, ?, ?)")
       .bind(ref, JSON.stringify(envelope), statement.issued_at)
       .run();
-    if (result.meta.changes === 1) return json({ ref, kind: statement.kind }, 201);
+    if (result.meta.changes === 1) {
+      await removeOldOffers(env, now);
+      return json({ ref, kind: statement.kind }, 201);
+    }
   }
   throw new Error(`No free offer ref after ${REF_ATTEMPTS} attempts.`);
 }
@@ -371,6 +397,7 @@ export async function handleCreateOptions(request, env, now, rule) {
       if (/UNIQUE constraint failed/.test(String(failure?.message))) continue;
       throw failure;
     }
+    await removeOldOffers(env, now);
     const count = standard.kind === "offer" ? statements.length : 0;
     return json({ ref: standard.ref, kind: standard.kind, count }, 201);
   }

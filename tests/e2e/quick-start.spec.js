@@ -74,3 +74,36 @@ test("an address with a product and a city fills the form and sends nothing", as
   await expect(page.getByLabel("Product")).toHaveValue("x".repeat(80));
   await expect(page.getByLabel("Delivery city")).toHaveValue("Kyiv");
 });
+
+test("the form suggests the models of the demo shops and refuses a day before today", async ({ page }) => {
+  await installStubModel(page);
+  await page.goto("/");
+  await expect(page.locator("#assistant-status")).toHaveText(CONNECTED);
+  await expect(page.getByLabel("Product")).toHaveAttribute("list", "demo-products");
+  await page.getByLabel("Product").fill("Halo H3");
+  const deadline = page.getByLabel("Needed by", { exact: true });
+  await deadline.fill("2020-01-01");
+  expect(await deadline.evaluate((input) => input.validity.rangeUnderflow)).toBe(true);
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await expect(openCards(page)).toHaveCount(0);
+});
+
+test("the footer leads to the signature check, the ledger and the open format", async ({ page }) => {
+  await page.goto("/");
+  const footer = page.getByRole("navigation", { name: "About Firm Offer" });
+  await expect(footer.getByRole("link")).toHaveCount(6);
+  await footer.getByRole("link", { name: "Check a signed offer" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Check a signed offer");
+});
+
+test("no other site can show the page in a frame, and the preview image exists", async ({ page }) => {
+  for (const path of ["/", "/verify"]) {
+    const response = await page.request.get(path);
+    expect(response.headers()["content-security-policy"], path).toBe("frame-ancestors 'none'");
+  }
+  const image = await page.request.get("/og.png");
+  expect(image.headers()["content-type"]).toBe("image/png");
+  // The shops' bridges open in a frame, so they must not have this rule.
+  const bridge = await page.request.get("http://127.0.0.1:8791/bridge/action-bridge.html");
+  expect(bridge.headers()["content-security-policy"] ?? "").not.toContain("frame-ancestors");
+});

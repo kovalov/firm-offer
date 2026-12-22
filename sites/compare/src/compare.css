@@ -263,7 +263,8 @@ button { font: inherit; }
 #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-title { margin: 0; }
 
 .site-footer { padding-top: 40px; padding-bottom: 40px; color: var(--muted); font-size: 14px; line-height: 20px; }
-.site-footer p { margin: 0; }
+.site-footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
+.site-footer li a { display: inline-block; padding: 4px 0; }
 .site-footer a { color: var(--accent); }
 
 @media (max-width: 1024px) {

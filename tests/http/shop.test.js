@@ -595,6 +595,24 @@ function defineShopTests(config) {
     assert.equal((await reserveAt(now, ref)).status, 201);
   });
 
+  test("a new offer removes offers from more than 30 days ago that nobody reserved", async () => {
+    const at = (days) => ({ "content-type": "application/json", "x-test-now": new Date(Date.now() - days * 24 * 60 * MINUTE_MS).toISOString() });
+    const makeOffer = async (days) => {
+      const response = await fetch(`${config.origin}/api/offers`, { method: "POST", headers: at(days), body: JSON.stringify({ item_id: roles.inStock, city: "Kyiv" }) });
+      assert.equal(response.status, 201);
+      return (await response.json()).ref;
+    };
+    const statusOf = async (ref) => (await fetch(`${config.origin}/api/offers/${ref}`)).status;
+    const reserved = await makeOffer(40);
+    const held = await fetch(`${config.origin}/api/reservations`, { method: "POST", headers: at(40), body: JSON.stringify({ ref: reserved }) });
+    assert.equal(held.status, 201);
+    const old = await makeOffer(40);
+    const recent = await makeOffer(29);
+    assert.equal(await statusOf(old), 200);
+    await makeOffer(0);
+    assert.deepEqual([await statusOf(old), await statusOf(reserved), await statusOf(recent)], [404, 200, 200]);
+  });
+
   test("x-test-now is ignored when TEST_CLOCK is not set", async () => {
     const plain = await startShop(config.site, { inspectorPort: config.inspectorPorts[1], port: config.plainPort });
     try {

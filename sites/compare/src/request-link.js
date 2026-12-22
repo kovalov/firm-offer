@@ -24,3 +24,11 @@ export function fillQuickRequest(form) {
   form.elements.product.value = QUICK_REQUEST.product;
   form.elements.city.value = QUICK_REQUEST.city;
 }
+
+/**
+ * Let the buyer choose no day before today. With such a day every offer comes too late.
+ */
+export function limitDeadline(form, now = new Date()) {
+  const pad = (number) => String(number).padStart(2, "0");
+  form.elements.deadline.min = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}

@@ -4,6 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Firm Offer: signed offers from shops before you pay</title>
+  <meta name="description" content="Ask several shops for a firm promise of stock, price and delivery date. Each shop signs its offer, and the page checks each signature.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Firm Offer">
+  <meta property="og:title" content="Firm Offer: signed offers from shops before you pay">
+  <meta property="og:description" content="Ask several shops for a firm promise of stock, price and delivery date. Each shop signs its offer, and the page checks each signature.">
+  <meta property="og:url" content="{{origin:compare}}/">
+  <meta property="og:image" content="{{origin:compare}}/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Firm Offer: each shop is Confirmed, Out of stock or Not confirmed">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="assistant.css">
   <link rel="stylesheet" href="compare.css">
@@ -21,8 +32,19 @@
         <h2 id="request-heading">Your request</h2>
         <form id="request-form">
           <label>Product
-            <input name="product" required maxlength="80" placeholder="Sonar SX-200">
+            <input name="product" required maxlength="80" placeholder="Sonar SX-200" list="demo-products">
           </label>
+          <datalist id="demo-products">
+            <option value="Sonar SX-200"></option>
+            <option value="Halo H3"></option>
+            <option value="Nova Pro"></option>
+            <option value="Ember ANC 700"></option>
+            <option value="Kite Open-Ear"></option>
+            <option value="Drift Buds 2"></option>
+            <option value="Pulse Mini Speaker"></option>
+            <option value="Pulse Max Speaker"></option>
+            <option value="Echo Mini"></option>
+          </datalist>
           <label>Delivery city
             <select name="city">
               <option>Kyiv</option>
@@ -38,6 +60,7 @@
           <label>Maximum price, EUR
             <input name="max_price_eur" type="number" min="1" step="1">
           </label>
+          <p class="private-note" id="demo-products-note">The demo shops sell headphones and speakers, such as Sonar SX-200, Halo H3, Nova Pro and Pulse Mini Speaker. The product field lists all models.</p>
           <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
           <div class="request-actions">
             <button type="submit" disabled>Find firm offers</button>
@@ -116,7 +139,16 @@
   </main>
 
   <footer class="site-footer">
-    <p>Firm Offer. Agent network: <a href="/agent-manifest.json">agent-manifest.json</a></p>
+    <nav aria-label="About Firm Offer">
+      <ul>
+        <li><a href="verify.html">Check a signed offer</a></li>
+        <li><a href="/ledger/entries">Public ledger (JSON)</a></li>
+        <li><a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">Offer format</a></li>
+        <li><a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">Add signed offers to your shop</a></li>
+        <li><a href="https://github.com/kovalov/firm-offer">Source code</a></li>
+        <li><a href="/agent-manifest.json">Agent network</a></li>
+      </ul>
+    </nav>
   </footer>
 </body>
 </html>

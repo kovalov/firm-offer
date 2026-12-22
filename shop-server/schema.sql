@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS offers (
   envelope TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+-- The handlers look offers up by item and by set of delivery options (shop-server/handlers.js).
+-- Without these indexes each such query reads all offers. The expressions must stay the same
+-- as in the queries, or SQLite does not use the index.
+CREATE INDEX IF NOT EXISTS offers_item ON offers (json_extract(envelope, '$.statement.item.id'));
+CREATE INDEX IF NOT EXISTS offers_set ON offers (json_extract(envelope, '$.statement.set'));
+CREATE INDEX IF NOT EXISTS offers_time ON offers (created_at);
 
 -- The stock changes of demo items that visitors made in "Shop owner (demo)". source is always
 -- "demo-owner". visitor is a hash of the UTC day and the network address, for the limits.
@@ -38,6 +44,7 @@ CREATE TABLE IF NOT EXISTS reservations (
   ref TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS reservations_time ON reservations (created_at);
 
 -- Who made each reservation, for the limit of open reservations for one visitor. visitor is a
 -- hash of the UTC day and the network address, as in demo_stock_changes. This is a table of its
