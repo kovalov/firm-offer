@@ -251,8 +251,9 @@ function rowElement(row, request, openBadges = new Set()) {
  * Fill the reserve cell of each confirmed row.
  *
  * body: the tbody of the result table.
- * reservations: Map ref -> { status, reservation_id? }. status is "pending", "reserved"
- *   or a reason from RESERVE_NOTES.
+ * reservations: Map ref -> { status, reservation_id?, deliveryLink? }. status is "pending",
+ *   "reserved" or a reason from RESERVE_NOTES. deliveryLink is the address where the buyer of a
+ *   demo item can report its delivery (delivery-link.js).
  * busy: true while one reservation is open. Then every Reserve button is disabled, so
  *   one click opens one shop window at most.
  */
@@ -269,6 +270,15 @@ export function updateReserveCells(body, reservations, busy) {
     if (reservation?.status === "reserved") {
       tr.dataset.reserved = reservation.reservation_id;
       target.replaceChildren(document.createTextNode(`Reserved: ${reservation.reservation_id}`));
+      if (reservation.deliveryLink) {
+        const link = document.createElement("a");
+        link.className = "delivery-link";
+        link.href = reservation.deliveryLink;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Report the delivery (demo)";
+        target.append(link);
+      }
       continue;
     }
     const button = document.createElement("button");

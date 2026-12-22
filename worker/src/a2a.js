@@ -101,11 +101,13 @@ function summary(record) {
       : "";
   const lastRun = record.watchdog?.last_run_at;
   const checked = lastRun ? ` The watchdog last checked the ledger at ${lastRun}.` : "";
-  const { demo } = record;
+  const { demo, delivery } = record;
+  const reported = ({ on_time: onTime, late }) =>
+    onTime + late > 0 ? ` Deliveries that the shop reported, and nobody else confirmed: ${onTime} on time, ${late} late.` : "";
   return (
     `${record.shop}: ${record.count} signed promises in the Firm Offer ledger, demo data apart: ${record.kept} kept and ${record.broken} broken ` +
-    `by the shop's signed answer to a reservation.${overdue} ` +
-    `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.` +
+    `by the shop's signed answer to a reservation.${reported(delivery)}${overdue} ` +
+    `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.${reported(delivery.demo)}` +
     checked
   );
 }

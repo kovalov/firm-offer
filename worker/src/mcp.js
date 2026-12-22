@@ -32,7 +32,7 @@ const INSTRUCTIONS =
   "Check the signed offers of shops and read the public ledger of Firm Offer. list_shops gives the shops, " +
   "verify_offer checks one signed offer, get_shop_promises gives the record of one shop. Shops sign promises of stock, price and delivery date, " +
   "and the Firm Offer comparison site records them. The stock outcome kept or broken comes from the shop's " +
-  "signed answer to a reservation, never from the operator. Demo records (promises for a demo item, and records that the operator added) " +
+  "signed answer to a reservation, never from the operator. The delivery date in delivery is the shop's own signed report: nobody else confirms it. Demo records (promises for a demo item, and records that the operator added) " +
   "count apart, in demo, and each such promise has demo: true.";
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
@@ -59,6 +59,21 @@ const PROMISE_SCHEMA = {
         "signed_answer: the shop's signed answer to a reservation set the outcome. demo: the operator set it. " +
         "watchdog: the delivery date passed and no answer proves the outcome (outcome overdue_unknown).",
     },
+    delivery: {
+      type: ["object", "null"],
+      description: "The delivery that the shop reported and signed, or null. No buyer and no carrier confirms the date.",
+      properties: {
+        delivered_on: { type: "string", description: "The day of the delivery that the shop reported, YYYY-MM-DD." },
+        result: { type: "string", enum: ["on_time", "late"], description: "delivered_on compared with delivery_date." },
+        source: {
+          type: "string",
+          enum: ["shop", "demo-owner"],
+          description: "shop: the shop reported the day. demo-owner: a visitor of the demo shop chose the day, which can be in the future.",
+        },
+        reported_at: { type: "string" },
+      },
+      required: ["delivered_on", "result", "source", "reported_at"],
+    },
   },
 };
 
@@ -66,6 +81,14 @@ const COUNTS_SCHEMA = {
   type: "object",
   properties: { count: { type: "integer" }, kept: { type: "integer" }, broken: { type: "integer" } },
   required: ["count", "kept", "broken"],
+};
+
+const DELIVERY_COUNTS = { on_time: { type: "integer" }, late: { type: "integer" } };
+const DELIVERY_SCHEMA = {
+  type: "object",
+  description: "The deliveries that the shop reported. demo counts the demo records apart.",
+  properties: { ...DELIVERY_COUNTS, demo: { type: "object", properties: DELIVERY_COUNTS, required: ["on_time", "late"] } },
+  required: ["on_time", "late", "demo"],
 };
 
 const PROMISES_TOOL = {
@@ -76,9 +99,11 @@ const PROMISES_TOOL = {
     "The answer has the number of signed promises that are not demo data, how many the shop kept or broke, and the 50 latest promises, newest first. " +
     "A promise has the item, the price, the promised delivery date and the times when the offer started and ended. " +
     "It has no buyer data. kept and broken come from the shop's signed answer to a reservation: a reservation in the offer time " +
-    "is kept, a signed refusal in the offer time is broken. The delivery date has no outcome. " +
+    "is kept, a signed refusal in the offer time is broken. They are about the stock. " +
+    "delivery counts the deliveries that the shop reported with its signature: on_time or late against the promised date. " +
+    "The shop reports this date, and no buyer or carrier confirms it. A late delivery does not change kept. " +
     "overdue counts the signed promises that the ledger watchdog marked: their delivery date passed in every time zone " +
-    "and they had no outcome (delivery date passed, outcome not reported). The watchdog marks them when it runs, " +
+    "and they had no outcome and no reported delivery (delivery date passed, outcome not reported). The watchdog marks them when it runs, " +
     "so a promise can wait for its mark. It is not a broken promise, and a later signed answer of the shop replaces it. " +
     "watchdog.last_run_at is the time of the last watchdog run that ended without an error, or null. " +
     "demo counts the demo records (promises for a demo item, and records that the operator added), apart from the others.",
@@ -102,6 +127,7 @@ const PROMISES_TOOL = {
       broken: { type: "integer" },
       overdue: { type: "integer" },
       demo: COUNTS_SCHEMA,
+      delivery: DELIVERY_SCHEMA,
       watchdog: {
         type: "object",
         properties: { last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run that ended without an error, or null." } },
@@ -109,7 +135,7 @@ const PROMISES_TOOL = {
       },
       promises: { type: "array", items: PROMISE_SCHEMA },
     },
-    required: ["shop", "count", "kept", "broken", "overdue", "demo", "watchdog", "promises"],
+    required: ["shop", "count", "kept", "broken", "overdue", "demo", "delivery", "watchdog", "promises"],
   },
   annotations: { title: "Promises of one shop", readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 };

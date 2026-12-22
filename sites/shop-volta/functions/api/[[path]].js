@@ -1,5 +1,5 @@
 // Volta Audio business endpoints: /api/items, /api/offers, /api/offers/:ref, /api/offer-options,
-// /api/offers/:ref/options, /api/reservations and /api/demo/stock ("Shop owner (demo)").
+// /api/offers/:ref/options, /api/reservations, /api/demo/stock and /api/demo/delivery ("Shop owner (demo)").
 import { routeApi } from "../../../../shop-server/handlers.js";
 import { DEMO_ITEMS } from "../../demo-items.js";
 

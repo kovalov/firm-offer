@@ -5,7 +5,7 @@
 // a second run.
 
 import { test, expect } from "@playwright/test";
-import { reputationText } from "../../sites/compare/src/reputation.js";
+import { reputationLines } from "../../sites/compare/src/reputation.js";
 import { installStubModel } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
@@ -95,9 +95,10 @@ test("two buyers, one unit: the demo item gets one kept and one broken, counted 
   expect({ count: after.count, kept: after.kept, broken: after.broken }).toEqual({ count: before.count, kept: before.kept, broken: before.broken });
   expect(after.demo).toEqual({ count: before.demo.count + 2, kept: before.demo.kept + 1, broken: before.demo.broken + 1 });
   // The cell shows the signed outcomes apart from the demo data (reputation.js).
-  const text = reputationText({ status: "ok", ...after });
-  expect(text).toContain(`· demo data: ${after.demo.count} promises, ${after.demo.kept} kept, ${after.demo.broken} broken`);
-  await expect(secondRow.locator('[data-cell="ledger"]')).toHaveText(text);
+  const lines = reputationLines({ status: "ok", ...after });
+  expect(lines.demo).toContain(`${after.demo.count} promises, ${after.demo.kept} kept, ${after.demo.broken} broken`);
+  await expect(secondRow.locator(".ledger-count")).toHaveText(lines.signed);
+  await expect(secondRow.locator(".ledger-demo")).toHaveText(lines.demo);
   expect(errors).toEqual([]);
   expect(secondErrors).toEqual([]);
 });
@@ -130,7 +131,8 @@ test("the ledger cell shows demo data apart from the signed counts", async ({ pa
     }),
   );
   const row = await offerRow(page, "Sonar SX-200");
-  await expect(row.locator('[data-cell="ledger"]')).toHaveText("3 promises: 1 kept, 1 broken, 1 open · demo data: 5 promises, 4 kept, 1 broken");
+  await expect(row.locator(".ledger-count")).toHaveText("3 promises: 1 kept, 1 broken, 1 open");
+  await expect(row.locator(".ledger-demo")).toHaveText("Demo data, not counted above: 5 promises, 4 kept, 1 broken");
   await expect(page.locator("#ledger-demo-note")).toContainText('Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added.');
   expect(errors).toEqual([]);
 });

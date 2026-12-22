@@ -157,6 +157,7 @@ button { font: inherit; }
 /* The ledger cell: the counts link to the shop's raw ledger data. Under the table, one
    "How outcomes are set" opens to the rules of the counts. */
 .ledger-count { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.ledger-demo { display: block; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; line-height: 16px; }
 .ledger-count:hover { text-decoration-color: currentColor; }
 .ledger-why > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
 .ledger-why > summary::-webkit-details-marker { display: none; }
@@ -186,6 +187,7 @@ button { font: inherit; }
 /* The button is 36px high. 4px above and below it give the 44px of a row with one line of
    text, so the button does not make its row taller and stays centered on the line. */
 #results-table td[data-cell="reserve"] { padding-top: 4px; padding-bottom: 4px; }
+.delivery-link { display: block; margin-top: 4px; color: var(--accent); font-size: 12px; line-height: 16px; }
 .reserve-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 #results-explanation { margin: 16px -12px 0; padding: 12px; color: var(--text-2); font-size: 14px; line-height: 20px; background: var(--raised); border-radius: 8px; }

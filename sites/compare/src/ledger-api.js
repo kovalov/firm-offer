@@ -3,11 +3,12 @@
 // module. It has no page code, so the bridge frame can load it.
 //
 // GET /ledger/promises?shop=<origin> is open to every origin. It gives
-// { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
-// promises }. count, kept, broken and overdue count the signed promises that are not demo
+// { shop, count, kept, broken, overdue, demo: { count, kept, broken },
+// delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at }, promises }. count, kept, broken and overdue count the signed promises that are not demo
 // data; demo counts the demo records (promises for a demo item, and records that the operator
 // added). overdue counts the promises that the ledger watchdog marked (the delivery date
-// passed and nobody reported the outcome): it is not broken. A promise has no ref, no
+// passed and nobody reported the outcome): it is not broken. delivery counts the deliveries that
+// the shop reported, on time or late by the signed dates. A promise has no ref, no
 // signature and no city.
 // POST /ledger/answers { answer } is open to the comparison site only. It takes the shop's
 // signed answer to a reservation and sets the stock outcome of the recorded promise.
@@ -39,7 +40,7 @@ export function bareOrigin(text) {
 
 /**
  * Read the ledger summary of one shop.
- * Return { shop, count, kept, broken, overdue, demo, promises }. Throw an Error when the ledger
+ * Return { shop, count, kept, broken, overdue, demo, delivery, promises }. Throw an Error when the ledger
  * does not answer or answers with an error.
  */
 export async function readShopPromises(shopOrigin) {

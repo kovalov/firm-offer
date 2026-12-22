@@ -132,6 +132,10 @@ You can also check an offer in Node. See [OFFER.md, section 10](OFFER.md#10-chec
 
 The Firm Offer ledger sets the outcome of a promise from your signed answer to a reservation: a reservation before the offer expires gives "kept", a refusal before it expires gives "broken". Sign the answer with the same key and in the same envelope as your offers. See [OFFER.md, "Signed reservation answers"](OFFER.md#signed-reservation-answers) and `handleReserve` in `shop-server/handlers.js`.
 
+## Optional: report your deliveries
+
+After a delivery, sign the day when the item arrived with `signDelivery` in `shared/offer.js` and send it from your server to `POST https://firm-offer.pages.dev/ledger/deliveries`. The ledger compares it with the date that you promised: on time or late. It always says that the shop reported the date. See [OFFER.md, "Signed delivery reports"](OFFER.md#signed-delivery-reports).
+
 ## What a signature does not prove
 
 A valid signature proves which site made the promise and what the promise was. It does not prove that you keep it. An offer is not a reservation: if you sign more offers than you have units, you can break promises, and the ledger shows it. See [OFFER.md, section 11](OFFER.md#11-what-a-signature-does-not-prove).

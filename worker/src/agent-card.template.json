@@ -1,6 +1,6 @@
 {
   "name": "Firm Offer ledger agent",
-  "description": "Reads the public promise ledger of Firm Offer. Shops sign offers of stock, price and delivery date, and the comparison site records the signed offers. Send a shop origin, such as https://voltaudio-shop.pages.dev. The agent answers with the number of promises, how many the shop kept or broke, and the 50 latest promises. Kept and broken come from the shop's signed answer to a reservation; demo records (promises for a demo item, and records that the operator added) count apart. The comparison itself runs in the visitor's browser at {{origin:compare}}.",
+  "description": "Reads the public promise ledger of Firm Offer. Shops sign offers of stock, price and delivery date, and the comparison site records the signed offers. Send a shop origin, such as https://voltaudio-shop.pages.dev. The agent answers with the number of promises, how many the shop kept or broke, and the 50 latest promises. Kept and broken come from the shop's signed answer to a reservation; on time and late come from the delivery date that the shop reported and signed; demo records (promises for a demo item, and records that the operator added) count apart. The comparison itself runs in the visitor's browser at {{origin:compare}}.",
   "supportedInterfaces": [
     {
       "url": "{{origin:api}}/a2a",
@@ -31,7 +31,7 @@
     {
       "id": "get_shop_promises",
       "name": "Promises of one shop",
-      "description": "Gives the promises that one shop signed and that the comparison site recorded: counts of kept and broken promises, and the 50 latest promises with item, price and promised delivery date. A promise has no buyer data.",
+      "description": "Gives the promises that one shop signed and that the comparison site recorded: counts of kept and broken promises and of reported deliveries, and the 50 latest promises with item, price and promised delivery date. A promise has no buyer data.",
       "tags": [
         "ledger",
         "promises",

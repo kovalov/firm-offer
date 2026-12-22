@@ -205,6 +205,26 @@ The ledger accepts an expired offer only when all of these are true. If not, the
 
 Limits: a shop that answers `duplicate` or does not sign a refusal gets no outcome, not `broken`. The shop sets `answered_at` with its own clock. Anybody can ask for more offers than a shop has units, and a shop can reserve its own offers. Seeded demo outcomes are counted apart from signed ones.
 
+### Signed delivery reports
+
+After the delivery, a shop can sign the day when the item arrived, with the same key and in the same envelope as its offers:
+
+```json
+{ "v": 1, "kind": "delivery_report", "ref": "<offer ref>", "shop": "<shop origin>", "delivered_on": "<YYYY-MM-DD>", "source": "shop", "reported_at": "<time>" }
+```
+
+The statement MUST have exactly these fields. The server of the shop sends it to `POST /ledger/deliveries { "report": … }`. The ledger finds the promise by `shop` and `ref`, checks the signature with that shop's key, and compares `delivered_on` with the promised `delivery_date`:
+
+- `delivered_on` on or before `delivery_date`: `on_time`. After it: `late`.
+- `delivered_on` MUST NOT be before the day of the offer, and MUST NOT be a day that did not start yet in any time zone.
+- The first report is final. A second report changes nothing.
+- A report does not change the stock outcome. A promise with a report is not overdue.
+- `source` is `"shop"`. The value `"demo-owner"` is only for the demo items of the ledger: a visitor of the demo shop chose the day, and the day can be in the future.
+
+The answer is `201` for a new report and `200` when the ledger already has one: `{ "id", "seq", "delivered_on", "result", "changed" }`. The errors are `promise_not_found` (404), and with status 422 `bad_signature`, `key_unavailable`, `not_a_signed_promise`, `wrong_source`, `bad_report_time` and `bad_delivery_date`. `verifyDelivery` in `shared/offer.js` checks a report envelope.
+
+Limits: the delivery date is the word of the shop. No buyer and no carrier confirms it. A shop can report a false day, or report only the deliveries that were on time.
+
 ## 9. Test vector
 
 Use this vector to test a signer or a checker. The key is a test key. Never use it for a real shop.
@@ -283,4 +303,5 @@ console.log(await verifyEnvelope(envelope, { expectedShop: shop, keys, now: new 
 - A valid signature proves who made the promise and what the promise was. It does not prove that the shop keeps it. The ledger records what happened after the promise.
 - An offer is not a reservation. A shop that signs more offers than it has units can break promises.
 - The statement has no buyer identity. Anybody can ask a shop for an offer.
+- A signed delivery report proves only that the shop reported this day. It does not prove that the item arrived on it.
 - In the contest, the shops and their delivery dates are demo data.

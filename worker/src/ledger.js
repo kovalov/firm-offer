@@ -37,7 +37,15 @@
 // (shared/write-limit.js). Over a limit the POST gets 429 { error: "too_many_requests" } with
 // Retry-After. The count comes before the key request below, so it also limits these requests.
 //
-// Each recorded promise and each outcome is also an entry of the hash chain
+// POST /ledger/deliveries { report } takes the shop's signed report of a delivery (signDelivery
+// in shared/offer.js): the day when the item arrived. It changes no stock outcome. The first
+// report is final. The code compares the day with the promised date: "on_time" or "late". The
+// date is the word of the shop. A promise of a demo item takes only a report with the source
+// "demo-owner", which can have a day in the future. Every other promise takes only the source
+// "shop" and a day that already started. The server of the shop sends the report, so the
+// answers have no CORS headers.
+//
+// Each recorded promise, outcome and delivery is also an entry of the hash chain
 // (ledger-chain-store.js). GET /ledger/entries gives the entries, GET /ledger/checkpoint
 // the signed head of the chain, GET /ledger/key the ledger's public key. All have CORS *.
 //
@@ -47,16 +55,17 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { signCheckpoint } from "../../shared/ledger-chain.js";
-import { verifyAnswer, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
+import { DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
-import { appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
+import { appendDelivery, appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 export const LEDGER_PREFIX = "/ledger/";
 const ANSWERS_PATH = "/ledger/answers";
 const STOCK_CHANGES_PATH = "/ledger/stock-changes";
+const DELIVERIES_PATH = "/ledger/deliveries";
 const ENTRIES_PATH = "/ledger/entries";
 const CHECKPOINT_PATH = "/ledger/checkpoint";
 export const KEY_ROUTE = "/ledger/key";
@@ -371,6 +380,55 @@ async function recordStockChange(request, env) {
 }
 
 /**
+ * Return the error code when the ledger cannot take this report for this promise, or null.
+ */
+function deliveryRefusal(report, promise, now) {
+  const { signature, demo, statement } = promise;
+  // A record that the operator added has no signed offer behind it.
+  if (signature === "") return "not_a_signed_promise";
+  if (report.source !== (demo ? DEMO_OWNER : "shop")) return "wrong_source";
+  const reportedAt = Date.parse(report.reported_at);
+  const issuedAt = Date.parse(statement.issued_at);
+  if (reportedAt > now + ANSWER_CLOCK_SKEW_MS || reportedAt < issuedAt) return "bad_report_time";
+  // The day of the offer in the last time zone (UTC-12) is the first possible day.
+  const firstDate = new Date(issuedAt - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  if (report.delivered_on < firstDate) return "bad_delivery_date";
+  // Only a demo item can have a delivery in the future: a visitor chooses its day.
+  if (!demo && report.delivered_on > latestStartedDate(now)) return "bad_delivery_date";
+  return null;
+}
+
+async function recordDelivery(request, env) {
+  const read = await readEnvelope(request, {}, "report");
+  if (read.refusal) return read.refusal;
+  const found = await shopKeysFor(read.value, env, {});
+  if (found.refusal) return found.refusal;
+  const result = await verifyDelivery(read.value, { keys: found.keys, expectedShop: found.shop });
+  if (result.state !== "reported") return json(422, { error: result.reason });
+  const { statement } = result;
+
+  const row = await env.DB.prepare("SELECT id, statement, signature, demo FROM promises WHERE shop = ?1 AND ref = ?2")
+    .bind(statement.shop, statement.ref)
+    .first();
+  if (!row) return json(404, { error: "promise_not_found" });
+  const promise = { signature: row.signature, demo: row.demo === 1, statement: JSON.parse(row.statement) };
+  const refusal = deliveryRefusal(statement, promise, Date.now());
+  if (refusal) return json(422, { error: refusal });
+  // Keep only the signed envelope, without other fields of the request, as for an answer.
+  const stored = await appendDelivery(env, {
+    promiseId: row.id,
+    report: { statement, signature: read.value.signature, kid: read.value.kid },
+  });
+  return json(stored.changed ? 201 : 200, {
+    id: row.id,
+    seq: stored.seq,
+    delivered_on: stored.deliveredOn,
+    result: deliveryResult(promise.statement.delivery_date, stored.deliveredOn),
+    changed: stored.changed,
+  });
+}
+
+/**
  * Return the demo items of DEMO_ITEMS as a set of "<shop origin>#<item id>". A promise for
  * such an item is a demo record: the page, the API, MCP and A2A count it and its outcome
  * apart from the other signed promises. The outcome still comes from the shop's signed answer.
@@ -450,8 +508,11 @@ async function lastWatchdogRun(env) {
  *
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
- * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken }, watchdog: { last_run_at },
- *   promises }, or null when shop is not a bare origin. Each promise has demo and outcome_source.
+ * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken },
+ *   delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at }, promises }, or null
+ *   when shop is not a bare origin. Each promise has demo, outcome_source and delivery:
+ *   { delivered_on, result, source, reported_at }, or null when the shop reported no delivery.
+ *   overdue does not count a promise with a delivery.
  *   watchdog.last_run_at is the time of the last watchdog run that ended without an error (watchdog.js),
  *   or null.
  */
@@ -462,17 +523,21 @@ export async function shopPromises(env, shop) {
       `SELECT COALESCE(SUM(demo = 0), 0) AS count,
               COALESCE(SUM(demo = 0 AND outcome = 'kept'), 0) AS kept,
               COALESCE(SUM(demo = 0 AND outcome = 'broken'), 0) AS broken,
-              COALESCE(SUM(demo = 0 AND outcome = 'overdue_unknown'), 0) AS overdue,
+              COALESCE(SUM(demo = 0 AND outcome = 'overdue_unknown' AND delivered_on IS NULL), 0) AS overdue,
               COALESCE(SUM(demo = 1), 0) AS demo_count,
               COALESCE(SUM(demo = 1 AND outcome = 'kept'), 0) AS demo_kept,
-              COALESCE(SUM(demo = 1 AND outcome = 'broken'), 0) AS demo_broken
+              COALESCE(SUM(demo = 1 AND outcome = 'broken'), 0) AS demo_broken,
+              COALESCE(SUM(demo = 0 AND delivered_on <= json_extract(statement, '$.delivery_date')), 0) AS on_time,
+              COALESCE(SUM(demo = 0 AND delivered_on > json_extract(statement, '$.delivery_date')), 0) AS late,
+              COALESCE(SUM(demo = 1 AND delivered_on <= json_extract(statement, '$.delivery_date')), 0) AS demo_on_time,
+              COALESCE(SUM(demo = 1 AND delivered_on > json_extract(statement, '$.delivery_date')), 0) AS demo_late
        FROM promises WHERE shop = ?1`,
     ).bind(shop),
     env.DB.prepare(
-      `SELECT id, statement, recorded_at, demo, outcome, outcome_source FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
+      `SELECT id, statement, recorded_at, demo, outcome, outcome_source, delivered_on, delivery_source, delivery_reported_at FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
     ).bind(shop),
   ]);
-  const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken } = counts.results[0];
+  const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken, on_time, late, demo_on_time, demo_late } = counts.results[0];
   const promises = latest.results.map((row) => {
     const statement = JSON.parse(row.statement);
     return {
@@ -486,10 +551,29 @@ export async function shopPromises(env, shop) {
       demo: row.demo === 1,
       outcome: row.outcome,
       outcome_source: row.outcome_source,
+      delivery:
+        row.delivered_on === null
+          ? null
+          : {
+              delivered_on: row.delivered_on,
+              result: deliveryResult(statement.delivery_date, row.delivered_on),
+              source: row.delivery_source,
+              reported_at: row.delivery_reported_at,
+            },
     };
   });
   const watchdog = { last_run_at: await lastWatchdogRun(env) };
-  return { shop, count, kept, broken, overdue, demo: { count: demo_count, kept: demo_kept, broken: demo_broken }, watchdog, promises };
+  return {
+    shop,
+    count,
+    kept,
+    broken,
+    overdue,
+    demo: { count: demo_count, kept: demo_kept, broken: demo_broken },
+    delivery: { on_time, late, demo: { on_time: demo_on_time, late: demo_late } },
+    watchdog,
+    promises,
+  };
 }
 
 async function readPromises(request, env) {
@@ -504,7 +588,12 @@ const READ_ROUTES = {
   [CHECKPOINT_PATH]: (request, env) => readCheckpoint(env),
   [KEY_ROUTE]: (request, env) => readKey(env),
 };
-const WRITE_ROUTES = { [LEDGER_PATH]: recordPromise, [ANSWERS_PATH]: recordAnswer, [STOCK_CHANGES_PATH]: recordStockChange };
+const WRITE_ROUTES = {
+  [LEDGER_PATH]: recordPromise,
+  [ANSWERS_PATH]: recordAnswer,
+  [STOCK_CHANGES_PATH]: recordStockChange,
+  [DELIVERIES_PATH]: recordDelivery,
+};
 
 /**
  * Handle OPTIONS, GET and POST on the paths under /ledger/.

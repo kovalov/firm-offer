@@ -1,14 +1,15 @@
 // The ledger watchdog. A Cron Trigger runs it (the scheduled handler in index.js).
 //
-// It finds signed promises that have no outcome and whose delivery date ended in every time
-// zone (watchdog-rule.js). For each one, it sets the outcome "overdue_unknown" with the
+// It finds signed promises that have no outcome and no report of the delivery, and whose
+// delivery date ended in every time zone (watchdog-rule.js). For each one, it sets the outcome "overdue_unknown" with the
 // source "watchdog": the delivery date passed and no answer proves the outcome. It does not
 // change a row by itself. appendOutcome (ledger-chain-store.js) changes the row and adds a
 // chain entry in one transaction, so the mark is in the hash chain with its time. A signed
 // answer of the shop can replace the mark later. Demo records of the operator never change.
 //
-// The mark is not "broken": the ledger has no proof that the shop broke the promise. Nobody
-// reports a delivery in the contest, so most real promises get this mark after their date.
+// The mark is not "broken": the ledger has no proof that the shop broke the promise. In the
+// contest a delivery is reported only for the demo item, so most other promises get this mark
+// after their date. A report that comes after the mark takes the promise out of the overdue count.
 
 import { appendOutcome } from "./ledger-chain-store.js";
 import { WATCHDOG_BATCH, overdueCutoffDate } from "./watchdog-rule.js";
@@ -37,7 +38,7 @@ export async function runWatchdog(env, nowMs) {
   try {
     const { results } = await env.DB.prepare(
       `SELECT id FROM promises
-       WHERE demo = 0 AND outcome IS NULL AND json_extract(statement, '$.delivery_date') <= ?1
+       WHERE demo = 0 AND outcome IS NULL AND delivered_on IS NULL AND json_extract(statement, '$.delivery_date') <= ?1
        ORDER BY id LIMIT ?2`,
     )
       .bind(overdueCutoffDate(nowMs), WATCHDOG_BATCH)

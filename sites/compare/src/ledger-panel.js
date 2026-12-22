@@ -2,8 +2,9 @@
 //
 // The "In ledger" column shows, for each shop in the table, the number of its signed
 // promises in the ledger (GET /ledger/promises of the API Worker), how many the shop kept
-// or broke by its signed answer to a reservation, and apart from them the demo records:
-// promises for a demo item and records that the operator added.
+// or broke by its signed answer to a reservation, and how many deliveries the shop reported on
+// time or late. A second line has the demo records: promises for a demo item and records that
+// the operator added.
 //
 // After a reservation, the shop's signed answer goes to the ledger (POST /ledger/answers),
 // which sets the stock outcome of the promise. The answer belongs to a promise that the
@@ -22,7 +23,7 @@
 
 import { countText } from "./count-text.js";
 import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
-import { reputationText } from "./reputation.js";
+import { reputationLines } from "./reputation.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
 import { offerKey, openWaitingAnswers } from "./waiting-answers.js";
 
@@ -129,7 +130,7 @@ export function installLedgerPanel(section, { currentRows }) {
   const noticeButton = notice.querySelector("#ledger-waiting-record");
   const noticeStatus = notice.querySelector("#ledger-waiting-status");
 
-  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo }.
+  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo, delivery }.
   const summaries = new Map();
   // The promises that this page recorded, by offerKey(shop, ref).
   const recorded = new Set();
@@ -178,9 +179,15 @@ export function installLedgerPanel(section, { currentRows }) {
       const target = tr.querySelector('[data-cell="ledger"]');
       if (!target) continue;
       const summary = summaries.get(tr.dataset.shop);
-      const text = reputationText(summary);
-      if (summary?.status === "ok") target.replaceChildren(countLink(tr.dataset.shop, text));
-      else target.textContent = text;
+      const { signed, demo } = reputationLines(summary);
+      if (summary?.status === "ok") target.replaceChildren(countLink(tr.dataset.shop, signed));
+      else target.textContent = signed;
+      if (demo) {
+        const line = document.createElement("span");
+        line.className = "ledger-demo";
+        line.textContent = demo;
+        target.append(line);
+      }
       if (summary?.status === "ok") target.dataset.count = String(summary.count);
       else delete target.dataset.count;
       if (tr.dataset.ref && recorded.has(offerKey(tr.dataset.shop, tr.dataset.ref))) tr.dataset.recorded = "true";
@@ -194,8 +201,8 @@ export function installLedgerPanel(section, { currentRows }) {
     summaries.set(shop, { status: "loading" });
     redraw();
     try {
-      const { count, kept, broken, overdue, demo } = await readShopPromises(shop);
-      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo });
+      const { count, kept, broken, overdue, demo, delivery } = await readShopPromises(shop);
+      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo, delivery });
     } catch (error) {
       console.warn("The ledger did not answer for", shop, error);
       summaries.set(shop, { status: "error" });
@@ -259,6 +266,18 @@ export function installLedgerPanel(section, { currentRows }) {
     say(await sendAnswer(key));
     await load(row.shop.origin);
   }
+
+  // The buyer reports the delivery of a demo item on the page of the shop, in another tab
+  // (delivery-link.js). When the buyer comes back to this tab, read the counts of that shop again.
+  const reportedShops = new Set();
+  body.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a.delivery-link");
+    if (link) reportedShops.add(link.closest("tr").dataset.shop);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    for (const shop of reportedShops) load(shop);
+  });
 
   function openDialog() {
     shown = recordable();

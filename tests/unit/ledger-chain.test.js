@@ -252,3 +252,70 @@ test("a demo stock change with another source, level or without evidence is bad"
     assert.deepEqual(await verifyChain(entries), { ok: false, seq: 2, reason: "bad_stock_change" }, JSON.stringify(bad));
   }
 });
+
+function deliveryBody(seq, promiseId, deliveredOn = "2026-12-20", changes = {}) {
+  return {
+    type: "delivery",
+    seq,
+    promise_id: promiseId,
+    shop: VOLTA,
+    delivered_on: deliveredOn,
+    source: "shop",
+    reported_at: "2026-12-22T10:00:00.000Z",
+    evidence_sha256: "d".repeat(64),
+    recorded_at: "2026-12-22T10:00:01.000Z",
+    ...changes,
+  };
+}
+
+// A signed promise of a demo item.
+function demoItemPromise(seq, promiseId) {
+  return { ...promiseBody(seq, promiseId, VOLTA, true), signed_sha256: "a".repeat(64) };
+}
+
+test("replayChain compares the reported date with the promised date and leaves the stock outcome", async () => {
+  const entries = await chain([
+    promiseBody(1, 1), promiseBody(2, 2), promiseBody(3, 3), outcomeBody(4, 1, "kept"),
+    deliveryBody(5, 1, "2026-12-20"), deliveryBody(6, 2, "2026-12-21"), deliveryBody(7, 3, "2026-12-19"),
+    demoItemPromise(8, 4), deliveryBody(9, 4, "2027-03-01", { source: "demo-owner" }),
+  ]);
+  assert.equal((await verifyChain(entries)).ok, true);
+  const volta = replayChain(entries).get(VOLTA);
+  assert.deepEqual(volta.delivery, { on_time: 2, late: 1, demo: { on_time: 0, late: 1 } });
+  assert.deepEqual({ kept: volta.kept, broken: volta.broken, demo: volta.demo }, { kept: 1, broken: 0, demo: { count: 1, kept: 0, broken: 0 } });
+  assert.deepEqual(volta.deliveries.get(2), { delivered_on: "2026-12-21", result: "late", source: "shop", reported_at: "2026-12-22T10:00:00.000Z" });
+  assert.equal(volta.outcomes.get(2), null);
+});
+
+test("a delivery after the mark of the watchdog takes the promise out of the overdue count", async () => {
+  const mark = { ...outcomeBody(2, 1, "overdue_unknown", VOLTA, "watchdog"), evidence_sha256: null };
+  assert.equal(replayChain(await chain([promiseBody(1, 1), mark])).get(VOLTA).overdue, 1);
+  const entries = await chain([promiseBody(1, 1), mark, deliveryBody(3, 1)]);
+  assert.equal((await verifyChain(entries)).ok, true);
+  assert.equal(replayChain(entries).get(VOLTA).overdue, 0);
+  // The other order is an error: the watchdog must not mark a delivered promise.
+  const late = await chain([promiseBody(1, 1), deliveryBody(2, 1), { ...mark, seq: 3 }]);
+  assert.deepEqual(await verifyChain(late), { ok: false, seq: 3, reason: "outcome_mismatch" });
+});
+
+test("verifyChain refuses a delivery that is early, repeated or does not match its promise", async () => {
+  assert.deepEqual(await verifyChain(await chain([deliveryBody(1, 1)])), { ok: false, seq: 1, reason: "delivery_before_promise" });
+  const twice = await chain([promiseBody(1, 1), deliveryBody(2, 1), deliveryBody(3, 1, "2026-12-19")]);
+  assert.deepEqual(await verifyChain(twice), { ok: false, seq: 3, reason: "duplicate_delivery" });
+  const bad = [
+    { shop: NORTH }, { source: "demo-owner" }, { source: "watchdog" }, { evidence_sha256: null }, { delivered_on: "2026-02-30" },
+    { delivered_on: null }, { recorded_at: "soon" },
+    // 2026-12-24 had not started anywhere at the time of the record.
+    { delivered_on: "2026-12-24" },
+  ];
+  for (const changes of bad) {
+    const entries = await chain([promiseBody(1, 1), deliveryBody(2, 1, "2026-12-20", changes)]);
+    assert.deepEqual(await verifyChain(entries), { ok: false, seq: 2, reason: "bad_delivery" }, JSON.stringify(changes));
+  }
+  // A demo item needs the source "demo-owner", and an unsigned record takes no delivery.
+  for (const promise of [demoItemPromise(1, 1), promiseBody(1, 1, VOLTA, true)]) {
+    const source = promise.signed_sha256 ? "shop" : "demo-owner";
+    const entries = await chain([promise, deliveryBody(2, 1, "2026-12-20", { source })]);
+    assert.deepEqual(await verifyChain(entries), { ok: false, seq: 2, reason: "bad_delivery" });
+  }
+});
