@@ -175,14 +175,14 @@ button { font: inherit; }
 .expiry { display: block; color: var(--text-2); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .expiry[data-expired="true"] { color: var(--unconfirmed); }
 
-#results-table [data-action="reserve"], #ledger-record, #ledger-cancel, #options-button {
+#results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #ledger-cancel, #options-button {
   height: 36px; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text);
   background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px; cursor: pointer;
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
-#results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-cancel:hover, #options-button:hover:not(:disabled) { background: var(--raised); }
-#results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled), #options-button:active:not(:disabled) { transform: scale(0.98); }
-:is(#results-table [data-action="reserve"], #ledger-record, #options-button):disabled { color: var(--muted); cursor: not-allowed; }
+#results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-waiting-record:hover:not(:disabled), #ledger-cancel:hover, #options-button:hover:not(:disabled) { background: var(--raised); }
+#results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled), #ledger-waiting-record:active:not(:disabled), #options-button:active:not(:disabled) { transform: scale(0.98); }
+:is(#results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #options-button):disabled { color: var(--muted); cursor: not-allowed; }
 /* The button is 36px high. 4px above and below it give the 44px of a row with one line of
    text, so the button does not make its row taller and stays centered on the line. */
 #results-table td[data-cell="reserve"] { padding-top: 4px; padding-bottom: 4px; }
@@ -209,6 +209,10 @@ button { font: inherit; }
 #ledger-panel { display: grid; gap: 8px; justify-items: start; margin: 24px -12px 0; padding: 16px 12px 0; border-top: 1px solid var(--line); }
 #ledger-status { margin: 0; font-size: 14px; line-height: 20px; }
 #ledger-status:empty { display: none; }
+/* The answers that wait outside the table, above the form. */
+.ledger-waiting:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 24px; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.ledger-waiting p { margin: 0; font-size: 14px; line-height: 20px; }
+#ledger-waiting-status:empty { display: none; }
 .ledger-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 #ledger-dialog {

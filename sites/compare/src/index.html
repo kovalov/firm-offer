@@ -27,6 +27,11 @@
   </header>
 
   <main>
+    <section id="ledger-waiting" class="ledger-waiting" aria-label="Signed answer that waits" hidden>
+      <p id="ledger-waiting-note">A shop signed its answer to your reservation, but the answer is not in the public ledger yet.</p>
+      <button type="button" id="ledger-waiting-record">Record it in the ledger</button>
+      <p id="ledger-waiting-status" role="status"></p>
+    </section>
     <div class="layout">
       <section aria-labelledby="request-heading">
         <h2 id="request-heading">Your request</h2>
@@ -124,18 +129,19 @@
             </ul>
           </details>
         </div>
-        <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
-          <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
-          <p>The ledger keeps these records. Anyone can read them.</p>
-          <ul id="ledger-dialog-list"></ul>
-          <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it. If you reserve one of these offers, the shop's signed answer also goes to the ledger and sets the stock outcome: kept or broken.</p>
-          <div class="ledger-dialog-actions">
-            <button type="button" id="ledger-confirm">Record</button>
-            <button type="button" id="ledger-cancel">Cancel</button>
-          </div>
-        </dialog>
       </section>
     </div>
+    <!-- Outside the results: after a reload the results are hidden, and an answer can still wait. -->
+    <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
+      <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
+      <p>The ledger keeps these records. Anyone can read them.</p>
+      <ul id="ledger-dialog-list"></ul>
+      <p class="ledger-note">The page sends the signed offer of each shop to the ledger server. The server checks the signature itself. The signed offer includes your delivery city, because the shop signed the offer for that city. The ledger does not keep your city and does not show it. If you reserve one of these offers, the shop's signed answer also goes to the ledger and sets the stock outcome: kept or broken. Until then this browser tab keeps the signed offer and the answer.</p>
+      <div class="ledger-dialog-actions">
+        <button type="button" id="ledger-confirm">Record</button>
+        <button type="button" id="ledger-cancel">Cancel</button>
+      </div>
+    </dialog>
   </main>
 
   <footer class="site-footer">

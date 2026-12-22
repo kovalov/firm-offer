@@ -196,8 +196,8 @@ test("a reserved row stays reserved after its offer expires", async ({ page }) =
   await expect(row).toHaveAttribute("data-state", "confirmed");
   await expect(row).toHaveAttribute("data-reserved", id);
   await expect(row.locator('[data-cell="reserve"]')).toHaveText(`Reserved: ${id}`);
-  // The ledger refuses an expired offer, so "Record" is off for it.
-  await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeDisabled();
+  // The ledger takes the expired offer together with the shop's signed answer, so "Record" stays on.
+  await expect(page.getByRole("button", { name: "Record promises in the ledger" })).toBeEnabled();
 });
 
 test("the limit of open reservations shows its reason in the window and in the row", async ({ page }) => {
