@@ -205,7 +205,21 @@ node scripts/verify-ledger.mjs https://firm-offer.pages.dev --save checkpoint.js
 
 The script checks the key against `worker/ledger-key.json` when that file exists. It checks that each signed promise with the demo label and each stock change is for an item in `DEMO_ITEMS` of `worker/wrangler.toml`. It also checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
 
-**Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. No independent witness signs the checkpoints.
+**Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. There is no independent third party yet: see the witness below.
+
+**Ledger witness.** A GitHub Actions workflow (`.github/workflows/ledger-witness.yml`) runs the same check every three hours. It compares the ledger with the last checkpoint that it saved. When the ledger has new entries, it saves the new signed checkpoint as `checkpoints/<size>.json` (the size has 12 digits) on the branch [`ledger-checkpoints`](https://github.com/kovalov/firm-offer/tree/ledger-checkpoints). If somebody changed an entry that a saved checkpoint covers, the run fails, and each later run fails too. To compare the live ledger with a saved checkpoint yourself:
+
+```bash
+git fetch origin ledger-checkpoints
+git show FETCH_HEAD:checkpoints/<size>.json > saved.json
+node scripts/verify-ledger.mjs --since saved.json
+```
+
+What the witness does not prove:
+
+- The author of the ledger also owns the repository. The author can stop the workflow, or change or delete the branch. So the witness is a public record outside the ledger's database, but it is not a third party. For stronger evidence, keep your own copy of a checkpoint: the author cannot change that copy.
+- It cannot find a change that somebody made before the first saved checkpoint, or between a new entry and the next run. GitHub can also start a scheduled run late or skip it.
+- It shows that the ledger did not change. It does not show that a shop or the operator told the truth when the entry was added.
 
 ### Open offer format
 
@@ -299,6 +313,7 @@ Other commands:
 | `shared/` | Code for the browser, Pages Functions and Node: canonical JSON, offer signing and check, ranking rule, explanation guard |
 | `worker/` | API Worker: ledger (HTTP, MCP, A2A) and model proxy, D1 migrations |
 | `vendor/agentic-web/` | The reference runtime from the contest repository, pinned to commit `a54a1e4`, without changes |
+| `.github/workflows/` | CI for each change, and the ledger witness on a schedule |
 | `tests/` | Unit, HTTP and Playwright tests |
 
 ## License
