@@ -1,0 +1,74 @@
+# The ledger witness. It checks the public promise ledger on a schedule and keeps each new
+# signed checkpoint on the branch "ledger-checkpoints" (scripts/ledger-witness.mjs).
+#
+# The author of the ledger also owns this repository. So this is not an independent third
+# party: see "Tamper-evident ledger" in README.md.
+#
+# The workflow uses no secrets. It can write to the repository only to push the checkpoints.
+# GitHub runs the schedule from the default branch only. It can start a run late or skip it,
+# and it stops the schedule of a public repository after 60 days without activity.
+name: Ledger witness
+
+on:
+  schedule:
+    # Every three hours at minute 41, UTC. The ledger watchdog of the Worker runs at minute 17.
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Two runs must not push at the same time.
+concurrency:
+  group: ledger-witness
+  cancel-in-progress: false
+
+jobs:
+  witness:
+    # A fork must not make its own copy of the checkpoints.
+    if: github.repository == 'kovalov/firm-offer' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRANCH: ledger-checkpoints
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # "git ls-remote --exit-code" gives 2 only when the branch does not exist. Any other
+      # error stops the run, so a network error never starts a second, empty history.
+      - name: Get the saved checkpoints
+        run: |
+          code=0
+          git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" || code=$?
+          if [ "$code" -eq 0 ]; then
+            git fetch --depth=1 origin "refs/heads/$BRANCH"
+            git worktree add -B "$BRANCH" witness FETCH_HEAD
+          elif [ "$code" -eq 2 ]; then
+            git worktree add --orphan -b "$BRANCH" witness
+          else
+            exit "$code"
+          fi
+
+      - name: Check the ledger and save its checkpoint
+        run: node scripts/ledger-witness.mjs witness/checkpoints
+
+      # The date of a commit proves nothing: the person who pushes can set it. The address of
+      # the run leads to the log on GitHub, which has GitHub's own time.
+      - name: Push the new checkpoint
+        working-directory: witness
+        run: |
+          git add checkpoints
+          if git diff --cached --quiet; then
+            echo "No new checkpoint."
+            exit 0
+          fi
+          file=$(git diff --cached --name-only)
+          git config user.name "Vladyslav Kovalov"
+          git config user.email "60650036+kovalov@users.noreply.github.com"
+          git commit -m "Automatic checkpoint: $(basename "$file" .json | sed 's/^0*//') ledger entries" \
+            -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/$BRANCH"
