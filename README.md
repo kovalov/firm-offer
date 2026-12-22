@@ -215,7 +215,7 @@ The script checks the key against `worker/ledger-key.json` when that file exists
 
 ### Model
 
-- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. When a limit stops a call, the proxy answers with a normal assistant message that asks the buyer for an own key. The page shows it in the chat and under the form.
+- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. A call that the buyer stops before its end counts with an estimate that is not lower than the likely cost. When a limit stops a call, the proxy answers with a normal assistant message that asks the buyer for an own key. The page shows it in the chat and under the form.
 - The buyer can add an own key in the assistant panel. Then model calls go to the key router of the runtime, not to the proxy. The shop networks run on the buyer's router too. No request to a shop contains the key.
 
 ## Interoperability checks (section 6 of the profile)

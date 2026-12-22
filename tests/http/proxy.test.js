@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
+import { estimateMicros } from "../../worker/src/proxy.js";
 import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL } from "../../shared/model-allowance.js";
 
 const COMPARE = "http://localhost:8788";
@@ -409,6 +410,98 @@ describe("model proxy spend cap", () => {
       await assertAllowanceReply(refused, ALLOWANCE_MESSAGES.spendCap, origin);
     }
     assert.equal(upstream.requests.length, seen);
+  });
+});
+
+describe("model proxy spend of a call without a full reply", () => {
+  let worker;
+  before(async () => {
+    worker = await start({ UPSTREAM_TIMEOUT_MS: "3000" });
+  });
+  after(() => upstream.release());
+
+  /** The estimate for the last request that the router got. */
+  const lastEstimate = () => estimateMicros(Buffer.byteLength(JSON.stringify(upstream.requests.at(-1).body)));
+
+  /** Wait until the spend has this value and stays there. */
+  async function assertSpend(expected) {
+    const end = Date.now() + 10_000;
+    while ((await spendMicros(worker)) !== expected && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await spendMicros(worker), expected);
+  }
+
+  /** Send one call that the client can stop. */
+  function stoppable(content) {
+    const controller = new AbortController();
+    const response = fetch(`${worker.origin}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": newVisitor(), Origin: COMPARE },
+      body: JSON.stringify({ model: MODEL, messages: [{ role: "user", content }], stream: true }),
+      signal: controller.signal,
+    });
+    return { response, stop: () => controller.abort() };
+  }
+
+  test("a client that leaves in the middle of the reply costs the estimate", { timeout: 60_000 }, async () => {
+    const before = await spendMicros(worker);
+    const call = stoppable("hold");
+    await (await call.response).body.getReader().read();
+    call.stop();
+    await assertSpend(before + lastEstimate());
+    upstream.release();
+  });
+
+  test("a client that leaves before the reply starts costs the estimate", { timeout: 60_000 }, async () => {
+    const before = await spendMicros(worker);
+    const seen = upstream.requests.length;
+    const call = stoppable("silent");
+    const failed = assert.rejects(call.response);
+    while (upstream.requests.length === seen) await new Promise((resolve) => setTimeout(resolve, 10));
+    call.stop();
+    await failed;
+    await assertSpend(before + lastEstimate());
+    upstream.release();
+  });
+
+  test("a client that leaves after the usage chunk costs the real price", { timeout: 60_000 }, async () => {
+    const before = await spendMicros(worker);
+    const call = stoppable("hold-end");
+    const reader = (await call.response).body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!/"cost_usd":"0.000487"[^\n]*\n/.test(text)) text += decoder.decode((await reader.read()).value, { stream: true });
+    call.stop();
+    await assertSpend(before + 487);
+    upstream.release();
+  });
+
+  test("a router that goes silent costs the estimate, before the reply and in the middle of it", { timeout: 60_000 }, async () => {
+    for (const content of ["silent", "hold"]) {
+      const before = await spendMicros(worker);
+      const response = await chat(worker, { content });
+      await response.text().catch(() => {});
+      await assertSpend(before + lastEstimate());
+      upstream.release();
+    }
+  });
+
+  test("a stream that ends without a cost costs the estimate", { timeout: 60_000 }, async () => {
+    const before = await spendMicros(worker);
+    await (await chat(worker, { content: "cut" })).text();
+    await assertSpend(before + lastEstimate());
+  });
+
+  test("a call that the router refuses or does not get costs nothing", { timeout: 60_000 }, async () => {
+    const before = await spendMicros(worker);
+    for (const content of ["status:500", "status:429", "net-error"]) await (await chat(worker, { content })).text();
+    await assertSpend(before);
+  });
+
+  test("the estimate is not below the price of the longest calls that were measured", () => {
+    // The probe: a prompt of 7,000 tokens (28 KiB) and a reply of 1,592 tokens, at 0.113 and 0.382.
+    assert.ok(estimateMicros(28 * 1024) >= 7000 * 0.113 + 1592 * 0.382);
+    assert.ok(estimateMicros(0) >= 4096 * 0.382);
   });
 });
 

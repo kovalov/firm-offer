@@ -24,8 +24,8 @@
 //               an installed Chrome.
 // --spend       Read the spend of the proxy from the production D1 database with
 //               "npx wrangler d1 execute --remote" (personal Cloudflare account). It warns
-//               at SPEND_WARN_USD. This number can be lower than the real spend: the Otari
-//               dashboard has the true number.
+//               at SPEND_WARN_USD. This number can differ from the real spend, because a
+//               stopped call counts with an estimate: the Otari dashboard has the true number.
 // --live-model  Also run the contest check without --scripted-only on the comparison site.
 //               This makes one real model request through the production proxy: about
 //               USD 0.001, and it uses the daily allowance of this IP address. Only this

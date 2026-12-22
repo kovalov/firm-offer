@@ -8,7 +8,8 @@
 //      SHA-256 of the day and the CF-Connecting-IP address. For IPv6 the proxy uses the
 //      /64 prefix, because one client can change addresses inside its /64.
 //   3. SPEND_CAP_USD for all visitors together. The cost of each call is usage.cost_usd
-//      from the last chunk of the stream that the router sends.
+//      from the last chunk of the stream that the router sends. A call that stops before
+//      that chunk counts with an estimate: see estimateMicros and holdSpend.
 //   4. The size of one call: a body over MAX_BODY_BYTES gets 413, and the proxy sets
 //      max_tokens to MAX_TOKENS. Without these two limits one call from a script can cost
 //      as much as the whole context of the model, and the daily limit does not help.
@@ -54,6 +55,17 @@ export const MAX_TOKENS = 4096;
 // reply on production in December 2026 took 18.5 seconds. The variable UPSTREAM_TIMEOUT_MS
 // replaces this value in the tests.
 const UPSTREAM_TIMEOUT_MS = 30_000;
+
+// The prices for the estimate of a call, in US dollars for one million tokens, which is the
+// same number as micro-USD for one token. They are the list prices of qwen3.8-flash in the
+// EU and international regions (December 2026). The replies of Otari show a lower price
+// (0.113 and 0.382), so the estimate is not too low. A new model in ALLOWED_MODELS needs its
+// own prices here.
+const INPUT_USD_PER_MILLION = 0.15;
+const OUTPUT_USD_PER_MILLION = 0.47;
+// The longest prompt of the probe had about 4 bytes for each token. A smaller number gives
+// more tokens, so the estimate is not too low for other text.
+const BYTES_PER_TOKEN = 3;
 
 // The request fields that the runtime sends (runtime/llm.js). The proxy forwards only
 // these, so a script cannot add fields such as n that make one call cost more.
@@ -151,6 +163,45 @@ async function addSpend(env, micros) {
   await env.DB.prepare("UPDATE spend SET total_micro_usd = total_micro_usd + ?1 WHERE id = 1").bind(micros).run();
 }
 
+/**
+ * Estimate the cost of one call before it starts, in micro-USD. The proxy cannot know if the
+ * router stops the model when the reader leaves, so the estimate has the longest reply.
+ */
+export function estimateMicros(requestBytes) {
+  return Math.ceil((requestBytes / BYTES_PER_TOKEN) * INPUT_USD_PER_MILLION + MAX_TOKENS * OUTPUT_USD_PER_MILLION);
+}
+
+/**
+ * Add the estimate of a call to the spend when the call starts.
+ *
+ * The runtime stops calls (New chat, a new request, its time limit), and then no code of this
+ * Worker is sure to run. So the estimate is written first, and the real cost replaces it at
+ * the end. A call that never gets to its end keeps the estimate.
+ *
+ * :returns: settle(micros), which replaces the estimate, or the cost of an earlier settle,
+ *   with this cost. It does not throw: after a failed write the earlier number stays.
+ */
+function holdSpend(env, ctx, estimate) {
+  // The number that this call has in the spend now. Each write waits for the one before it.
+  let counted = Promise.resolve(0);
+  const settle = (micros) => {
+    counted = counted.then(async (before) => {
+      if (micros === before) return before;
+      try {
+        await addSpend(env, micros - before);
+        return micros;
+      } catch (error) {
+        log("spend_write_failed", { costMicros: micros, error: String(error) });
+        return before;
+      }
+    });
+    ctx.waitUntil(counted);
+    return counted;
+  };
+  settle(estimate);
+  return settle;
+}
+
 /** Log how a reply ended, without its text. A reply that stops in mid-sentence shows why here. */
 function logReply({ id, finishReason, completionTokens, reasoningTokens, contentChars, toolCalls, done, streamError }) {
   log("model_reply", {
@@ -184,11 +235,13 @@ function idleTimer(limitMs) {
  * Copy the router's stream to the client without buffering, and read the cost on the way.
  * The spend is written before the client stream closes, so a client that has read the
  * whole reply sees the new spend. When the connection to the router breaks, or the client
- * stops reading, flush() does not run: then there is no model_reply event and no cost.
+ * stops reading, flush() does not run: then there is no model_reply event, and the estimate
+ * of holdSpend stays as the cost. It also stays when the stream ends without a cost. A client
+ * that stops after the usage chunk still gives the real cost.
  * When the router is silent for too long, the client stream ends with an error, so the runtime
  * does not take the first part of a reply for the whole reply.
  */
-function meterStream(body, env, idle) {
+function meterStream(body, settle, idle) {
   const scanner = createUsageScanner();
   return body.pipeThrough(
     new TransformStream({
@@ -201,6 +254,9 @@ function meterStream(body, env, idle) {
       transform(chunk, controller) {
         idle.touch();
         scanner.push(chunk);
+        // Do not wait for the end: the client can leave now, and then flush() does not run.
+        const costMicros = scanner.cost();
+        if (costMicros !== null) settle(costMicros);
         controller.enqueue(chunk);
       },
       cancel() {
@@ -214,11 +270,7 @@ function meterStream(body, env, idle) {
           log(sawUsage ? "usage_without_cost" : "stream_without_usage");
           return;
         }
-        try {
-          await addSpend(env, costMicros);
-        } catch (error) {
-          log("spend_write_failed", { costMicros, error: String(error) });
-        }
+        await settle(costMicros);
       },
     }),
   );
@@ -229,12 +281,14 @@ function meterStream(body, env, idle) {
  *
  * :param request: The incoming request.
  * :param env: The Worker environment: DB, OTARI_API_KEY and the [vars] of wrangler.toml.
+ * :param ctx: The execution context. Its waitUntil keeps the writes of the spend alive when
+ *   the client leaves.
  * :returns: The reply for the browser.
  */
-export async function handleProxy(request, env) {
+export async function handleProxy(request, env, ctx) {
   const cors = corsHeaders(request, env);
   try {
-    return await proxy(request, env, cors);
+    return await proxy(request, env, ctx, cors);
   } catch (error) {
     // A D1 error, for example a database without the migrations. Answer with text and
     // CORS, so that the buyer sees a message and not only "could not connect".
@@ -243,7 +297,7 @@ export async function handleProxy(request, env) {
   }
 }
 
-async function proxy(request, env, cors) {
+async function proxy(request, env, ctx, cors) {
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -302,33 +356,38 @@ async function proxy(request, env, cors) {
     if (field in body) forwarded[field] = body[field];
   }
   forwarded.max_tokens = MAX_TOKENS;
+  const payload = new TextEncoder().encode(JSON.stringify(forwarded));
+  const settle = holdSpend(env, ctx, estimateMicros(payload.byteLength));
   const idle = idleTimer(Number(env.UPSTREAM_TIMEOUT_MS) || UPSTREAM_TIMEOUT_MS);
   let upstream;
   try {
     upstream = await fetch(`${env.UPSTREAM_BASE_URL}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.OTARI_API_KEY}` },
-      body: JSON.stringify(forwarded),
+      body: payload,
       signal: idle.signal,
     });
   } catch (error) {
     idle.stop();
     if (idle.signal.aborted) {
+      // The router has the request and can charge for it, so the estimate stays.
       log("upstream_timeout", { phase: "headers" });
       return textReply(504, MESSAGES.upstreamSlow, cors);
     }
     log("upstream_unreachable", { error: String(error) });
+    await settle(0);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => "");
     idle.stop();
     log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
+    await settle(0);
     if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
 
-  return new Response(meterStream(upstream.body, env, idle), {
+  return new Response(meterStream(upstream.body, settle, idle), {
     status: 200,
     headers: {
       "Content-Type": upstream.headers.get("Content-Type") ?? "text/event-stream",

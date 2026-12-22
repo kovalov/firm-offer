@@ -6,6 +6,8 @@
 //   "status:<n>"  the server answers with HTTP status <n> and a JSON error.
 //   "silent"      the server reads the request and sends nothing until release().
 //   "hold"        the server sends the first chunk, then waits for release().
+//   "hold-end"    the server sends the whole reply with the usage, then waits for release()
+//                 before [DONE].
 //   "cost:<usd>"  the usage chunk has cost_usd "<usd>". The default is "0.000487".
 //   "cut"         the stream closes after the first chunk: no finish reason, usage or [DONE].
 //   "cut-error"   as "cut", with an error object as the last event.
@@ -68,6 +70,7 @@ export async function startFakeUpstream() {
       await new Promise((resolve) => setTimeout(resolve, 20));
       res.write(usage.slice(half));
     }
+    if (last === "hold-end") await new Promise((resolve) => holds.push(resolve));
     res.end("data: [DONE]\n\n");
   });
   server.on("connection", (socket) => {
