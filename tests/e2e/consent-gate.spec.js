@@ -145,6 +145,37 @@ test("a consent of another kind, such as an MCP call, does not allow the host", 
   expect(result.allowed).toEqual([]);
 });
 
+test("the gate keeps the code of the last refused action of a shop, for this message only", async ({ page }) => {
+  await page.goto(`${COMPARE}/links.json`);
+  const result = await page.evaluate(async (host) => {
+    const { installConsentGate } = await import("/consent-gate.js");
+    const trace = new EventTarget();
+    let next;
+    const actions = { execute: async () => next };
+    const gate = installConsentGate({ consent: new Map(), trace, onConsent: async () => "allow", actions });
+    const run = async (result) => {
+      next = [{ action: `http://${host}/volta_audio#request_offer`, requestId: "1", status: "succeeded", result }];
+      const receipts = await actions.execute([]);
+      return { same: receipts === next, code: gate.refusalCode(host) };
+    };
+    const seen = [
+      await run({ ok: false, reason: "Too many.", code: "too_many_requests" }),
+      await run({ ref: "ABCDEFGH", kind: "offer" }),
+      await run({ ok: false, reason: "No code." }),
+      await run({ ok: false, code: "too_many_requests" }),
+    ];
+    next = null;
+    const declined = await actions.execute([]);
+    gate.beginRun();
+    return { seen, declined, after: gate.refusalCode(host) };
+  }, VOLTA_HOST);
+  expect(result.seen).toEqual([
+    { same: true, code: "too_many_requests" }, { same: true, code: null }, { same: true, code: null }, { same: true, code: "too_many_requests" },
+  ]);
+  expect(result.declined).toBeNull();
+  expect(result.after).toBeNull();
+});
+
 test("installConsentGate fails when the runtime card is not mounted", async ({ page }) => {
   await openGatePage(page);
   const message = await page.evaluate(async () => {

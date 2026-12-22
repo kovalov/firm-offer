@@ -150,12 +150,14 @@ The comparison page gives each shop one of three states:
 | `out_of_stock` | The shop signed a statement that it has no stock |
 | `unconfirmed` | There is no valid signed offer for this request. The reason says why |
 
-The reasons of section 6, and seven reasons of the comparison page:
+The reasons of section 6, and nine reasons of the comparison page:
 
 | Reason | Meaning |
 |---|---|
 | `shop_unreachable` | The shop did not answer |
 | `no_offer_ref` | The shop's agent gave no offer code |
+| `not_sold` | The shop's agent gave no offer code, and the shop's own catalog search (`find_items`) has no item that matches the product of the buyer's form. The shop does not sign this answer |
+| `too_many_requests` | The shop's code refused to sign: its action returned `ok: false` with this `code` |
 | `city_mismatch` | The signature is correct, but the offer is for another delivery city than the buyer asked for |
 | `item_mismatch` | The signature is correct, but the signed item does not match the product of the buyer's form |
 | `not_asked` | The assistant did not ask this shop, and the buyer sent the request with the form |

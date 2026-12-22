@@ -54,6 +54,8 @@ const MODEL_NAME_BEFORE = /\p{Lu}-?$/u;
 
 const REASON_TEXT = {
   no_offer_ref: "the shop gave no signed offer",
+  not_sold: "the shop does not sell this product",
+  too_many_requests: "the shop got too many requests from you",
   offer_not_found: "the offer was not found",
   bad_signature: "the signed offer did not pass the check",
   expired: "the offer expired",

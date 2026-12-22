@@ -89,3 +89,19 @@ export function requestMismatch(statement, { product, city }) {
   const askedNames = nameParts(asked, WORD);
   return [id, title.replace(/\([^()]*\)/g, "")].some((name) => askedNames.has(fold(name))) ? null : "item_mismatch";
 }
+
+/**
+ * Return true when the answer of a shop's own catalog search shows that the shop does not sell
+ * the product. items is the list that the find_items action of the shop gave for the words of
+ * the product. The search gives near items too, so each item goes through the rule of
+ * requestMismatch: "Pulse Mini" is not "Echo Mini".
+ * Return false when the page cannot know: the answer is not a list of items, or the product has
+ * no word that names a model and that a catalog search can use (2 characters or more).
+ */
+export function catalogLacks(items, product) {
+  if (typeof product !== "string" || !Array.isArray(items)) return false;
+  if (!items.every((item) => typeof item?.id === "string" && typeof item.title === "string")) return false;
+  const words = product.slice(0, MAX_NAME_LENGTH).toLowerCase().match(WORD) ?? [];
+  if (!words.some((word) => word.length >= 2 && !GENERAL_WORDS.has(word))) return false;
+  return items.every((item) => requestMismatch({ item }, { product, city: null }) !== null);
+}
