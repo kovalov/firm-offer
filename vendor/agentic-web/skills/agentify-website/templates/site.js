@@ -142,7 +142,7 @@ export class AssistantMount {
    *
    * :param info: What the card shows, such as the partner's label and host and the request.
    * :return: The card's answer, unchanged: "allow", "always" or "decline". The runtime
-   *   allows the call when this returns nothing.
+   *   declines the call when this returns anything else.
    */
   static async consent(info) {
     // defaultConsent() adds the card at once. The card has no role, and the stylesheet

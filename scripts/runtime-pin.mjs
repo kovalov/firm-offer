@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
 export const REPOSITORY_URL = "https://github.com/cognizant-ai-labs/agentic-web.git";
-export const PINNED_COMMIT = "295c757a81b70408c2fc8dce4f69ebde1fa45461";
+export const PINNED_COMMIT = "a54a1e499ad0f8166752795cb13210b87b4eb0e9";
 export const SHORT_COMMIT = PINNED_COMMIT.slice(0, 7);
 export const SKILL_PATH = "skills/agentify-website";
 export const VENDOR_ROOT = "vendor/agentic-web";

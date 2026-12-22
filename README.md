@@ -296,7 +296,7 @@ Other commands:
 | `shop-site/`, `shop-server/` | Shared shop page code and the shop server (offers, reservations) |
 | `shared/` | Code for the browser, Pages Functions and Node: canonical JSON, offer signing and check, ranking rule, explanation guard |
 | `worker/` | API Worker: ledger (HTTP, MCP, A2A) and model proxy, D1 migrations |
-| `vendor/agentic-web/` | The reference runtime from the contest repository, pinned to commit `295c757`, without changes |
+| `vendor/agentic-web/` | The reference runtime from the contest repository, pinned to commit `a54a1e4`, without changes |
 | `tests/` | Unit, HTTP and Playwright tests |
 
 ## License
