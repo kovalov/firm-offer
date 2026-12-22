@@ -35,6 +35,10 @@ crons = ["17 * * * *"]
 [vars]
 UPSTREAM_BASE_URL = "https://eu.api.otari.ai/api/v1"
 ALLOWED_MODELS = "alibaba/qwen3.8-flash"
+# How much the model thinks before it answers: none, minimal, low, medium, high, xhigh or max.
+# "" sends no value, so the model uses its default. Change it only after a measurement of the
+# failures of the shop agents: a model that thinks less is faster, but it can skip a step.
+REASONING_EFFORT = ""
 # One full request on the comparison site makes about 13 model calls (session 10: 129 calls
 # for 10 requests), so 200 calls are about 15 full requests for each IP address in each day.
 DAILY_CALLS_PER_VISITOR = "200"
