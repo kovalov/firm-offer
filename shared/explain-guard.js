@@ -1,5 +1,6 @@
 // Explanation guard: the model explains the result in words, but it must not state a price
-// or a date that the code did not verify. This module is pure. It runs in the browser,
+// or a date that the code did not verify, or a state of a shop that the table does not show.
+// This module is pure. It runs in the browser,
 // in Pages Functions and in Node.
 //
 // The model gets no prices and no dates (check_offers returns states and reasons only),
@@ -18,9 +19,14 @@
 // row: spelled-numbers.js has the rules.
 // Before the check, the text is normalized with NFKC and loses its invisible format characters.
 // For any other number, the guard replaces the full text with a summary from the rows.
+//
+// The guard also compares the words about the state of a shop ("Corner Gadget is confirmed",
+// "two shops made firm offers") with the rows: status-claims.js reads them. A claim that does
+// not agree with the rows replaces the full text.
 
 import { hasUsableOffer } from "./compare.js";
 import { OTHER_CURRENCY_AFTER, OTHER_CURRENCY_BEFORE, hasOnlySignedWords, isDayOfMonth } from "./spelled-numbers.js";
+import { statusClaims } from "./status-claims.js";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
@@ -267,22 +273,71 @@ function summarize(rows) {
   return sentences.join(" ");
 }
 
+/** Return true when a claim of status-claims.js does not agree with the rows. */
+function isFalseClaim(claim, claims, rows, statusRows) {
+  if (claim.shops === undefined) {
+    const confirmed = rows.filter(isVerified).length;
+    if (claim.kind === "out_of_stock") {
+      const outOfStock = rows.filter((row) => row.state === "out_of_stock").length;
+      if (claim.all) return outOfStock < rows.length;
+      return claim.count === 0 ? outOfStock > 0 : claim.count > outOfStock;
+    }
+    if (claim.kind === "unconfirmed") {
+      return claim.all ? confirmed > 0 && !claim.limited : claim.count > rows.length - confirmed && !claim.limited;
+    }
+    if (claim.all) return confirmed < rows.length;
+    // A smaller number can be correct: "One shop is confirmed, and one more is over your maximum."
+    return claim.count === 0 ? confirmed > 0 && !claim.limited : claim.count > confirmed;
+  }
+  // Two shops can have the same name. The claim is false only when it is false for each of them.
+  return claim.shops.every((index) => {
+    const row = statusRows[index];
+    if (claim.kind === "unconfirmed") return isVerified(row) && !(claim.limited && row.group === 2);
+    if (claim.kind === "out_of_stock") return !claim.reported && row.state !== "out_of_stock";
+    if (isVerified(row) || (claim.answer && row.state === "out_of_stock")) return false;
+    // "gave a signed offer, but it expired": the shop did send an offer, and it failed the check.
+    if (claim.offer && row.state === "unconfirmed") return false;
+    // "Corner Gadget says that it is confirmed, but it is not confirmed."
+    const denied = claims.some((other) => other.kind === "unconfirmed" && other.shops?.includes(index));
+    return !(claim.reported && denied);
+  });
+}
+
+/** Return true when each claim about the state of a shop agrees with the rows. */
+function hasOnlyTrueStates(text, rows, statusRows) {
+  const shops = statusRows.map((row) => ({
+    names: [typeof row.shopName === "string" ? row.shopName : "", row.shop, hostOf(row.shop)].map(clean),
+  }));
+  const plain = clean(text);
+  // Read the text without its Markdown marks, and also with a space for each mark.
+  return ["", " "].every((gap) => {
+    const claims = statusClaims(plain.replace(MARKDOWN_MARKS, gap), shops);
+    return !claims.some((claim) => isFalseClaim(claim, claims, rows, statusRows));
+  });
+}
+
 /**
  * Check the explanation from the model against the ranked rows.
  *
  * Return { text, replaced: false } when each number in the text is a verified price,
- * a verified date, a count of shops or part of a name. Otherwise return a summary
+ * a verified date, a count of shops or part of a name, and no words about the state of a shop
+ * are against the rows. Otherwise return a summary
  * from the rows as { text: <summary>, replaced: true }. Text that is not a string is
  * also replaced. The function throws TypeError when rows is not an array.
  *
  * @param {string} text
  * @param {import("./compare.js").RankedRow[]} rows
+ * @param {import("./compare.js").RankedRow[]} [statusRows] All rows of the table, when rows has
+ *   only the shops that the assistant asked. A claim about a named shop is compared with these.
  * @returns {{ text: string, replaced: boolean }}
  */
-export function guardExplanation(text, rows) {
+export function guardExplanation(text, rows, statusRows = rows) {
   if (!Array.isArray(rows) || !rows.every((row) => row && typeof row === "object" && typeof row.shop === "string")) {
     throw new TypeError("guardExplanation: rows must be an array of ranked rows");
   }
-  if (typeof text === "string" && hasOnlyVerifiedNumbers(text, rows)) return { text, replaced: false };
-  return { text: summarize(rows), replaced: true };
+  const summary = summarize(rows);
+  // The summary is made from the rows. A shop name in it can look like a word of a claim.
+  const isTrue = (value) => value === summary || hasOnlyTrueStates(value, rows, statusRows);
+  if (typeof text === "string" && hasOnlyVerifiedNumbers(text, rows) && isTrue(text)) return { text, replaced: false };
+  return { text: summary, replaced: true };
 }
