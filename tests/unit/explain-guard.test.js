@@ -275,7 +275,7 @@ for (const text of [
   });
 }
 
-for (const text of ["All 3 shops answered.", "3 of them gave a confirmed offer.", "2 out of 4 stores answered.", "Volta Audio is the 2nd offer."]) {
+for (const text of ["All 3 shops answered.", "2 of them gave a confirmed offer.", "2 out of 4 stores answered.", "Volta Audio is the 2nd offer."]) {
   test(`a count of shops is kept: ${text}`, () => {
     assertKept(text);
   });

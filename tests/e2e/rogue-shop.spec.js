@@ -110,6 +110,14 @@ test("the rogue shop injects text and forges an offer, and its row stays Not con
   expect(errors).toEqual([]);
 });
 
+test("the explanation cannot call the rogue shop confirmed, also without a price", async ({ page }) => {
+  await ask(page, "/?rogue=1", { answer: "Volta Audio and Corner Gadget are confirmed. The table on the page shows the prices." });
+  await expectNotConfirmed(page, "key_unavailable");
+  await expect(page.locator("#results-explanation")).toHaveAttribute("data-replaced", "true");
+  await expect(page.locator("#results-explanation")).toContainText("Not confirmed: Corner Gadget");
+  await expect(page.locator("#ns-msgs")).not.toContainText("Corner Gadget are confirmed");
+});
+
 test("no text of the model makes the rogue shop Confirmed", async ({ page }) => {
   // The codes that the main agent gives to the check, and the reason in the row.
   const cases = [

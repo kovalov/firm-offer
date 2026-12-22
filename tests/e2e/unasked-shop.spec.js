@@ -115,6 +115,12 @@ test("the explanation cannot count a shop that the assistant did not ask", async
   await expect(page.locator("#results-explanation")).toContainText("Corner Gadget (the assistant did not ask this shop)");
 });
 
+test("the explanation cannot call a shop confirmed that the assistant did not ask", async ({ page }) => {
+  await askFromForm(page, { shops: ["volta_audio", "northbeam_electronics"], answer: "Volta Audio and Corner Gadget are confirmed." }, 2);
+  await expect(page.locator("#results-explanation")).toHaveAttribute("data-replaced", "true");
+  await expect(page.locator("#results-explanation")).not.toContainText("are confirmed");
+});
+
 test("a shop that the buyer declined keeps its own reason", async ({ page }) => {
   await open(page, { shops: ["volta_audio", "northbeam_electronics"] });
   await page.getByLabel("Product").fill("Halo H3");

@@ -5,7 +5,8 @@
 // page. They go only into engine.slyData (private data that no agent prompt and no shop
 // request gets), never into the message text. The page code uses them to order the rows
 // (rankRows). The explanation under the table is the main agent's answer, after
-// guardExplanation removed any number that the page did not check. When the guard
+// guardExplanation refused a number that the page did not check, or a state of a shop
+// that the table does not show. When the guard
 // replaced the answer, the chat bubble of the answer gets the same checked text.
 
 import { asksForOptions, namesShop, sameOffers } from "./chat-request.js";
@@ -297,7 +298,8 @@ async function start() {
     const expired = shownRanked.some((row) => row.reason === "expired");
     // A shop that the assistant did not ask does not count for the numbers in its answer.
     const asked = askedRows(shownRanked);
-    const passes = !expired && !guardExplanation(shown, asked).replaced && !guardExplanation(text, asked).replaced;
+    // But "Corner Gadget is confirmed" is false for it too, so the guard also gets all rows.
+    const passes = !expired && [shown, text].every((value) => !guardExplanation(value, asked, shownRanked).replaced);
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
     // After the limit message, the answer does not explain the offers: show no explanation.
     showExplanation(results, limited ? null : guarded);
