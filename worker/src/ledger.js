@@ -4,7 +4,9 @@
 // the shop's public key from the shop's own origin and checks the signature itself
 // (verifyEnvelope from shared/offer.js). Only a valid, unexpired offer with kind "offer"
 // goes into the ledger. The record has no buyer data: the Worker removes the field city.
-// The same shop and ref again gives the first record's id and duplicate: true.
+// The same shop and ref again gives the first record's id and duplicate: true. When the new
+// statement has other terms than the record, the answer also has other_terms: true, and the
+// record stays as it is. A shop must not sign other terms with the same ref (OFFER.md).
 // The body can also have "answer", the shop's signed answer to a reservation of this offer.
 // An answer that gives an outcome (the rule below) sets it in the same request. With such an
 // answer the ledger takes the offer also after it expired, for LATE_RECORD_MS: the shop's
@@ -54,6 +56,7 @@
 // ALLOW_LOCAL_HTTP_SHOPS is "true" (local tests and development). The request follows no
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
+import { canonicalJson } from "../../shared/canonical-json.js";
 import { signCheckpoint } from "../../shared/ledger-chain.js";
 import { DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
@@ -308,7 +311,12 @@ async function recordPromise(request, env) {
   // late answer must not count.
   const promise = stored.duplicate ? stored.statement : statement;
   const set = answer && givesOutcome(answer, promise, now) ? await setOutcome(env, stored.id, promise, answer, read.body.answer) : {};
-  if (stored.duplicate) return json(200, { id: stored.id, duplicate: true, ...set }, cors);
+  if (stored.duplicate) {
+    // Only the stored fields count. A changed city is not visible, because the ledger keeps no city.
+    const otherTerms = canonicalJson(stored.statement) !== canonicalJson(statement);
+    if (otherTerms) log("ledger_ref_with_other_terms", { shop: statement.shop, id: stored.id });
+    return json(200, { id: stored.id, duplicate: true, ...(otherTerms ? { other_terms: true } : {}), ...set }, cors);
+  }
   return json(201, { id: stored.id, ...set }, cors);
 }
 

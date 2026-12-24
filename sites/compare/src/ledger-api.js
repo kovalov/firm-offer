@@ -64,7 +64,8 @@ function refusalReason(response, body) {
 
 /**
  * Send one signed envelope to the ledger, with the shop's signed answer when there is one.
- * Return { recorded: true, id, duplicate } for 201 and 200, or { recorded: false, reason }.
+ * Return { recorded: true, id, duplicate, otherTerms } for 201 and 200, or { recorded: false, reason }.
+ * otherTerms is true when the ledger already has this offer code of the shop with other terms.
  * The result also has { outcome, changed } when the ledger took the answer.
  * The reason is the error of the ledger, such as "expired", or "ledger_unreachable".
  */
@@ -89,7 +90,7 @@ export async function recordEnvelope(envelope, answer) {
   }
   if (response.status === 201 || response.status === 200) {
     const set = typeof body?.outcome === "string" ? { outcome: body.outcome, changed: body.changed === true } : {};
-    return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true, ...set };
+    return { recorded: true, id: body?.id ?? null, duplicate: body?.duplicate === true, otherTerms: body?.other_terms === true, ...set };
   }
   return { recorded: false, reason: refusalReason(response, body) };
 }

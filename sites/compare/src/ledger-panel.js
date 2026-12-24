@@ -311,13 +311,16 @@ export function installLedgerPanel(section, { currentRows }) {
     redraw();
     const refused = [];
     const outcomes = [];
+    const conflicts = [];
     let keeps = false;
     let done = 0;
     for (const record of records) {
       const key = keyOf(record);
       const result = await recordEnvelope(record.envelope, waiting.get(key)?.answer);
       if (result.recorded) {
-        done += 1;
+        // The ledger has this code with other terms: the promise on this page is not in it.
+        if (result.otherTerms) conflicts.push(record.shopName);
+        else done += 1;
         recorded.add(key);
         if (result.outcome) {
           waiting.remove(key);
@@ -334,6 +337,9 @@ export function installLedgerPanel(section, { currentRows }) {
     const parts = [];
     if (done > 0) parts.push(`${countText(done, "promise")} recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
+    for (const name of conflicts) {
+      parts.push(`${name} signed this offer code before with other terms. The ledger keeps the first terms, not the terms on this page.`);
+    }
     parts.push(...outcomes);
     if (keeps) parts.push(TRY_AGAIN);
     say(parts.join(" "));

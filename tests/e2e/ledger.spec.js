@@ -192,6 +192,21 @@ test("Confirm sends one POST per confirmed row and the count grows by 1", async 
   expect(errors).toEqual([]);
 });
 
+test("the page says when a shop signed the same offer code before with other terms", async ({ page }) => {
+  await askHalo(page);
+  // No test shop signs one code twice, so the test gives the answer of the ledger for Volta.
+  await page.route("**/ledger/promises", async (route) => {
+    const sent = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+    if (sent?.envelope?.statement?.shop !== VOLTA) return route.fallback();
+    return route.fulfill({ status: 200, json: { id: 1, duplicate: true, other_terms: true } });
+  });
+  await page.getByRole("button", { name: "Record promises in the ledger" }).click();
+  await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
+  await expect(page.locator("#ledger-status")).toHaveText(
+    "1 promise recorded in the public ledger. Volta Audio signed this offer code before with other terms. The ledger keeps the first terms, not the terms on this page.",
+  );
+});
+
 test("a chat message that asks no shop keeps the ledger counts of the table", async ({ page, request }) => {
   await askHalo(page);
   // The stub model answers this message with text and calls no shop. The table stays.
