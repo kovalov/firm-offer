@@ -108,7 +108,7 @@ The address MUST give the key file itself, not a redirect (section 6, step 3).
 
 To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8). An answer or a report that the old key signed needs the old key until the ledger has it.
 
-A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, until you sent the last delivery report for these offers.
+A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, for the same time and until you sent the last delivery report for these offers.
 
 The ledger does not read the key file of the demo shops that sign. It uses a stored copy (section 8), so a new key of such a shop also needs a new copy there.
 

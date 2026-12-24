@@ -255,13 +255,13 @@ describe("signed outcomes and the ledger chain", () => {
   });
 
   test("a second statement with the same ref does not change the terms of the recorded promise", async () => {
-    // The shop records an offer that ends in 2 seconds, and signs the same ref again with a
-    // later end. The answer comes after the first end, so it gives no outcome.
+    // The shop records an offer that ends in 1 minute, and signs the same ref again with a later
+    // end. The time of the answer is after the first end, so the answer gives no outcome. The
+    // ledger allows an answer time up to 5 minutes from now, so the test does not have to wait.
     const now = Date.now();
-    const { id, statement } = await recorded({ expires_at: new Date(now + 2_000).toISOString() });
+    const { id, statement } = await recorded({ expires_at: new Date(now + MINUTE_MS).toISOString() });
     const longer = await signStatement({ ...statement, expires_at: new Date(now + 30 * MINUTE_MS).toISOString() }, shop.jwk, "k1");
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, now + 2_100 - Date.now())));
-    const late = await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0002" });
+    const late = await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0002", answered_at: new Date(now + MINUTE_MS + 1_000).toISOString() });
     const response = await post(worker, "/ledger/promises", { envelope: longer, answer: late });
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { id, duplicate: true });
