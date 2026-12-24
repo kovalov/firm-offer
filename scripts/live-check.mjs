@@ -102,7 +102,7 @@ function record(name, ok, detail, level = ok ? "PASS" : "FAIL") {
 
 async function request(url, init = {}) {
   try {
-    const response = await fetch(url, { ...init, redirect: "follow", signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(url, { redirect: "follow", ...init, signal: AbortSignal.timeout(20_000) });
     const text = await response.text();
     return { status: response.status, headers: response.headers, text };
   } catch (error) {
@@ -157,7 +157,7 @@ async function checkPinnedKeys() {
     (Array.isArray(set?.keys) ? set.keys : []).map((key) => [key.kid, key.kty, key.crv, key.x].join("|")).sort().join(",");
   for (const shop of SHOPS) {
     const origin = PROD[shop];
-    const reply = await request(`${origin}/.well-known/firm-offer-key.json`);
+    const reply = await request(`${origin}/.well-known/firm-offer-key.json`, { redirect: "manual" });
     let live = null;
     try {
       live = JSON.parse(reply.text);

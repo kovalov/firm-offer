@@ -99,6 +99,29 @@ test("an offer that another site signed is confirmed with a note that the site i
   await expect(page.locator("#verify-origin-note")).toHaveText(/shop\.example is not one of the shops on Firm Offer/);
 });
 
+test("a key file that redirects gives key_unavailable, and the page does not follow the redirect", async ({ page }) => {
+  // OFFER.md, section 4: the key file must not redirect. The ledger does not follow a redirect,
+  // and the page must not either: a redirect can send the check to a key of another site.
+  // Playwright does not route a redirected request, so the redirect goes to a real local key
+  // file: the key of Volta. If the page followed it, the reason would be bad_signature.
+  const spec = await readFile(new URL("../../OFFER.md", import.meta.url), "utf8");
+  const block = (name) => JSON.parse(spec.match(new RegExp(`<!-- test-vector:${name} -->\\s*\`\`\`json\\n([\\s\\S]*?)\\n\`\`\``))[1]);
+  const target = `${VOLTA}/.well-known/firm-offer-key.json`;
+  const followed = [];
+  page.on("request", (request) => {
+    if (request.redirectedFrom()) followed.push(request.url());
+  });
+  await page.clock.setFixedTime(new Date("2027-01-10T10:05:00Z"));
+  await page.route("https://shop.example/.well-known/firm-offer-key.json", (route) =>
+    route.fulfill({ status: 302, headers: { Location: target, "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.goto(`${COMPARE}/verify.html`);
+  await check(page, JSON.stringify(block("envelope")));
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "unconfirmed");
+  await expect(page.locator("#verify-reason")).toHaveText("The public key of the shop is not available.");
+  expect(followed.filter((url) => url === target)).toEqual([]);
+});
+
 test("an offer in a check link with two shop fields names the site that the check contacts", async ({ page, request }) => {
   const asked = [];
   page.on("request", (request) => {
