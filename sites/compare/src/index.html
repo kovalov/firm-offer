@@ -66,13 +66,14 @@
             <input name="max_price_eur" type="number" min="1" step="1">
           </label>
           <p class="private-note" id="demo-products-note">The demo shops sell headphones and speakers, such as Sonar SX-200, Halo H3, Nova Pro and Pulse Mini Speaker. The product field lists all models.</p>
-          <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them.</p>
+          <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them. Do not write them in the product field or in the chat: that text goes to the AI model.</p>
           <div class="request-actions">
             <button type="submit" disabled>Find firm offers</button>
             <button type="button" id="try-demo" disabled>Try it in 60 seconds</button>
           </div>
           <p class="private-note">"Try it in 60 seconds" asks the demo shops for Sonar SX-200 to Kyiv. You still allow each shop.</p>
-          <p id="model-notice" role="alert" hidden></p>
+          <p id="limit-notice" class="notice" role="alert" hidden></p>
+          <p id="model-notice" class="notice" role="alert" hidden></p>
         </form>
         <div class="state-legend">
           <h3 id="state-legend-heading">Each shop gets one of three states</h3>
@@ -92,6 +93,7 @@
         <div id="agent-app">
           <div data-ns-slot="header"></div>
           <div data-ns-slot="chat"></div>
+          <p id="chat-limit-notice" class="notice" role="alert" hidden></p>
           <details id="agents-panel" open>
             <summary>Agents working for you</summary>
             <div data-ns-slot="agents"></div>

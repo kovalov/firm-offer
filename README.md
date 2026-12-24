@@ -41,7 +41,7 @@ Short way: click "Try it in 60 seconds". The page sends a request for Sonar SX-2
 
 1. Open https://firm-offer.pages.dev.
 2. Type a product, for example `Sonar SX-200` or `Halo H3`. Select a delivery city.
-3. Optional: set "Needed by" and "Maximum price, EUR". These two values stay on the page. The shops and the model do not get them.
+3. Optional: set "Needed by" and "Maximum price, EUR". These two values stay on the page. The shops and the model do not get them. Do not write a limit in the product field or in the chat, because that text goes to the model.
 4. Click "Find firm offers".
 5. The assistant shows one consent card for each shop. Click "Allow" or "Decline" on each card.
 6. Read the table. `Sonar SX-200` usually shows all three states. Volta Audio: Confirmed. Northbeam Electronics: Out of stock, with an alternative. Corner Gadget: Not confirmed.
@@ -104,7 +104,7 @@ Each site has its own origin, so the browser treats each shop as a separate part
 
 ### From request to table
 
-1. The buyer's request goes to the front agent `firm_offer_assistant`. The deadline and the maximum price stay in private page context.
+1. The buyer's request goes to the front agent `firm_offer_assistant`. The deadline and the maximum price stay in private page context. If the product text or a chat message seems to have a limit, such as "under 150 EUR" or "by Friday", the page does not send it and names the private field. A second try sends the text as it is. The check finds the usual forms with digits, dates and names of days. It can miss a limit, for example an amount in words.
 2. For each shop, the runtime shows a consent card. After "Allow", the runtime loads the shop's named network from the shop's domain and runs it in the buyer's browser.
 3. The shop agent calls the read action `request_offer` of its own bridge with the product words and the city. The code of the shop finds the item with exactly this name. Without an exact name, the shop signs nothing, and the agent selects from the near items. The shop server checks live stock and signs an offer: item, price, delivery date for the city, issue time and expiry time (30 minutes). The stock does not change.
 4. The shop agent returns a short offer code in its text. The model carries only this code.
@@ -244,6 +244,19 @@ What the witness does not prove:
 - Mandate Desk, another entry of the contest, ran its sealed-bid test against Volta Audio and Northbeam Electronics on 21 December 2026. Its code checked both Ed25519 signatures with the keys from the shops' own sites before it used the prices, and it did not send the buyer's price ceiling to the shops. The test shows that the two designs work together. It is not an integration. The result is in [Mandate Desk EVIDENCE.md](https://github.com/JM-03/mandate-desk/blob/main/EVIDENCE.md#firm-offer-interop-21-dec-2026).
 - The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click.
 - The page `https://firm-offer.pages.dev/check-shop.html` checks a shop for its owner. The owner types the address of the shop. The page shows if the public key, the action bridge, the offer actions and the signature of a sample offer work, and it names the step of the kit that fixes a fault. It makes no reservation and writes nothing to the ledger.
+
+### What broke and how we fixed it
+
+| What broke | How we found it | What we changed | Test |
+|---|---|---|---|
+| Two buyers could reserve the last unit. A reservation that started earlier and was written later did not count the newer one. | Code review | The count includes each open reservation, also one with a later start time. | `tests/http/shop.test.js`: `a reservation with an earlier time still counts the holds made after that time` |
+| A link to the check page could hide the real address of a shop behind line breaks in the host name. | Code review | The page refuses such a link and contacts no site. | `tests/e2e/verify.spec.js`: `a link with hidden line breaks in the host is refused and asks no site` |
+| The ledger refused correct promises that came through the comparison site, with the error `key_unavailable`. The Worker could not get the public key of a shop on another `*.pages.dev` site. | A check of the live site | The Worker has the public keys of the two demo shops in its configuration (`SHOP_KEYS`). | `tests/http/ledger-outcomes.test.js`: `a shop with a key pinned in the Worker config (SHOP_KEYS)`, and `scripts/live-check.mjs` |
+| The agent of a shop asked for the city, which the request already gave, and signed no offer. | Live runs on the real model | The agent calls one action with the product and the city. In a replay of this step, 5 of 60 agents failed before and 0 of 60 after. [Details](#second-round-signed-delivery-options). | Live replay. The stub model cannot show this fault. |
+| One model did not ask the third shop, and the table did not show that shop. | Live runs on other models | The shop gets a row with the reason "The assistant did not ask this shop." | `tests/e2e/chat-request.spec.js`: `a chat request that names no shop shows the shop that the assistant did not ask` |
+| A maximum price in the product field ("Halo H3 under 147 EUR") went to the model, and the table did not apply it. | A comparison with Mandate Desk, which keeps the buyer's price ceiling private | The page stops the text before it goes out and names the private field. | `tests/e2e/private-limits.spec.js`, `tests/unit/private-limits.test.js` |
+
+None of these faults was in the signature check.
 
 ### Model
 
