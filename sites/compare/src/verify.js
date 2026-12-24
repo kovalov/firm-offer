@@ -9,6 +9,7 @@
 // the visitor decides to contact that site.
 
 import { readKeys, readOffers } from "./offer-resolver.js";
+import { forgeries } from "./shared/forge-offer.js";
 import { checkOffer, isLocalHost, offerLink, parseOfferInput, shopOrigin } from "./shared/offer-verify.js";
 import { SHOPS } from "./shops.js";
 
@@ -31,6 +32,13 @@ const VERDICTS = {
   unconfirmed: () => "Not confirmed",
   invalid: () => "Not checked",
 };
+const CHECKING = "Checking…";
+const FORGERIES = {
+  price: { button: "Drop the price", field: "Price", format: formatPrice },
+  delivery: { button: "Deliver one day earlier", field: "Delivery date", format: (date) => date },
+  shop: { button: "Name another shop", field: "Shop", format: (origin) => new URL(origin).host },
+  expiry: { button: "Extend the time limit", field: "Valid until", format: formatTime },
+};
 const KEY_TIMEOUT_MS = 15_000;
 // The deployed page checks only shops on https. A page on this computer also checks local shops.
 const allowLocalHttp = isLocalHost(location.hostname);
@@ -46,6 +54,15 @@ const share = document.querySelector("#verify-share");
 const shareLink = document.querySelector("#verify-share-link");
 const originNote = document.querySelector("#verify-origin-note");
 const pending = document.querySelector("#verify-pending");
+const forge = document.querySelector("#forge");
+const forgeButtons = document.querySelector("#forge-buttons");
+const forgeChange = document.querySelector("#forge-change");
+const forgeOutcome = document.querySelector("#forge-outcome");
+const forgeRestore = document.querySelector("#forge-restore");
+
+// The signed offer that the forge block starts from, or null. Only a valid signature sets it.
+let signedOffer = null;
+let running = false;
 
 function isSiteShop(origin) {
   return SHOPS.some((shop) => shop.origin === origin);
@@ -135,23 +152,120 @@ function show(result) {
   }
 }
 
-async function run() {
-  pending.hidden = true;
-  section.hidden = true;
+function showForge(change = "", outcome = "") {
+  forge.hidden = !signedOffer;
+  forgeChange.textContent = change;
+  forgeOutcome.textContent = outcome;
+  for (const element of [forgeChange, forgeOutcome, forgeRestore]) element.hidden = !change;
+}
+
+function startForge(envelope) {
+  // A shop can send more than these parts, also a value that JSON cannot hold.
+  signedOffer = { statement: envelope.statement, signature: envelope.signature, kid: envelope.kid };
+  // The order of SHOPS keeps Corner Gadget, which has no key, out of the new shops.
+  const list = forgeries(envelope, { shops: SHOPS.map((shop) => shop.origin) });
+  forgeButtons.replaceChildren(...list.map(({ kind }) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = FORGERIES[kind].button;
+    element.addEventListener("click", () => tryForgery(kind));
+    return element;
+  }));
+  showForge();
+}
+
+function endForge() {
+  signedOffer = null;
+  showForge();
+}
+
+// The result above the forge block changes its height. When the visitor sees the block, scroll by
+// the same distance, so that the buttons stay under the pointer. Near the top of the page there
+// can be too little distance to scroll, and then the buttons move.
+function keepForgeInPlace(change) {
+  const { top, bottom } = forge.getBoundingClientRect();
+  const inView = !forge.hidden && top < window.innerHeight && bottom > 0;
+  change();
+  if (inView) window.scrollBy({ top: forge.getBoundingClientRect().top - top, behavior: "instant" });
+}
+
+async function checkInput() {
+  running = true;
   button.disabled = true;
   section.setAttribute("aria-busy", "true");
   try {
     const parsed = parseOfferInput(input.value, { allowLocalHttp });
-    show(await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date(), allowLocalHttp }));
+    const result = await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date(), allowLocalHttp });
+    keepForgeInPlace(() => show(result));
+    return result;
   } finally {
     section.removeAttribute("aria-busy");
     button.disabled = false;
+    running = false;
   }
 }
 
-// The note names the site of the text that the page filled in. A change of the text ends it.
+async function run() {
+  if (running) return;
+  pending.hidden = true;
+  section.hidden = true;
+  endForge();
+  const text = input.value;
+  const result = await checkInput();
+  // The visitor can change the text during the check. Then the block has no offer to forge.
+  if (result.signatureValid && input.value === text) startForge(result.envelope);
+}
+
+// Check the text that the forge block put in the field. The buttons keep the focus, so they
+// get aria-disabled and not disabled. The result must not say "Confirmed" for a forged offer,
+// also not while the page waits for the key.
+async function checkForged() {
+  const buttons = forge.querySelectorAll("button");
+  for (const element of buttons) element.setAttribute("aria-disabled", "true");
+  forge.setAttribute("aria-busy", "true");
+  keepForgeInPlace(() => {
+    section.dataset.state = "checking";
+    verdict.textContent = CHECKING;
+    for (const element of [reason, originNote, share]) element.hidden = true;
+    details.replaceChildren();
+  });
+  try {
+    return await checkInput();
+  } finally {
+    forge.removeAttribute("aria-busy");
+    for (const element of buttons) element.removeAttribute("aria-disabled");
+  }
+}
+
+async function tryForgery(kind) {
+  if (running || !signedOffer) return;
+  // The page can stay open for a long time, so the new time limit starts from the time now.
+  const forgery = forgeries(signedOffer, { shops: SHOPS.map((shop) => shop.origin) }).find((entry) => entry.kind === kind);
+  input.value = JSON.stringify(forgery.envelope, null, 2);
+  const { field, format } = FORGERIES[kind];
+  const change = `${field}: ${format(forgery.from)} → ${format(forgery.to)}`;
+  showForge(change, CHECKING);
+  const result = await checkForged();
+  // An edit of the text during the check ended the block.
+  if (!signedOffer) return;
+  showForge(change, `${VERDICTS[result.state](new URL(forgery.envelope.statement.shop).host)}. ${REASONS[result.reason] ?? ""}`.trim());
+}
+
+forgeRestore.addEventListener("click", async () => {
+  if (running || !signedOffer) return;
+  input.value = JSON.stringify(signedOffer, null, 2);
+  await checkForged();
+  if (!signedOffer) return;
+  // The restore button goes away. Move the focus only if the visitor did not move it.
+  if (document.activeElement === forgeRestore) forgeButtons.querySelector("button")?.focus({ preventScroll: true });
+  showForge();
+});
+
+// The note names the site of the text that the page filled in, and the forge block belongs to
+// the signed offer in the field. A change of the text ends both.
 input.addEventListener("input", () => {
   pending.hidden = true;
+  endForge();
 });
 
 form.addEventListener("submit", (event) => {

@@ -36,6 +36,15 @@
       <p id="verify-share" hidden>Link to this check: <a id="verify-share-link"></a></p>
     </section>
 
+    <section id="forge" class="verify-card" aria-labelledby="forge-heading" hidden>
+      <h2 id="forge-heading">Try to forge this offer</h2>
+      <p class="hint">Each button changes one field of the signed offer and keeps the signature. Then this page does the same check again. The changed offer stays in this page: no shop and no ledger gets it.</p>
+      <div id="forge-buttons"></div>
+      <div role="status"><p id="forge-change" hidden></p></div>
+      <p id="forge-outcome" hidden></p>
+      <button type="button" id="forge-restore" hidden>Restore the signed offer</button>
+    </section>
+
     <section class="verify-card" aria-labelledby="how-heading">
       <h2 id="how-heading">What the check does</h2>
       <ol class="steps">
