@@ -178,6 +178,14 @@ function endForge() {
   showForge();
 }
 
+// The result above the forge block changes its height. Scroll by the same distance, so that the
+// buttons stay under the pointer.
+function keepForgeInPlace(change) {
+  const top = forge.getBoundingClientRect().top;
+  change();
+  if (!forge.hidden) window.scrollBy({ top: forge.getBoundingClientRect().top - top, behavior: "instant" });
+}
+
 async function checkInput() {
   running = true;
   button.disabled = true;
@@ -185,7 +193,7 @@ async function checkInput() {
   try {
     const parsed = parseOfferInput(input.value, { allowLocalHttp });
     const result = await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date(), allowLocalHttp });
-    show(result);
+    keepForgeInPlace(() => show(result));
     return result;
   } finally {
     section.removeAttribute("aria-busy");
@@ -212,10 +220,12 @@ async function checkForged() {
   const buttons = forge.querySelectorAll("button");
   for (const element of buttons) element.setAttribute("aria-disabled", "true");
   forge.setAttribute("aria-busy", "true");
-  section.dataset.state = "checking";
-  verdict.textContent = CHECKING;
-  for (const element of [reason, originNote, share]) element.hidden = true;
-  details.replaceChildren();
+  keepForgeInPlace(() => {
+    section.dataset.state = "checking";
+    verdict.textContent = CHECKING;
+    for (const element of [reason, originNote, share]) element.hidden = true;
+    details.replaceChildren();
+  });
   try {
     return await checkInput();
   } finally {
@@ -244,7 +254,7 @@ forgeRestore.addEventListener("click", async () => {
   await checkForged();
   if (!signedOffer) return;
   // The restore button goes away. Move the focus only if the visitor did not move it.
-  if (document.activeElement === forgeRestore) forgeButtons.querySelector("button")?.focus();
+  if (document.activeElement === forgeRestore) forgeButtons.querySelector("button")?.focus({ preventScroll: true });
   showForge();
 });
 
