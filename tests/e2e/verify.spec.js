@@ -202,3 +202,102 @@ for (const width of [375, 1280]) {
     await page.screenshot({ path: `test-results/verify-confirmed-${width}.png`, fullPage: true });
   });
 }
+
+const forgeButton = (page, name) => page.locator("#forge").getByRole("button", { name });
+
+test("each forge button changes the offer, and the check refuses it", async ({ page, request }) => {
+  const errors = watchConsole(page);
+  const { envelope, link } = await newOffer(request);
+  await expect(page.locator("#forge")).toBeHidden();
+  await check(page, link);
+  const result = page.locator("#verify-result");
+  await expect(result).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#forge")).toBeVisible();
+  await expect(page.locator("#forge-change")).toBeHidden();
+
+  const cases = [
+    ["Drop the price", "price", /^Price: €149\.00 → €1\.00$/],
+    ["Deliver one day earlier", "delivery_date", new RegExp(`^Delivery date: ${envelope.statement.delivery_date} → \\d{4}-\\d\\d-\\d\\d$`)],
+    ["Name another shop", "shop", /^Shop: 127\.0\.0\.1:8791 → 127\.0\.0\.1:8792$/],
+    ["Extend the time limit", "expires_at", /^Valid until: .+ → .+$/],
+  ];
+  for (const [name, field, change] of cases) {
+    await forgeButton(page, name).click();
+    await expect(page.locator("#forge-change")).toHaveText(change);
+    await expect(page.locator("#forge-outcome")).toHaveText(
+      "Not confirmed. The signature does not match the offer. The offer was changed, or another key signed it.",
+    );
+    await expect(result).toHaveAttribute("data-state", "unconfirmed");
+    // Each forgery starts from the signed offer: only one field is different.
+    const forged = JSON.parse(await page.locator("#offer-input").inputValue());
+    expect(forged.signature).toBe(envelope.signature);
+    expect(forged.statement[field]).not.toEqual(envelope.statement[field]);
+    expect({ ...forged.statement, [field]: envelope.statement[field] }).toEqual(envelope.statement);
+  }
+
+  await forgeButton(page, "Restore the signed offer").click();
+  await expect(result).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#forge-change")).toBeHidden();
+  await expect(page.locator("#forge-outcome")).toBeHidden();
+  await expect(forgeButton(page, "Restore the signed offer")).toBeHidden();
+  await expect(forgeButton(page, "Drop the price")).toBeFocused();
+  expect(JSON.parse(await page.locator("#offer-input").inputValue())).toEqual(envelope);
+  expect(errors).toEqual([]);
+});
+
+test("a forged shop sends the check only to shops of this site, and no offer goes out", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify(envelope));
+  await expect(page.locator("#forge")).toBeVisible();
+  const requests = [];
+  page.on("request", (sent) => requests.push({ method: sent.method(), url: sent.url() }));
+  await forgeButton(page, "Name another shop").click();
+  await expect(page.locator("#forge-outcome")).toBeVisible();
+  expect(requests).toEqual([{ method: "GET", url: "http://127.0.0.1:8792/.well-known/firm-offer-key.json" }]);
+});
+
+test("a longer time limit does not bring back an expired offer", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await page.clock.setFixedTime(new Date(Date.parse(envelope.statement.expires_at) + 60_000));
+  await page.goto(`${COMPARE}/verify.html`);
+  await check(page, JSON.stringify(envelope));
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "expired");
+  await forgeButton(page, "Extend the time limit").click();
+  await expect(page.locator("#forge-outcome")).toHaveText(/^Not confirmed\. The signature does not match the offer\./);
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "unconfirmed");
+});
+
+test("a signed out-of-stock answer has buttons only for the shop and the time limit", async ({ page, request }) => {
+  const { link } = await newOffer(request, "drift-buds-2");
+  await check(page, link);
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "out_of_stock");
+  await expect(page.locator("#forge").getByRole("button")).toHaveText(["Name another shop", "Extend the time limit"]);
+});
+
+test("the forge block shows only for the signed offer in the field", async ({ page, request }) => {
+  const { envelope, link } = await newOffer(request);
+  const changed = structuredClone(envelope);
+  changed.statement.price.amount_minor = 100;
+  await check(page, JSON.stringify(changed));
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "unconfirmed");
+  await expect(page.locator("#forge")).toBeHidden();
+
+  await check(page, link);
+  await expect(page.locator("#forge")).toBeVisible();
+  await page.locator("#offer-input").fill("another text");
+  await expect(page.locator("#forge")).toBeHidden();
+});
+
+for (const width of [375, 1280]) {
+  test(`the forge block at ${width} px has no horizontal scroll, and its buttons are at least 44 px high`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { link } = await newOffer(request);
+    await check(page, link);
+    await forgeButton(page, "Extend the time limit").click();
+    await expect(page.locator("#forge-outcome")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    const buttons = await page.locator("#forge button:visible").all();
+    expect(buttons).toHaveLength(5);
+    for (const button of buttons) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  });
+}

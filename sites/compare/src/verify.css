@@ -40,6 +40,16 @@ main { display: grid; gap: 24px; padding-bottom: 48px; max-width: 880px; }
 #verify-details dd { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 #verify-share { margin: 16px 0 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 
+#forge-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+#forge button {
+  height: 44px; padding: 0 16px; font: inherit; font-weight: 500; color: var(--text);
+  background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px; cursor: pointer;
+}
+#forge button:hover { background: var(--raised); }
+#forge-change { margin: 16px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+#forge-outcome { margin: 4px 0 0; color: var(--unconfirmed); }
+#forge #forge-restore { margin-top: 16px; }
+
 .steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; }
 
 @media (max-width: 600px) {
@@ -47,6 +57,7 @@ main { display: grid; gap: 24px; padding-bottom: 48px; max-width: 880px; }
   .site-header h1 { font-size: 24px; line-height: 32px; }
   .site-header p { font-size: 16px; line-height: 24px; }
   .verify-card { padding: 16px; }
+  #forge button { flex: 1 1 100%; width: 100%; }
   #verify-details { grid-template-columns: minmax(0, 1fr); gap: 0; }
   #verify-details dd { margin-bottom: 8px; }
 }
