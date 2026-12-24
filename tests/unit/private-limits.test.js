@@ -61,6 +61,10 @@ test("a product name or a usual request has no limit", () => {
   ], null);
 });
 
+test("a limit at the end of a very long text is found", () => {
+  assert.equal(limitInText(`${"headphones ".repeat(1_000)}under 147 EUR`), "price");
+});
+
 test("a very long text does not make the check slow", () => {
   const started = performance.now();
   for (const part of ["under ", "1 ", "max is ", "1,", "by "]) limitInText(part.repeat(20_000));

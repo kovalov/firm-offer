@@ -5,10 +5,15 @@
 // buyer first (shared/private-limits.js). When the text has a limit, the page sends nothing,
 // says where the limit belongs, and keeps the text as the buyer wrote it.
 //
-// The check can be wrong, so the buyer decides: a second try with the same text sends it.
+// The check can be wrong, so the buyer decides: a second try with the same text sends it. A
+// double click or a held Enter key is not a decision, so a try right after another one does not
+// count.
 // The notice hides when the buyer changes the text, starts a new chat or sends a message.
 
 import { limitInText } from "./shared/private-limits.js";
+
+// The shortest time between two tries, in milliseconds, that makes the second one a decision.
+const DECISION_MS = 800;
 
 const FIELD = { price: '"Maximum price, EUR"', date: '"Needed by"', both: '"Maximum price, EUR" and "Needed by"' };
 const NAME = { price: "a maximum price", date: "a date", both: "a maximum price and a date" };
@@ -29,13 +34,16 @@ function chatText(limit) {
 function installNotice(element, wording) {
   // The text that the notice is about. The same text again is the buyer's decision to send it.
   let warned = null;
+  let lastTry = 0;
   const hide = () => {
     warned = null;
     element.hidden = true;
     element.textContent = "";
   };
   const stops = (text) => {
-    const limit = text === warned ? null : limitInText(text);
+    const quick = Date.now() - lastTry < DECISION_MS;
+    lastTry = Date.now();
+    const limit = text === warned && !quick ? null : limitInText(text);
     if (!limit) return false;
     warned = text;
     // Show the element first, so that a screen reader announces the new alert text.

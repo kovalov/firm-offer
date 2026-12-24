@@ -10,7 +10,11 @@ const VOLTA = "http://127.0.0.1:8791";
 const formNotice = (page) => page.locator("#limit-notice");
 const chatNotice = (page) => page.locator("#chat-limit-notice");
 
+// After the notice, a quick second try is not a decision of the buyer (limit-notice.js).
+const afterReading = (page) => page.clock.fastForward(1_000);
+
 async function open(page) {
+  await page.clock.install();
   await installStubModel(page, { product: "Halo H3" });
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
@@ -55,6 +59,7 @@ test("a second click with the same text sends it, and the delivery options butto
   await page.getByLabel("Product").fill("Halo H3 under 147 EUR");
   await find(page);
   await expect(formNotice(page)).toBeVisible();
+  await afterReading(page);
   await find(page);
   const mine = page.locator("#ns-msgs .ns-msg.user");
   await expect(mine).toHaveText("Find firm offers for Halo H3 under 147 EUR delivered to Kyiv.");
@@ -76,6 +81,26 @@ test("a changed text gets a new check", async ({ page }) => {
   await page.locator("#ns-send").click();
   await expect(chatNotice(page)).toBeVisible();
   await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(0);
+});
+
+test("a double click and a held Enter key do not send a text with a limit", async ({ page }) => {
+  await open(page);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.getByLabel("Product").fill("Halo H3 under 147 EUR");
+  await page.getByRole("button", { name: "Find firm offers" }).dblclick();
+  await expect(formNotice(page)).toBeVisible();
+  await page.locator("#ns-input").fill("Halo H3 under 147 EUR");
+  await page.locator("#ns-send").dblclick();
+  await expect(chatNotice(page)).toBeVisible();
+  await page.locator("#ns-input").focus();
+  // The second and later "down" events of one key are repeats of a held key.
+  for (let step = 0; step < 6; step += 1) {
+    await page.keyboard.down("Enter");
+    await page.clock.runFor(400);
+  }
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(0);
+  await expect(page.locator("#ns-input")).toHaveValue("Halo H3 under 147 EUR");
 });
 
 test("guidance for a running request gets the same check", async ({ page }) => {
@@ -111,6 +136,7 @@ for (const [name, send] of [
     await expect(page.locator("#ns-input")).toHaveValue(text);
     await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(0);
     expect(page.stubPrompts).toHaveLength(0);
+    await afterReading(page);
     await send(page);
     await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveText(text);
     await expect(chatNotice(page)).toBeHidden();

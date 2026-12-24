@@ -9,8 +9,6 @@
 // send the text. This module is pure. It runs in the browser and in Node.
 
 // Each quantifier below has a small limit, so a long text cannot make the check slow.
-const MAX_TEXT_LENGTH = 5_000;
-
 const START = String.raw`(?<![\p{L}\p{N}])`;
 const END = String.raw`(?![\p{L}\p{N}])`;
 const AMOUNT = String.raw`\d{1,9}(?:[.,]\d{1,3}){0,3}`;
@@ -47,7 +45,7 @@ const DATE_LIMIT = new RegExp(
  * Return null when it has none of them.
  */
 export function limitInText(text) {
-  const value = String(text ?? "").slice(0, MAX_TEXT_LENGTH).normalize("NFKC").replace(/\s+/gu, " ");
+  const value = String(text ?? "").normalize("NFKC").replace(/\s+/gu, " ");
   const price = AMOUNT_WITH_CURRENCY.test(value) || PRICE_LIMIT.test(value) || PRICE_LIMIT_AFTER.test(value);
   const date = DATE_LIMIT.test(value);
   if (price && date) return "both";
