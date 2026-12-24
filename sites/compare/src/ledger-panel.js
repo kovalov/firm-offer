@@ -134,6 +134,9 @@ export function installLedgerPanel(section, { currentRows }) {
   const summaries = new Map();
   // The promises that this page recorded, by offerKey(shop, ref).
   const recorded = new Set();
+  // The promises that the ledger already has with other terms of the same shop, by offerKey.
+  // They are not recorded, and the ledger never takes them.
+  const conflicting = new Set();
   // The signed answers of reservations that the ledger does not have yet, by offerKey.
   const waiting = openWaitingAnswers();
   // The records that the open dialog shows. "Record" sends exactly these.
@@ -146,7 +149,8 @@ export function installLedgerPanel(section, { currentRows }) {
       if (row.state !== "confirmed" || !row.envelope) continue;
       // The ledger refuses an offer that expired, except with a signed answer (below).
       if (Date.parse(row.envelope.statement?.expires_at) <= Date.now()) continue;
-      if (recorded.has(offerKey(row.shop.origin, row.ref))) continue;
+      const key = offerKey(row.shop.origin, row.ref);
+      if (recorded.has(key) || conflicting.has(key)) continue;
       records.push({ shopName: row.shop.name, envelope: row.envelope });
     }
     const listed = new Set(records.map(keyOf));
@@ -245,6 +249,10 @@ export function installLedgerPanel(section, { currentRows }) {
     return outcomeText(result);
   }
 
+  function conflictText(name) {
+    return `${name} also signed this offer code with other terms. The ledger keeps the terms that it recorded first, not the terms on this page.`;
+  }
+
   function outcomeText(result) {
     if (result.changed && OUTCOMES[result.outcome]) return `The shop's signed answer set the stock outcome in the ledger: ${OUTCOMES[result.outcome]}.`;
     return "The shop's signed answer did not change the outcome in the ledger.";
@@ -257,6 +265,10 @@ export function installLedgerPanel(section, { currentRows }) {
    */
   async function answered(row, answer) {
     const key = offerKey(row.shop.origin, row.ref);
+    if (conflicting.has(key)) {
+      say(conflictText(row.shop.name));
+      return;
+    }
     waiting.add({ shopName: row.shop.name, envelope: row.envelope, answer });
     if (!recorded.has(key)) {
       say("Record the promise to send the shop's signed answer to the ledger.");
@@ -317,10 +329,13 @@ export function installLedgerPanel(section, { currentRows }) {
     for (const record of records) {
       const key = keyOf(record);
       const result = await recordEnvelope(record.envelope, waiting.get(key)?.answer);
-      if (result.recorded) {
-        // The ledger has this code with other terms: the promise on this page is not in it.
-        if (result.otherTerms) conflicts.push(record.shopName);
-        else done += 1;
+      if (result.recorded && result.otherTerms) {
+        // An outcome in this reply belongs to the terms that the ledger recorded first.
+        conflicts.push(conflictText(record.shopName));
+        conflicting.add(key);
+        waiting.remove(key);
+      } else if (result.recorded) {
+        done += 1;
         recorded.add(key);
         if (result.outcome) {
           waiting.remove(key);
@@ -337,10 +352,7 @@ export function installLedgerPanel(section, { currentRows }) {
     const parts = [];
     if (done > 0) parts.push(`${countText(done, "promise")} recorded in the public ledger.`);
     if (refused.length > 0) parts.push(`Not recorded: ${refused.join(", ")}.`);
-    for (const name of conflicts) {
-      parts.push(`${name} signed this offer code before with other terms. The ledger keeps the first terms, not the terms on this page.`);
-    }
-    parts.push(...outcomes);
+    parts.push(...conflicts, ...outcomes);
     if (keeps) parts.push(TRY_AGAIN);
     say(parts.join(" "));
     busy = false;

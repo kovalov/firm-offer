@@ -56,7 +56,6 @@
 // ALLOW_LOCAL_HTTP_SHOPS is "true" (local tests and development). The request follows no
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
-import { canonicalJson } from "../../shared/canonical-json.js";
 import { signCheckpoint } from "../../shared/ledger-chain.js";
 import { DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
@@ -312,8 +311,7 @@ async function recordPromise(request, env) {
   const promise = stored.duplicate ? stored.statement : statement;
   const set = answer && givesOutcome(answer, promise, now) ? await setOutcome(env, stored.id, promise, answer, read.body.answer) : {};
   if (stored.duplicate) {
-    // Only the stored fields count. A changed city is not visible, because the ledger keeps no city.
-    const otherTerms = canonicalJson(stored.statement) !== canonicalJson(statement);
+    const otherTerms = termsOf(stored.statement) !== termsOf(statement);
     if (otherTerms) log("ledger_ref_with_other_terms", { shop: statement.shop, id: stored.id });
     return json(200, { id: stored.id, duplicate: true, ...(otherTerms ? { other_terms: true } : {}), ...set }, cors);
   }
@@ -333,6 +331,15 @@ function outcomeFor(answer, promise) {
 function answerTimeOk(answer, promise, now) {
   const answeredAt = Date.parse(answer.answered_at);
   return answeredAt <= now.getTime() + ANSWER_CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at);
+}
+
+/**
+ * Return the terms that a shop must not change under one ref (OFFER.md, section 1), as text to
+ * compare. issued_at and the title are not terms. The ledger keeps no city, so it cannot see
+ * another city.
+ */
+function termsOf({ item, price, delivery_date, expires_at }) {
+  return JSON.stringify([item?.id, price?.amount_minor, price?.currency, delivery_date, Date.parse(expires_at)]);
 }
 
 /** Return true when a verified answer came in the time of the promise and gives an outcome. */
