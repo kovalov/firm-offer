@@ -22,7 +22,7 @@ const MONTH = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may
 
 // Two digits or more: "AirPods Max 2" is a product. A unit after the number, such as "up to 40
 // hours", or a month means that it is not a price.
-const PRICE_WORD = String.raw`(?:under|below|(?:less|lower|cheaper) than|(?:no|not|pay|spend) (?:more|higher) than|up to|at most|not over|max(?:imum)?\.?(?: price)?|budget|ceiling|(?:price )?limit|can (?:pay|spend)|до|не дорожче|не дороже|не більше|не больше|максимум|бюджет)`;
+const PRICE_WORD = String.raw`(?:under|below|(?:less|lower|cheaper) than|(?:no|not|never|cannot|\p{L}{1,8}n['’]?t|pay|spend)(?: \p{L}{1,8}){0,2} (?:more|higher) than|up to|at most|not over|max(?:imum)?\.?(?: price)?|budget|ceiling|(?:price )?limit|can (?:pay|spend)|до|не дорожче|не дороже|не більше|не больше|максимум|бюджет)`;
 const FILLER = String.raw`(?:\s{0,3}(?:[:=~≈]|(?:is|of|about|around|only|approx\.?|approximately|up to)(?!\p{L}))){0,3}`;
 const UNIT = String.raw`(?:\s{0,3}(?:%|(?:h|hrs?|hours?|min(?:utes?)?|days?|weeks?|months?|years?|g|grams?|kg|lbs?|oz|mm|cm|m|meters?|metres?|inch(?:es)?|db|k?hz|ohms?|w|watts?|mah|gb)${END}))`;
 const PRICE_LIMIT = new RegExp(
