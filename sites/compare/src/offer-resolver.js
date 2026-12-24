@@ -157,7 +157,9 @@ async function checkOptionSet(shop, anchor, envelopes, keys, now) {
 
 export async function readKeys(shop) {
   try {
-    const response = await fetch(new URL(KEY_PATH, shop.origin).href, { cache: "no-store", credentials: "omit" });
+    // The key file must not redirect (OFFER.md, section 4): a redirect could point the check
+    // at the key of another site. The ledger Worker refuses a redirect in the same way.
+    const response = await fetch(new URL(KEY_PATH, shop.origin).href, { cache: "no-store", credentials: "omit", redirect: "error" });
     if (!response.ok) return null;
     return await response.json();
   } catch {

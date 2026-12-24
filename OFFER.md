@@ -60,9 +60,11 @@ A statement of kind `"offer"` is a promise. It is not a reservation: the shop do
 
 The reference shop signs each offer for 30 minutes.
 
+An offer does not change after the shop signs it. The signature covers `expires_at`, so a shop cannot make an offer longer or shorter. For new terms or a later end, the shop signs a new offer with a new `ref`. The first offer stays valid until its own `expires_at`.
+
 ## 2. Canonical JSON
 
-The shop signs the canonical JSON text of the statement, not the text that it sends. The canonical text has these rules:
+The shop signs the canonical JSON text of the statement, not the text that it sends. The canonical text is the JSON Canonicalization Scheme of [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785), so you can use an RFC 8785 library. For a statement, it comes to these rules:
 
 1. The keys of each object are sorted by UTF-16 code unit.
 2. The text has no spaces and no line breaks outside strings.
@@ -101,7 +103,11 @@ The shop publishes its public keys as a JWK Set ([RFC 7517](https://www.rfc-edit
 
 The response MUST have the header `Access-Control-Allow-Origin: *`, so a page on another site can read it. The key file MUST NOT contain the private part `d`.
 
-To change a key, add the new key with a new `kid`. Keep the old key in the file until every offer that it signed expired.
+The address MUST give the key file itself, not a redirect. The comparison page, the check page and the ledger do not follow a redirect: the reason is then `key_unavailable`.
+
+To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8).
+
+A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers still name the old origin. So keep the key file at the old origin, without a redirect, for the same time.
 
 ## 5. How to get an offer
 
@@ -137,6 +143,13 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
 Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. (A check page that runs on your own computer also accepts a shop on plain `http` on your computer, for local tests.) The key then comes from that site, so only that site can sign for it. If `statement.shop` is not such an origin, the reason is `wrong_shop`, and the checker sends no request.
+
+Two rules follow from this:
+
+1. A checker MUST NOT take a key, or the address of a key, from the envelope or from an extra field of the statement. The envelope has only the `kid`. The address of the key file is always the fixed address of section 4 on the shop's origin.
+2. The signed field `shop` names the shop, and step 6 compares it. Without it, a site could show an offer of another shop as its own. One origin is one shop: this format cannot tell apart two sellers on the same origin.
+
+If you know the Universal Commerce Protocol (UCP): `shop` has the role of `profile_urls` in the [discussion of signed quotes](https://github.com/Universal-Commerce-Protocol/ucp/issues/929). `profile_urls` is a proposal there, for hosts that sign for many sellers. This format does not use it.
 
 A valid signature proves which site signed the offer. It does not prove that you can trust that site. The check page says so for a site that is not one of the Firm Offer shops.
 
