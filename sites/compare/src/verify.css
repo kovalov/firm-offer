@@ -1,7 +1,7 @@
 /* The check page. It uses the tokens, the header and the 4px grid of compare.css.
    The result differs in its words and in its mark, not only in color. */
 /* verify.js keeps the forge block in place. The browser must not scroll a second time. */
-html { overflow-anchor: none; }
+html:has(#forge) { overflow-anchor: none; }
 main { display: grid; gap: 24px; padding-bottom: 48px; max-width: 880px; }
 .site-header { max-width: 880px; }
 .verify-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }

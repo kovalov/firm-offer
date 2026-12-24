@@ -160,7 +160,8 @@ function showForge(change = "", outcome = "") {
 }
 
 function startForge(envelope) {
-  signedOffer = envelope;
+  // A shop can send more than these parts, also a value that JSON cannot hold.
+  signedOffer = { statement: envelope.statement, signature: envelope.signature, kid: envelope.kid };
   // The order of SHOPS keeps Corner Gadget, which has no key, out of the new shops.
   const list = forgeries(envelope, { shops: SHOPS.map((shop) => shop.origin) });
   forgeButtons.replaceChildren(...list.map(({ kind }) => {
@@ -178,12 +179,14 @@ function endForge() {
   showForge();
 }
 
-// The result above the forge block changes its height. Scroll by the same distance, so that the
-// buttons stay under the pointer.
+// The result above the forge block changes its height. When the visitor sees the block, scroll by
+// the same distance, so that the buttons stay under the pointer. Near the top of the page there
+// can be too little distance to scroll, and then the buttons move.
 function keepForgeInPlace(change) {
-  const top = forge.getBoundingClientRect().top;
+  const { top, bottom } = forge.getBoundingClientRect();
+  const inView = !forge.hidden && top < window.innerHeight && bottom > 0;
   change();
-  if (!forge.hidden) window.scrollBy({ top: forge.getBoundingClientRect().top - top, behavior: "instant" });
+  if (inView) window.scrollBy({ top: forge.getBoundingClientRect().top - top, behavior: "instant" });
 }
 
 async function checkInput() {

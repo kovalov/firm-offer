@@ -388,3 +388,32 @@ for (const width of [375, 1280]) {
     expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   });
 }
+
+test("a restore gives only the three parts of a signed offer", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify({ ...envelope, extra: "not signed" }));
+  await forgeButton(page, "Drop the price").click();
+  await expect(page.locator("#forge-outcome")).toHaveText(/^Not confirmed\./);
+  await forgeButton(page, "Restore the signed offer").click();
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "confirmed");
+  expect(JSON.parse(await page.locator("#offer-input").inputValue())).toEqual(envelope);
+});
+
+test("the page does not scroll when the visitor left the forge block during a check", async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 600 });
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify(envelope));
+  await forgeButton(page, "Drop the price").click();
+  await expect(page.locator("#forge-outcome")).toHaveText(/^Not confirmed\./);
+  let answer;
+  const gate = new Promise((resolve) => (answer = resolve));
+  await page.route(`${VOLTA}/.well-known/firm-offer-key.json`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await forgeButton(page, "Restore the signed offer").click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  answer();
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "confirmed");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
