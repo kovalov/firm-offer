@@ -3,16 +3,18 @@
 // The form sends its request through the runtime chat, so the buyer sees each consent
 // card and the work of the agents there. The deadline and the maximum price stay on this
 // page. They go only into engine.slyData (private data that no agent prompt and no shop
-// request gets), never into the message text. The page code uses them to order the rows
-// (rankRows). The explanation under the table is the main agent's answer, after
-// guardExplanation refused a number that the page did not check, or a state of a shop
-// that the table does not show. When the guard
-// replaced the answer, the chat bubble of the answer gets the same checked text.
+// request gets), never into the message text. When the buyer writes a limit in the product
+// field or in the chat, the page stops that text (limit-notice.js). The page code uses the
+// private limits to order the rows (rankRows). The explanation under the table is the main
+// agent's answer, after guardExplanation refused a number that the page did not check, or a
+// state of a shop that the table does not show. When the guard replaced the answer, the chat
+// bubble of the answer gets the same checked text.
 
 import { asksForOptions, namesShop, sameOffers } from "./chat-request.js";
 import { installConsentGate } from "./consent-gate.js";
 import { deliveryLink } from "./delivery-link.js";
 import { installLedgerPanel } from "./ledger-panel.js";
+import { installLimitNotices } from "./limit-notice.js";
 import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
@@ -126,6 +128,14 @@ async function start() {
   // The text that the page sends with pendingRequest and pendingRound. When the runtime did not
   // take that message, the next message has another text and must not get them.
   let pendingText = null;
+  // A limit in the product field or in the chat would go to the model (limit-notice.js).
+  const productHasLimit = installLimitNotices({
+    trace,
+    form,
+    formElement: document.querySelector("#limit-notice"),
+    chatElement: document.querySelector("#chat-limit-notice"),
+    isPageMessage: (text) => pendingText !== null && text === pendingText.trim(),
+  });
   // The text of the current message.
   let messageText = "";
   // What the page compares with each signed offer. For a message typed in the chat the page
@@ -487,7 +497,7 @@ async function start() {
     if (!chat) return;
     const { input, send } = chat;
     const values = readForm(form);
-    if (!values.product) return;
+    if (!values.product || productHasLimit(values.product)) return;
     pendingRequest = {
       product: values.product,
       city: values.city,
