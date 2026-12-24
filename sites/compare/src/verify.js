@@ -32,6 +32,7 @@ const VERDICTS = {
   unconfirmed: () => "Not confirmed",
   invalid: () => "Not checked",
 };
+const CHECKING = "Checking…";
 const FORGERIES = {
   price: { button: "Drop the price", field: "Price", format: formatPrice },
   delivery: { button: "Deliver one day earlier", field: "Delivery date", format: (date) => date },
@@ -204,25 +205,46 @@ async function run() {
   if (result.signatureValid && input.value === text) startForge(result.envelope);
 }
 
-// The result stays on the page during these checks, so that the buttons do not move.
+// Check the text that the forge block put in the field. The buttons keep the focus, so they
+// get aria-disabled and not disabled. The result must not say "Confirmed" for a forged offer,
+// also not while the page waits for the key.
+async function checkForged() {
+  const buttons = forge.querySelectorAll("button");
+  for (const element of buttons) element.setAttribute("aria-disabled", "true");
+  forge.setAttribute("aria-busy", "true");
+  section.dataset.state = "checking";
+  verdict.textContent = CHECKING;
+  for (const element of [reason, originNote, share]) element.hidden = true;
+  details.replaceChildren();
+  try {
+    return await checkInput();
+  } finally {
+    forge.removeAttribute("aria-busy");
+    for (const element of buttons) element.removeAttribute("aria-disabled");
+  }
+}
+
 async function tryForgery(kind) {
   if (running || !signedOffer) return;
   // The page can stay open for a long time, so the new time limit starts from the time now.
   const forgery = forgeries(signedOffer, { shops: SHOPS.map((shop) => shop.origin) }).find((entry) => entry.kind === kind);
   input.value = JSON.stringify(forgery.envelope, null, 2);
-  const result = await checkInput();
-  if (!signedOffer) return;
   const { field, format } = FORGERIES[kind];
-  showForge(`${field}: ${format(forgery.from)} → ${format(forgery.to)}`, `${VERDICTS[result.state](new URL(forgery.envelope.statement.shop).host)}. ${REASONS[result.reason] ?? ""}`.trim());
+  const change = `${field}: ${format(forgery.from)} → ${format(forgery.to)}`;
+  showForge(change, CHECKING);
+  const result = await checkForged();
+  // An edit of the text during the check ended the block.
+  if (!signedOffer) return;
+  showForge(change, `${VERDICTS[result.state](new URL(forgery.envelope.statement.shop).host)}. ${REASONS[result.reason] ?? ""}`.trim());
 }
 
 forgeRestore.addEventListener("click", async () => {
   if (running || !signedOffer) return;
   input.value = JSON.stringify(signedOffer, null, 2);
-  await checkInput();
+  await checkForged();
   if (!signedOffer) return;
-  // The restore button goes away, so the focus moves to the first forge button.
-  forgeButtons.querySelector("button")?.focus();
+  // The restore button goes away. Move the focus only if the visitor did not move it.
+  if (document.activeElement === forgeRestore) forgeButtons.querySelector("button")?.focus();
   showForge();
 });
 

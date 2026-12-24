@@ -134,3 +134,17 @@ test("no forgery is equal to the original, and a forged price is always lower", 
     ),
   );
 });
+
+test("a forgery keeps only the three parts of a signed offer", async () => {
+  // A shop answers through a message, so an envelope can carry a value that JSON cannot hold.
+  const envelope = { ...(await sign()), extra: 1n };
+  for (const forgery of forgeries(envelope, { shops: SHOPS, now: NOW })) {
+    assert.deepEqual(Object.keys(forgery.envelope).sort(), ["kid", "signature", "statement"]);
+    assert.doesNotThrow(() => JSON.stringify(forgery.envelope));
+  }
+});
+
+test("the first day of the calendar has no day before it", async () => {
+  const envelope = await sign({ delivery_date: "0000-01-01" });
+  assert.deepEqual(kinds(forgeries(envelope, { shops: SHOPS, now: NOW })), ["price", "shop", "expiry"]);
+});

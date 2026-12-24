@@ -7,6 +7,8 @@
 //
 // This module runs in the browser and in Node. It uses only Web APIs.
 
+import { isCalendarDate } from "./offer.js";
+
 const DAY_MS = 86_400_000;
 const LOW_PRICE_MINOR = 100;
 
@@ -16,7 +18,9 @@ function lowerPrice(price) {
 }
 
 function dayBefore(date) {
-  return date ? new Date(Date.parse(date) - DAY_MS).toISOString().slice(0, 10) : null;
+  const day = date ? new Date(Date.parse(date) - DAY_MS).toISOString().slice(0, 10) : null;
+  // The day before 0000-01-01 has another format, so it is not a calendar date.
+  return isCalendarDate(day) ? day : null;
 }
 
 /**
@@ -31,7 +35,8 @@ function dayBefore(date) {
  * that the page is permitted to contact and that publish a key.
  */
 export function forgeries(envelope, { shops, now = new Date() }) {
-  const { statement } = envelope;
+  // A shop can send more than these three parts, also a value that JSON cannot hold.
+  const { statement, signature, kid } = envelope;
   const changes = [
     ["price", "price", lowerPrice(statement.price)],
     ["delivery", "delivery_date", dayBefore(statement.delivery_date)],
@@ -44,6 +49,6 @@ export function forgeries(envelope, { shops, now = new Date() }) {
       kind,
       from: statement[field],
       to,
-      envelope: { ...envelope, statement: { ...statement, [field]: to } },
+      envelope: { statement: { ...statement, [field]: to }, signature, kid },
     }));
 }

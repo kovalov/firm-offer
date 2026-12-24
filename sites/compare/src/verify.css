@@ -45,9 +45,11 @@ main { display: grid; gap: 24px; padding-bottom: 48px; max-width: 880px; }
   height: 44px; padding: 0 16px; font: inherit; font-weight: 500; color: var(--text);
   background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px; cursor: pointer;
 }
-#forge button:hover { background: var(--raised); }
+#forge button:hover:not([aria-disabled]) { background: var(--raised); }
+#forge button[aria-disabled] { opacity: 0.6; cursor: progress; }
 #forge-change { margin: 16px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 #forge-outcome { margin: 4px 0 0; color: var(--unconfirmed); }
+[aria-busy] #forge-outcome { color: var(--muted); }
 #forge #forge-restore { margin-top: 16px; }
 
 .steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 4px; }

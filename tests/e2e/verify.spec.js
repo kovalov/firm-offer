@@ -301,3 +301,62 @@ for (const width of [375, 1280]) {
     for (const button of buttons) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
   });
 }
+
+test("during a forge check the page does not say Confirmed, and it ignores a second click", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify(envelope));
+  await expect(page.locator("#forge")).toBeVisible();
+  let answer;
+  const gate = new Promise((resolve) => (answer = resolve));
+  await page.route(`${VOLTA}/.well-known/firm-offer-key.json`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await forgeButton(page, "Drop the price").click();
+  await expect(page.locator("#verify-verdict")).toHaveText("Checking…");
+  await expect(page.locator("#forge-change")).toHaveText("Price: €149.00 → €1.00");
+  await expect(page.locator("#forge-outcome")).toHaveText("Checking…");
+  await expect(forgeButton(page, "Deliver one day earlier")).toHaveAttribute("aria-disabled", "true");
+  await forgeButton(page, "Deliver one day earlier").click({ force: true });
+  answer();
+  await expect(page.locator("#forge-outcome")).toHaveText(/^Not confirmed\./);
+  await expect(page.locator("#forge-change")).toHaveText("Price: €149.00 → €1.00");
+  await expect(forgeButton(page, "Deliver one day earlier")).not.toHaveAttribute("aria-disabled");
+});
+
+test("an edit during a forge check ends the forge block", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify(envelope));
+  await expect(page.locator("#forge")).toBeVisible();
+  let answer;
+  const gate = new Promise((resolve) => (answer = resolve));
+  await page.route(`${VOLTA}/.well-known/firm-offer-key.json`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await forgeButton(page, "Drop the price").click();
+  await page.locator("#offer-input").fill("another text");
+  await expect(page.locator("#forge")).toBeHidden();
+  answer();
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "unconfirmed");
+  await expect(page.locator("#forge")).toBeHidden();
+  await expect(page.locator("#offer-input")).toHaveValue("another text");
+});
+
+test("a restore does not take the focus from another control", async ({ page, request }) => {
+  const { envelope } = await newOffer(request);
+  await check(page, JSON.stringify(envelope));
+  await forgeButton(page, "Drop the price").click();
+  await expect(page.locator("#forge-outcome")).toHaveText(/^Not confirmed\./);
+  let answer;
+  const gate = new Promise((resolve) => (answer = resolve));
+  await page.route(`${VOLTA}/.well-known/firm-offer-key.json`, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await forgeButton(page, "Restore the signed offer").click();
+  await page.locator("#offer-input").focus();
+  answer();
+  await expect(page.locator("#verify-result")).toHaveAttribute("data-state", "confirmed");
+  await expect(page.locator("#offer-input")).toBeFocused();
+});
