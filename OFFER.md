@@ -60,7 +60,11 @@ A statement of kind `"offer"` is a promise. It is not a reservation: the shop do
 
 The reference shop signs each offer for 30 minutes.
 
-An offer does not change after the shop signs it. The signature covers each field, so nobody can change a signed offer. A shop MUST NOT sign a second statement with the same `ref`. For new terms or a later end, the shop signs a new offer with a new `ref`. The first offer stays valid until its own `expires_at`. A signature alone does not show a second statement with the same `ref`. The ledger keeps the first statement that it records for a `ref`, and only that statement decides the outcome.
+An offer does not change after the shop signs it. The signature covers each field, so nobody can change a signed offer. A shop MUST NOT sign another item, city, price, delivery date or `expires_at` with the same `ref`. For new terms or a later end, the shop signs a new offer with a new `ref`. The first offer stays valid until its own `expires_at`, and the shop MUST NOT withdraw it. A signature alone does not show that a shop signed other terms with the same `ref`.
+
+A shop signs an offer once. The statement has no status. What happens later is in other signed statements that name the `ref` of the offer: the answer to a reservation and the delivery report (section 8). So an old copy of an offer never shows an old status.
+
+The ledger keeps the first statement that it records for a `ref`, and only that statement decides the outcome.
 
 ## 2. Canonical JSON
 
@@ -108,7 +112,12 @@ The address MUST give the key file itself, not a redirect (section 6, step 3).
 
 To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8). An answer or a report that the old key signed needs the old key until the ledger has it.
 
-A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, for the same time and until you sent the last delivery report for these offers.
+A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, for the same time. Keep it also until you sent the last delivery report for these offers.
+
+The origin is the identity of the shop. A shop SHOULD NOT give up an origin that its offers name, for example a domain or a `*.pages.dev` name that another shop can take. An old offer then fails at the new owner, but only when the new owner does not publish the old public key too. The risk in the ledger does not end with the offers:
+
+- The ledger counts by origin, so the new owner gets the record of the old shop.
+- The ledger reads the key that the origin serves now. If the new owner knows the `ref` of an old offer, it can sign an answer or a report for that offer.
 
 The ledger does not read the key file of the demo shops that sign. It uses a stored copy (section 8), so a new key of such a shop also needs a new copy there.
 
@@ -187,6 +196,7 @@ The reasons of section 6, and nine reasons of the comparison page:
 The comparison site keeps an open ledger of promises.
 
 - `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`. For an expired offer, see "Late records" below. It does not keep `city` or the fields that a shop added.
+- When the ledger already has a promise with this `shop` and `ref`, the reply has `"duplicate": true` and the `id` of the first record. When the new statement has another item, price, delivery date or `expires_at`, the reply also has `"other_terms": true`. The terms of the first record do not change. Another item means another `item.id`: a new title or `alternative` is not a difference. Another `issued_at` is not a difference too, but it can matter later: the ledger refuses an answer from before the `issued_at` that it recorded. The ledger does not keep `city`, `set`, `terms` and the fields that a shop added, so it does not compare them.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`). The MCP server also has the tool `verify_offer`: it does the check of section 6 on an envelope that you send, and adds nothing to the ledger.
 

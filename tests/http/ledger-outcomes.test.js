@@ -264,10 +264,37 @@ describe("signed outcomes and the ledger chain", () => {
     const late = await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0002", answered_at: new Date(now + MINUTE_MS + 1_000).toISOString() });
     const response = await post(worker, "/ledger/promises", { envelope: longer, answer: late });
     assert.equal(response.status, 200, await response.clone().text());
-    assert.deepEqual(await response.json(), { id, duplicate: true });
+    assert.deepEqual(await response.json(), { id, duplicate: true, other_terms: true });
     const promise = await outcomeOf(id);
     assert.equal(promise.expires_at, statement.expires_at);
     assert.equal(promise.outcome, null);
+  });
+
+  test("the ledger says when a repeated ref has other terms, and keeps the first terms", async () => {
+    const { id, statement } = await recorded();
+    const again = async (changes) => {
+      const envelope = await signStatement({ ...statement, ...changes }, shop.jwk, "k1");
+      const response = await post(worker, "/ledger/promises", { envelope });
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json();
+    };
+    const size = (await allEntries(worker)).length;
+    assert.deepEqual(await again({ price: { amount_minor: 19900, currency: "EUR" } }), { id, duplicate: true, other_terms: true });
+    assert.deepEqual(await again({ delivery_date: "2026-12-23" }), { id, duplicate: true, other_terms: true });
+    assert.deepEqual(await again({ item: { id: "halo-h3", title: "Halo H3" } }), { id, duplicate: true, other_terms: true });
+    // The same terms again are a normal repeat, also with a later issued_at, with the same end
+    // in the other time form, with a new title, or with a field that a shop adds.
+    assert.deepEqual(await again({}), { id, duplicate: true });
+    assert.deepEqual(await again({ issued_at: new Date(Date.parse(statement.issued_at) + 1_000).toISOString() }), { id, duplicate: true });
+    assert.deepEqual(await again({ item: { ...statement.item, title: "Sonar SX-200, black" } }), { id, duplicate: true });
+    assert.deepEqual(await again({ note: "signed again" }), { id, duplicate: true });
+    const wholeSecond = await recorded({ expires_at: new Date(Math.ceil(Date.now() / 1000) * 1000 + 10 * MINUTE_MS).toISOString() });
+    const short = await signStatement({ ...wholeSecond.statement, expires_at: wholeSecond.statement.expires_at.replace(".000Z", "Z") }, shop.jwk, "k1");
+    assert.deepEqual(await (await post(worker, "/ledger/promises", { envelope: short })).json(), { id: wholeSecond.id, duplicate: true });
+    const promise = await outcomeOf(id);
+    assert.equal(promise.price.amount_minor, 18900);
+    assert.equal(promise.delivery_date, statement.delivery_date);
+    assert.equal((await allEntries(worker)).length, size + 1);
   });
 
   test("an answer does not let in an expired offer with a bad signature", async () => {

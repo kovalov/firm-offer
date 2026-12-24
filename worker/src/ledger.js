@@ -4,7 +4,9 @@
 // the shop's public key from the shop's own origin and checks the signature itself
 // (verifyEnvelope from shared/offer.js). Only a valid, unexpired offer with kind "offer"
 // goes into the ledger. The record has no buyer data: the Worker removes the field city.
-// The same shop and ref again gives the first record's id and duplicate: true.
+// The same shop and ref again gives the first record's id and duplicate: true. When the new
+// statement has other terms than the record, the answer also has other_terms: true, and the
+// record stays as it is. A shop must not sign other terms with the same ref (OFFER.md).
 // The body can also have "answer", the shop's signed answer to a reservation of this offer.
 // An answer that gives an outcome (the rule below) sets it in the same request. With such an
 // answer the ledger takes the offer also after it expired, for LATE_RECORD_MS: the shop's
@@ -308,7 +310,11 @@ async function recordPromise(request, env) {
   // late answer must not count.
   const promise = stored.duplicate ? stored.statement : statement;
   const set = answer && givesOutcome(answer, promise, now) ? await setOutcome(env, stored.id, promise, answer, read.body.answer) : {};
-  if (stored.duplicate) return json(200, { id: stored.id, duplicate: true, ...set }, cors);
+  if (stored.duplicate) {
+    const otherTerms = termsOf(stored.statement) !== termsOf(statement);
+    if (otherTerms) log("ledger_ref_with_other_terms", { shop: statement.shop, id: stored.id });
+    return json(200, { id: stored.id, duplicate: true, ...(otherTerms ? { other_terms: true } : {}), ...set }, cors);
+  }
   return json(201, { id: stored.id, ...set }, cors);
 }
 
@@ -325,6 +331,15 @@ function outcomeFor(answer, promise) {
 function answerTimeOk(answer, promise, now) {
   const answeredAt = Date.parse(answer.answered_at);
   return answeredAt <= now.getTime() + ANSWER_CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at);
+}
+
+/**
+ * Return the terms that a shop must not change under one ref (OFFER.md, section 1), as text to
+ * compare. issued_at and the title are not terms. The ledger keeps no city, so it cannot see
+ * another city.
+ */
+function termsOf({ item, price, delivery_date, expires_at }) {
+  return JSON.stringify([item?.id, price?.amount_minor, price?.currency, delivery_date, Date.parse(expires_at)]);
 }
 
 /** Return true when a verified answer came in the time of the promise and gives an outcome. */
