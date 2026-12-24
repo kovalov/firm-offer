@@ -101,7 +101,7 @@ export function installLimitNotices({ trace, form, formElement, chatElement, isP
   document.addEventListener("keydown", (event) => {
     // The Enter that confirms Japanese, Chinese or Korean input sends nothing (runtime/enter-key.js).
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
-    if (event.repeat && (event.target === input || event.target === form.elements.product)) {
+    if (event.repeat && event.target instanceof Node && [input, send, form].some((element) => element?.contains(event.target))) {
       // A held Enter key is one try, not two.
       event.preventDefault();
       event.stopImmediatePropagation();

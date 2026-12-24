@@ -94,8 +94,11 @@ test("a double click and a held Enter key do not send a text with a limit", asyn
   await expect(chatNotice(page)).toBeVisible();
   // The second and later "down" events of one key are repeats of a held key.
   // The delay before a repeat can be long, so it is longer than the wait of the page here.
-  for (const field of ["#ns-input", '[name="product"]']) {
-    await page.locator(field).fill("Halo H3 under 148 EUR");
+  const held = [["#ns-input", "#ns-input"], ["#ns-input", "#ns-send"], ['[name="product"]', '[name="product"]'], ['[name="product"]', "#request-form [type=submit]"]];
+  for (const [index, [field, focus]] of held.entries()) {
+    // A new text for each control, so the first try is the first one for this text.
+    await page.locator(field).fill(`Halo H3 under ${150 + index} EUR`);
+    await page.locator(focus).focus();
     for (let step = 0; step < 3; step += 1) {
       await page.keyboard.down("Enter");
       await page.clock.runFor(1_000);
@@ -103,7 +106,7 @@ test("a double click and a held Enter key do not send a text with a limit", asyn
     await page.keyboard.up("Enter");
   }
   await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(0);
-  await expect(page.locator("#ns-input")).toHaveValue("Halo H3 under 148 EUR");
+  await expect(page.locator("#ns-input")).toHaveValue("Halo H3 under 151 EUR");
 });
 
 test("guidance for a running request gets the same check", async ({ page }) => {
