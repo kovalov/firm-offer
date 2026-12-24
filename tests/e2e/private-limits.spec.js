@@ -92,15 +92,18 @@ test("a double click and a held Enter key do not send a text with a limit", asyn
   await page.locator("#ns-input").fill("Halo H3 under 147 EUR");
   await page.locator("#ns-send").dblclick();
   await expect(chatNotice(page)).toBeVisible();
-  await page.locator("#ns-input").focus();
   // The second and later "down" events of one key are repeats of a held key.
-  for (let step = 0; step < 6; step += 1) {
-    await page.keyboard.down("Enter");
-    await page.clock.runFor(400);
+  // The delay before a repeat can be long, so it is longer than the wait of the page here.
+  for (const field of ["#ns-input", '[name="product"]']) {
+    await page.locator(field).fill("Halo H3 under 148 EUR");
+    for (let step = 0; step < 3; step += 1) {
+      await page.keyboard.down("Enter");
+      await page.clock.runFor(1_000);
+    }
+    await page.keyboard.up("Enter");
   }
-  await page.keyboard.up("Enter");
   await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(0);
-  await expect(page.locator("#ns-input")).toHaveValue("Halo H3 under 147 EUR");
+  await expect(page.locator("#ns-input")).toHaveValue("Halo H3 under 148 EUR");
 });
 
 test("guidance for a running request gets the same check", async ({ page }) => {
@@ -113,6 +116,10 @@ test("guidance for a running request gets the same check", async ({ page }) => {
   await page.locator("#ns-send").click();
   await expect(chatNotice(page)).toBeVisible();
   await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(1);
+  await afterReading(page);
+  await page.locator("#ns-send").click();
+  await expect(page.locator("#ns-msgs .ns-msg.user")).toHaveCount(2);
+  await expect(chatNotice(page)).toBeHidden();
 });
 
 test("a chat message with no limit goes out at the first try", async ({ page }) => {

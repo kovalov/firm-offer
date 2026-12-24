@@ -104,7 +104,7 @@ Each site has its own origin, so the browser treats each shop as a separate part
 
 ### From request to table
 
-1. The buyer's request goes to the front agent `firm_offer_assistant`. The deadline and the maximum price stay in private page context. If the product text or a chat message seems to have a limit, such as "under 150 EUR" or "by Friday", the page does not send it and names the private field. A second try sends the text as it is. The check finds usual forms with digits and names of days. It can miss a limit.
+1. The buyer's request goes to the front agent `firm_offer_assistant`. The deadline and the maximum price stay in private page context. If the product text or a chat message seems to have a limit, such as "under 150 EUR" or "by Friday", the page does not send it and names the private field. A second try sends the text as it is. The check finds the usual forms with digits, dates and names of days. It can miss a limit, for example an amount in words.
 2. For each shop, the runtime shows a consent card. After "Allow", the runtime loads the shop's named network from the shop's domain and runs it in the buyer's browser.
 3. The shop agent calls the read action `request_offer` of its own bridge with the product words and the city. The code of the shop finds the item with exactly this name. Without an exact name, the shop signs nothing, and the agent selects from the near items. The shop server checks live stock and signs an offer: item, price, delivery date for the city, issue time and expiry time (30 minutes). The stock does not change.
 4. The shop agent returns a short offer code in its text. The model carries only this code.

@@ -5,6 +5,9 @@
 // buyer first (shared/private-limits.js). When the text has a limit, the page sends nothing,
 // says where the limit belongs, and keeps the text as the buyer wrote it.
 //
+// The check covers the product field and the chat box. The runtime can also draw a form in the chat
+// when a model writes one. The agents of this site do not use such forms, and nothing checks them.
+//
 // The check can be wrong, so the buyer decides: a second try with the same text sends it. A
 // double click or a held Enter key is not a decision, so a try right after another one does not
 // count.
@@ -44,7 +47,11 @@ function installNotice(element, wording) {
     const quick = Date.now() - lastTry < DECISION_MS;
     lastTry = Date.now();
     const limit = text === warned && !quick ? null : limitInText(text);
-    if (!limit) return false;
+    if (!limit) {
+      // The text goes out now. Guidance for a running request starts no run that hides the notice.
+      hide();
+      return false;
+    }
     warned = text;
     // Show the element first, so that a screen reader announces the new alert text.
     element.hidden = false;
@@ -93,7 +100,14 @@ export function installLimitNotices({ trace, form, formElement, chatElement, isP
   }, true);
   document.addEventListener("keydown", (event) => {
     // The Enter that confirms Japanese, Chinese or Korean input sends nothing (runtime/enter-key.js).
-    if (event.target === input && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) guard(event);
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (event.repeat && (event.target === input || event.target === form.elements.product)) {
+      // A held Enter key is one try, not two.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else if (event.target === input) {
+      guard(event);
+    }
   }, true);
 
   return product.stops;
