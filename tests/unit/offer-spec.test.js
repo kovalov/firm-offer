@@ -2,8 +2,10 @@
 // and checks it with shared/offer.js and shared/canonical-json.js.
 
 import assert from "node:assert/strict";
+import { createPublicKey, verify } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import canonicalize from "canonicalize";
 import { canonicalJson } from "../../shared/canonical-json.js";
 import { signStatement, verifyEnvelope } from "../../shared/offer.js";
 
@@ -26,6 +28,22 @@ const envelope = vector("envelope");
 test("the canonical text in OFFER.md is the canonical JSON of the test statement", () => {
   const text = canonicalJson(envelope.statement);
   assert.ok(SPEC.includes(`\`\`\`text\n${text}\n\`\`\``), "OFFER.md must show this canonical text");
+});
+
+test("the RFC 8785 reference code gives the same canonical text as OFFER.md", () => {
+  const text = canonicalize(envelope.statement);
+  assert.ok(SPEC.includes(`\`\`\`text\n${text}\n\`\`\``), "OFFER.md must show the RFC 8785 text");
+  assert.match(SPEC, /RFC 8785/, "OFFER.md must name RFC 8785");
+});
+
+test("code other than shared/offer.js verifies the test signature over the RFC 8785 text", () => {
+  // node:crypto with the key file of the vector, not WebCrypto through shared/offer.js.
+  const key = createPublicKey({ key: keys.keys[0], format: "jwk" });
+  const data = Buffer.from(canonicalize(envelope.statement), "utf8");
+  const signature = Buffer.from(envelope.signature, "base64url");
+  assert.equal(verify(null, data, key, signature), true);
+  const changed = Buffer.from(canonicalize({ ...envelope.statement, ref: "22222222" }), "utf8");
+  assert.equal(verify(null, changed, key, signature), false);
 });
 
 test("the test key gives the signature of the test vector", async () => {

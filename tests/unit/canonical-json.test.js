@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
+import canonicalize from "canonicalize";
 import { canonicalJson } from "../../shared/canonical-json.js";
 
 /**
@@ -90,4 +91,13 @@ test("canonicalJson rejects a cyclic value with TypeError", () => {
 test("canonicalJson accepts the same object twice when it is not a cycle", () => {
   const shared = { a: 1 };
   assert.equal(canonicalJson({ x: shared, y: shared }), '{"x":{"a":1},"y":{"a":1}}');
+});
+
+test("a string or a key with a lone surrogate is refused, as RFC 8785 requires", () => {
+  for (const value of ["\ud800", "a\udc00b", ["\udfff"], { city: "Kyiv\ud83d" }, { "\ud800": 1 }]) {
+    assert.throws(() => canonicalJson(value), TypeError);
+    assert.throws(() => canonicalize(value));
+  }
+  // A full pair is a normal character.
+  assert.equal(canonicalJson({ title: "\ud83d\ude00" }), canonicalize({ title: "\ud83d\ude00" }));
 });

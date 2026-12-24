@@ -254,6 +254,22 @@ describe("signed outcomes and the ledger chain", () => {
     assert.equal((await allEntries(worker)).length, before);
   });
 
+  test("a second statement with the same ref does not change the terms of the recorded promise", async () => {
+    // The shop records an offer that ends in 1 minute, and signs the same ref again with a later
+    // end. The time of the answer is after the first end, so the answer gives no outcome. The
+    // ledger allows an answer time up to 5 minutes from now, so the test does not have to wait.
+    const now = Date.now();
+    const { id, statement } = await recorded({ expires_at: new Date(now + MINUTE_MS).toISOString() });
+    const longer = await signStatement({ ...statement, expires_at: new Date(now + 30 * MINUTE_MS).toISOString() }, shop.jwk, "k1");
+    const late = await answer(statement, { kind: "reservation", reservation_id: "RSV-TEST0002", answered_at: new Date(now + MINUTE_MS + 1_000).toISOString() });
+    const response = await post(worker, "/ledger/promises", { envelope: longer, answer: late });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { id, duplicate: true });
+    const promise = await outcomeOf(id);
+    assert.equal(promise.expires_at, statement.expires_at);
+    assert.equal(promise.outcome, null);
+  });
+
   test("an answer does not let in an expired offer with a bad signature", async () => {
     const { body } = await lateRecord();
     const envelope = { ...body.envelope, statement: { ...body.envelope.statement, price: { amount_minor: 1, currency: "EUR" } } };

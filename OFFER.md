@@ -60,14 +60,17 @@ A statement of kind `"offer"` is a promise. It is not a reservation: the shop do
 
 The reference shop signs each offer for 30 minutes.
 
+An offer does not change after the shop signs it. The signature covers each field, so nobody can change a signed offer. A shop MUST NOT sign a second statement with the same `ref`. For new terms or a later end, the shop signs a new offer with a new `ref`. The first offer stays valid until its own `expires_at`. A signature alone does not show a second statement with the same `ref`. The ledger keeps the first statement that it records for a `ref`, and only that statement decides the outcome.
+
 ## 2. Canonical JSON
 
-The shop signs the canonical JSON text of the statement, not the text that it sends. The canonical text has these rules:
+The shop signs the canonical JSON text of the statement, not the text that it sends. The canonical text is the JSON Canonicalization Scheme of [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785), so you can use an RFC 8785 library. For a statement, it comes to these rules:
 
 1. The keys of each object are sorted by UTF-16 code unit.
 2. The text has no spaces and no line breaks outside strings.
 3. Strings and numbers are written as `JSON.stringify` writes them.
 4. Numbers MUST be finite. A statement has only integers.
+5. A string MUST NOT have a lone surrogate. Such a statement fails with `bad_signature`.
 
 The canonical text of the test statement in section 9:
 
@@ -101,7 +104,13 @@ The shop publishes its public keys as a JWK Set ([RFC 7517](https://www.rfc-edit
 
 The response MUST have the header `Access-Control-Allow-Origin: *`, so a page on another site can read it. The key file MUST NOT contain the private part `d`.
 
-To change a key, add the new key with a new `kid`. Keep the old key in the file until every offer that it signed expired.
+The address MUST give the key file itself, not a redirect (section 6, step 3).
+
+To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8). An answer or a report that the old key signed needs the old key until the ledger has it.
+
+A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, for the same time and until you sent the last delivery report for these offers.
+
+The ledger does not read the key file of the demo shops that sign. It uses a stored copy (section 8), so a new key of such a shop also needs a new copy there.
 
 ## 5. How to get an offer
 
@@ -128,7 +137,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 
 1. If there is no envelope, or the shop answered `found: false`, the reason is `offer_not_found`.
 2. `statement` MUST be an object, `kid` a string, `signature` strict base64url of 64 bytes. If not, the reason is `bad_signature`.
-3. Read the key file from the expected shop origin. Take the first key with the same `kid`. It MUST have `kty: "OKP"`, `crv: "Ed25519"` and an `x` of 32 bytes. If there is no key with this `kid`, or the first one is of another type, the reason is `key_unavailable`. So a shop MUST give each key its own `kid`.
+3. Read the key file from the expected shop origin. Take the first key with the same `kid`. It MUST have `kty: "OKP"`, `crv: "Ed25519"` and an `x` of 32 bytes. If there is no key with this `kid`, or the first one is of another type, the reason is `key_unavailable`. So a shop MUST give each key its own `kid`. The checker MUST NOT follow a redirect of the key file: a redirect also gives `key_unavailable`.
 4. Check the Ed25519 signature over the canonical text of `statement`. If it fails, the reason is `bad_signature`.
 5. Check the fields of section 1. If a field is wrong, the reason is `bad_signature`: the shop signed a statement that is not a valid offer.
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
@@ -137,6 +146,13 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
 Step 3 takes the key from the origin that you expected, not from a field of the statement. If you got a signed offer from an unknown source, use `statement.shop` as the expected origin, but only when it is an `https` origin. (A check page that runs on your own computer also accepts a shop on plain `http` on your computer, for local tests.) The key then comes from that site, so only that site can sign for it. If `statement.shop` is not such an origin, the reason is `wrong_shop`, and the checker sends no request.
+
+Two rules follow from this:
+
+1. A checker MUST NOT take a key, or the address of a key, from the envelope or from an extra field of the statement. The envelope has only the `kid`. The address of the key file is always the fixed address of section 4 on the shop's origin.
+2. The signed field `shop` names the shop, and step 6 compares it. Without it, a site could show an offer of another shop as its own. One origin is one shop: this format cannot tell apart two sellers on the same origin.
+
+If you know the Universal Commerce Protocol (UCP): `shop` has the role of `profile_urls` in the [discussion of signed quotes](https://github.com/Universal-Commerce-Protocol/ucp/issues/929). `profile_urls` is a proposal there: a list of the profile addresses that a quote is valid for. It also covers a business with more than one address and a host that signs for many sellers. This format has one origin for each shop and does not use the list.
 
 A valid signature proves which site signed the offer. It does not prove that you can trust that site. The check page says so for a site that is not one of the Firm Offer shops.
 
@@ -294,7 +310,7 @@ import { verifyEnvelope } from "./shared/offer.js";
 
 const shop = "https://voltaudio-shop.pages.dev";
 const envelope = await (await fetch(`${shop}/api/offers/<ref>`)).json();
-const keys = await (await fetch(`${shop}/.well-known/firm-offer-key.json`)).json();
+const keys = await (await fetch(`${shop}/.well-known/firm-offer-key.json`, { redirect: "error" })).json();
 console.log(await verifyEnvelope(envelope, { expectedShop: shop, keys, now: new Date() }));
 ```
 
