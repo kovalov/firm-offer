@@ -203,7 +203,7 @@ test("the page says when a shop signed the same offer code before with other ter
   await page.getByRole("button", { name: "Record promises in the ledger" }).click();
   await page.locator("#ledger-dialog").getByRole("button", { name: "Record", exact: true }).click();
   await expect(page.locator("#ledger-status")).toHaveText(
-    "1 promise recorded in the public ledger. Volta Audio also signed this offer code with other terms. The ledger keeps the terms that it recorded first, not the terms on this page.",
+    "1 promise recorded in the public ledger. Volta Audio also signed this offer code with other terms. The ledger keeps the terms that it recorded first, not the terms of your offer.",
   );
   // The promise on this page is not in the ledger, and another click cannot change that.
   await expect(row(page, NORTHBEAM)).toHaveAttribute("data-recorded", "true");

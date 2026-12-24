@@ -119,6 +119,45 @@ test("a buyer who reserves first and records later still sends the signed answer
   expect(errors).toEqual([]);
 });
 
+test("the page says in words why the ledger did not take a signed answer", async ({ page }) => {
+  await page.route("**/ledger/answers", (route) => route.fulfill({ status: 422, json: { error: "bad_answer_time" } }));
+  const row = await offerRow(page, "Halo H3");
+  await record(page);
+  await expect(page.locator("#ledger-status")).toHaveText("1 promise recorded in the public ledger.");
+  await reserve(page, row);
+  await expect(page.locator("#ledger-status")).toHaveText(
+    "The ledger did not take the shop's signed answer: the time of the answer does not fit the offer in the ledger.",
+  );
+});
+
+for (const order of ["records first", "reserves first"]) {
+  test(`the shop's signed answer reaches the ledger also when the ledger has other terms for the code: the buyer ${order}`, async ({ page }) => {
+    // The ledger decides by the terms that it recorded. The promise goes into the real ledger. The test only adds the mark
+    // for other terms to the reply, because no test shop signs one code twice.
+    await page.route("**/ledger/promises", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const response = await route.fetch();
+      return route.fulfill({ status: 200, json: { ...(await response.json()), duplicate: true, other_terms: true } });
+    });
+    const conflict = "Volta Audio also signed this offer code with other terms. The ledger keeps the terms that it recorded first, not the terms of your offer.";
+    const kept = "The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you. This outcome is for the terms in the ledger.";
+    const before = await ledgerOf(page.request);
+    const row = await offerRow(page, "Halo H3");
+    if (order === "records first") {
+      await record(page);
+      await expect(page.locator("#ledger-status")).toHaveText(conflict);
+      await reserve(page, row);
+    } else {
+      await reserve(page, row);
+      await expect(row).toHaveAttribute("data-reserved", /^RSV-/);
+      await record(page);
+    }
+    await expect(page.locator("#ledger-status")).toHaveText(`${conflict} ${kept}`);
+    await expect(row).not.toHaveAttribute("data-recorded", "true");
+    expect((await ledgerOf(page.request)).kept).toBe(before.kept + 1);
+  });
+}
+
 test("the ledger cell shows demo data apart from the signed counts", async ({ page }) => {
   const errors = watchConsole(page);
   // The seeded demo records belong to the production shop origins, so this test gives the
