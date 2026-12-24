@@ -509,3 +509,10 @@ test("property: a change to set or terms of a signed option gives bad_signature"
     { numRuns: 300 },
   );
 });
+
+test("a statement with a lone surrogate is not signed and not confirmed", async () => {
+  const statement = offerStatement({ city: "Kyiv\ud800" });
+  await assert.rejects(signStatement(statement, k1.privateJwk, "k1"), TypeError);
+  const envelope = { ...(await signed(offerStatement())), statement };
+  assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "bad_signature" });
+});

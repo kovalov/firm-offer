@@ -105,8 +105,8 @@ async function checkKeyFile(file, origin) {
     return fail("key_not_usable", 'The key file has no usable key. It must have the form {"keys": [{"kid": "k1", "kty": "OKP", "crv": "Ed25519", "x": "…"}]}.');
   }
   if (file.redirected) {
-    // The page can check signatures with this file, but the ledger server cannot get it.
-    return { step: { state: "fail", code: "key_redirect", text: "The key address redirects to another address. The ledger follows no redirect, so it refuses the promises of your shop." }, keys };
+    // This check follows the redirect only to name the reason. The other pages and the ledger do not.
+    return { step: { state: "fail", code: "key_redirect", text: "The key address redirects to another address. The Firm Offer pages and the ledger follow no redirect, so they cannot check the offers of your shop." }, keys };
   }
   const names = await Promise.all(usable.map(async (entry) => `${quote(entry.kid)} (thumbprint ${await jwkThumbprint(entry)})`));
   return { step: { state: "pass", code: "key_ok", text: `The shop publishes ${usable.length === 1 ? "the public key" : "the public keys"} ${names.join(", ")}.` }, keys };

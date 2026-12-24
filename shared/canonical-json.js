@@ -1,6 +1,15 @@
 // Canonical JSON: the exact text that a shop signs and that the comparison site checks.
+// It is the JSON Canonicalization Scheme of RFC 8785.
 // Object keys are sorted by UTF-16 code unit at each level. The text has no spaces.
 // This module runs in the browser, in Pages Functions and in Node.
+
+// A lone surrogate is not a Unicode character, so it has no UTF-8 bytes to sign.
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+function writeString(value) {
+  if (LONE_SURROGATE.test(value)) throw new TypeError("canonicalJson: a string has a lone surrogate");
+  return JSON.stringify(value);
+}
 
 function write(value, parents) {
   if (value === null) return "null";
@@ -11,7 +20,7 @@ function write(value, parents) {
       if (!Number.isFinite(value)) throw new TypeError(`canonicalJson: ${value} is not a finite number`);
       return JSON.stringify(value);
     case "string":
-      return JSON.stringify(value);
+      return writeString(value);
     case "object":
       break;
     default:
@@ -35,7 +44,7 @@ function write(value, parents) {
     }
     // The default sort compares UTF-16 code units, which is the canonical order.
     const keys = Object.keys(value).sort();
-    text = `{${keys.map((key) => `${JSON.stringify(key)}:${write(value[key], parents)}`).join(",")}}`;
+    text = `{${keys.map((key) => `${writeString(key)}:${write(value[key], parents)}`).join(",")}}`;
   }
   parents.delete(value);
   return text;

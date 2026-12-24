@@ -255,8 +255,7 @@ async function answerFor(answer, offer, { keys, shop, now }) {
   if (!isPlainObject(answer)) return null;
   const result = await verifyAnswer(answer, { keys, expectedShop: shop });
   if (result.state !== "answered" || result.statement.ref !== offer.ref) return null;
-  if (!answerTimeOk(result.statement, offer, now)) return null;
-  return outcomeFor(result.statement, offer) === null ? null : result.statement;
+  return givesOutcome(result.statement, offer, now) ? result.statement : null;
 }
 
 /**
@@ -305,7 +304,10 @@ async function recordPromise(request, env) {
   });
   if (!stored.duplicate) log("ledger_promise_recorded", { shop: statement.shop, id: stored.id, late: expired });
   // Set the outcome also for a duplicate: an earlier request can have stopped after the promise.
-  const set = answer ? await setOutcome(env, stored.id, statement, answer, read.body.answer) : {};
+  // The recorded statement decides. If the shop signed the same ref again with a later end, a
+  // late answer must not count.
+  const promise = stored.duplicate ? stored.statement : statement;
+  const set = answer && givesOutcome(answer, promise, now) ? await setOutcome(env, stored.id, promise, answer, read.body.answer) : {};
   if (stored.duplicate) return json(200, { id: stored.id, duplicate: true, ...set }, cors);
   return json(201, { id: stored.id, ...set }, cors);
 }
@@ -323,6 +325,11 @@ function outcomeFor(answer, promise) {
 function answerTimeOk(answer, promise, now) {
   const answeredAt = Date.parse(answer.answered_at);
   return answeredAt <= now.getTime() + ANSWER_CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at);
+}
+
+/** Return true when a verified answer came in the time of the promise and gives an outcome. */
+function givesOutcome(answer, promise, now) {
+  return answerTimeOk(answer, promise, now) && outcomeFor(answer, promise) !== null;
 }
 
 /**

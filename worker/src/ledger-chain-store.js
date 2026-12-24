@@ -131,13 +131,15 @@ export async function ensureChain(env) {
  *
  * :param row: { shop, ref, statement (object), signature, recordedAt, demo }. demo is true for
  *   a promise of a demo item (DEMO_ITEMS in ledger.js).
- * :returns: { id, duplicate: false }, or { id, duplicate: true } when the shop and ref are already recorded.
+ * :returns: { id, duplicate: false }, or { id, duplicate: true, statement } when the shop and ref are
+ *   already recorded. statement is the recorded one, which can differ from row.statement: a
+ *   shop can sign the same ref again.
  */
 export async function appendPromise(env, row) {
   await ensureChain(env);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const existing = await env.DB.prepare("SELECT id FROM promises WHERE shop = ?1 AND ref = ?2").bind(row.shop, row.ref).first();
-    if (existing) return { id: existing.id, duplicate: true };
+    const existing = await env.DB.prepare("SELECT id, statement FROM promises WHERE shop = ?1 AND ref = ?2").bind(row.shop, row.ref).first();
+    if (existing) return { id: existing.id, duplicate: true, statement: JSON.parse(existing.statement) };
     const head = await chainHead(env);
     const { next } = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) + 1 AS next FROM promises").first();
     const stored = {
