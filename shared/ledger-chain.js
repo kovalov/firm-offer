@@ -62,6 +62,24 @@ function outcomeMatches(body, promise) {
   return body.source === "watchdog" && !promise.demo && promise.deliveredOn === null;
 }
 
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+// The order and the times of the outcomes of one promise. These are the rules of the Worker
+// (replaces in worker/src/ledger-chain-store.js, outcomeFor and answerTimeOk in
+// worker/src/ledger.js), so a chain that breaks them was not written by the Worker.
+function outcomeAllowed(body, promise) {
+  const { last } = promise;
+  if (body.source === "watchdog") return body.outcome === "overdue_unknown" && last === null;
+  if (body.outcome !== "kept" && body.outcome !== "broken") return false;
+  if (body.source === "demo") return last === null;
+  // An answer without a time gives NaN, and each comparison with NaN is false.
+  const at = Date.parse(body.answered_at);
+  if (!(at < promise.expiresAt && at <= Date.parse(body.recorded_at) + CLOCK_SKEW_MS)) return false;
+  if (last === null || last.source === "watchdog") return true;
+  // A signed "broken" is final. It replaces a "kept" only with an earlier time.
+  return last.outcome === "kept" && body.outcome === "broken" && at < last.at;
+}
+
 // A delivery belongs to a signed promise of the same shop and has the hash of the shop's signed
 // report. Its source says if a visitor chose the date (a demo item) or the shop reported it.
 // Only a visitor can choose a date in the future.
@@ -99,7 +117,9 @@ function isStockChange(body) {
  * outcome_before_promise (an outcome of a promise that no earlier entry records),
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
  * signed answer on a promise without a signature or without its evidence hash, or a watchdog
- * outcome on a demo promise or after a delivery), delivery_before_promise, bad_delivery (the
+ * outcome on a demo promise or after a delivery), outcome_not_allowed (an unknown outcome, an
+ * answer without a time, not before expires_at or from the future, or an outcome that
+ * cannot replace the earlier one: a signed "broken" is final), delivery_before_promise, bad_delivery (the
  * delivery names another shop, has the wrong source, a date that is not possible or no evidence
  * hash), duplicate_delivery (the first report is final), bad_stock_change (a demo_stock_change
  * without the source "demo-owner", an allowed level or its evidence hash).
@@ -121,17 +141,19 @@ export async function verifyChain(entries) {
       // A signed promise has the hash of its signed statement. Only a demo promise can have none.
       const signed = typeof body.signed_sha256 === "string" && HEX64.test(body.signed_sha256);
       if (!signed && !(body.demo === true && body.signed_sha256 === null)) return { ok: false, seq, reason: "bad_promise" };
-      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, signed, deliveredOn: null });
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, signed, expiresAt: Date.parse(body.expires_at), last: null, deliveredOn: null });
     } else if (body.type === "delivery") {
       const promise = promises.get(body.promise_id);
       if (!promise) return { ok: false, seq, reason: "delivery_before_promise" };
       if (promise.deliveredOn !== null) return { ok: false, seq, reason: "duplicate_delivery" };
       if (!deliveryMatches(body, promise)) return { ok: false, seq, reason: "bad_delivery" };
       promise.deliveredOn = body.delivered_on;
-    } else if (!promises.has(body.promise_id)) {
-      return { ok: false, seq, reason: "outcome_before_promise" };
-    } else if (!outcomeMatches(body, promises.get(body.promise_id))) {
-      return { ok: false, seq, reason: "outcome_mismatch" };
+    } else {
+      const promise = promises.get(body.promise_id);
+      if (!promise) return { ok: false, seq, reason: "outcome_before_promise" };
+      if (!outcomeMatches(body, promise)) return { ok: false, seq, reason: "outcome_mismatch" };
+      if (!outcomeAllowed(body, promise)) return { ok: false, seq, reason: "outcome_not_allowed" };
+      promise.last = { outcome: body.outcome, source: body.source, at: Date.parse(body.answered_at) };
     }
     prev = hash;
   }
@@ -141,10 +163,11 @@ export async function verifyChain(entries) {
 /**
  * Replay the entries and return, for each shop, what GET /ledger/promises must count:
  * Map shop -> { count, kept, broken, overdue, demo: { count, kept, broken },
- *   delivery: { on_time, late, demo: { on_time, late } }, outcomes, deliveries }.
+ *   delivery: { on_time, late, demo: { on_time, late } }, outcomes, sources, deliveries }.
  * count, kept, broken and overdue count the promises that are not demo. demo counts the demo promises.
  * overdue does not count a promise whose delivery the shop reported.
  * outcomes is Map promise_id -> the outcome of the last outcome entry, or null.
+ * sources is Map promise_id -> the source of the last outcome entry, or null.
  * deliveries is Map promise_id -> { delivered_on, result, source, reported_at }, or null. No entry
  * says "on time" or "late": result comes from the promised date and the reported date here.
  * A demo_stock_change changes no count.
@@ -154,9 +177,9 @@ export function replayChain(entries) {
   const promises = new Map();
   for (const { body } of entries) {
     if (body.type === "promise") {
-      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, promised: body.delivery_date, outcome: null, delivery: null });
+      promises.set(body.promise_id, { shop: body.shop, demo: body.demo === true, promised: body.delivery_date, outcome: null, source: null, delivery: null });
     }
-    else if (body.type === "outcome" && promises.has(body.promise_id)) promises.get(body.promise_id).outcome = body.outcome;
+    else if (body.type === "outcome" && promises.has(body.promise_id)) Object.assign(promises.get(body.promise_id), { outcome: body.outcome, source: body.source });
     else if (body.type === "delivery" && promises.has(body.promise_id)) {
       const promise = promises.get(body.promise_id);
       const { delivered_on, source, reported_at } = body;
@@ -171,11 +194,13 @@ export function replayChain(entries) {
         demo: { count: 0, kept: 0, broken: 0 },
         delivery: { on_time: 0, late: 0, demo: { on_time: 0, late: 0 } },
         outcomes: new Map(),
+        sources: new Map(),
         deliveries: new Map(),
       });
     }
     const shop = shops.get(promise.shop);
     shop.outcomes.set(id, promise.outcome);
+    shop.sources.set(id, promise.source);
     shop.deliveries.set(id, promise.delivery);
     const target = promise.demo ? shop.demo : shop;
     target.count += 1;

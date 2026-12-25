@@ -21,11 +21,12 @@
 //   2. checks the signature of the checkpoint (GET /ledger/checkpoint);
 //   3. gets every chain entry (GET /ledger/entries), computes each hash again and checks the
 //      order, the links and that each outcome and each delivery belongs to an earlier promise of
-//      the same shop;
+//      the same shop, and that the outcomes of a promise follow the rules of the ledger (for
+//      example, a signed "broken" is final);
 //   4. checks that the checkpoint names the hash of the entry at its size, and that it covers
 //      every entry: nobody could prove a later change of an entry that no checkpoint covers;
 //   5. replays the chain for each shop and compares it with GET /ledger/promises: so an
-//      outcome that changes in the database but not in the chain is found too. "On time" and
+//      outcome, or its source, that changes in the database but not in the chain is found too. "On time" and
 //      "late" are in no entry: the script compares the promised date with the reported date;
 //   6. with --since, checks the old checkpoint against the current chain.
 //
@@ -33,7 +34,7 @@
 // "FAIL: <reason>" (exit code 1).
 //
 // What the script cannot find: a false delivery date (the shop reports it, and nobody else
-// confirms it), a change that the operator made before anybody saved a checkpoint, and a
+// confirms it), a mark of the watchdog that came too early, a change that the operator made before anybody saved a checkpoint, and a
 // promise of a shop that has no entry in the chain. It compares each promise only for the 50 newest promises of a shop (the API gives no more), and the counts
 // for all of them. The reads are not one snapshot: when the comparison fails or the checkpoint
 // does not cover the last entries, the script reads everything again once, because a new
@@ -193,6 +194,7 @@ async function main(argv) {
         const body = bodies.get(promise.id);
         return (
           replay.outcomes.get(promise.id) === promise.outcome &&
+          replay.sources.get(promise.id) === promise.outcome_source &&
           JSON.stringify(replay.deliveries.get(promise.id)) === JSON.stringify(promise.delivery ?? null) &&
           PROMISE_FIELDS.every((field) => JSON.stringify(body[field]) === JSON.stringify(promise[field]))
         );
@@ -202,7 +204,7 @@ async function main(argv) {
   const reported = [...shops.values()].flatMap((shop) => [...shop.deliveries.values()]).filter(Boolean);
   const late = reported.filter((delivery) => delivery.result === "late").length;
   console.log(`Deliveries: ${reported.length} reported by the shops, ${reported.length - late} on time and ${late} late by the signed dates.`);
-  console.log(`Promises API: the same counts, outcomes and deliveries as the chain for ${shops.size} shop(s).`);
+  console.log(`Promises API: the same counts, outcomes, sources and deliveries as the chain for ${shops.size} shop(s).`);
 
   // 6. An older checkpoint.
   if (options.since) {
