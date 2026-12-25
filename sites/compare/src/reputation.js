@@ -38,7 +38,8 @@ function deliveryText(delivery) {
  * shop has no demo records.
  *
  * summary: undefined or { status: "loading" | "error" }, or { status: "ok", count, kept,
- *   broken, overdue, demo, delivery } with the fields of GET /ledger/promises. An answer of the
+ *   broken, overdue, demo, delivery, waiting } with the fields of GET /ledger/promises (waiting is
+ *   watchdog.waiting: open promises whose delivery date is over). An answer of the
  *   older ledger (demo: true, no counts of demo rows) gives only the count.
  */
 export function reputationLines(summary) {
@@ -54,6 +55,7 @@ export function reputationLines(summary) {
     text = `${promises(summary.count)}: ${summary.kept} kept, ${summary.broken} broken, ${openCount(summary)} open`;
     text += deliveryText(delivery);
     if (summary.overdue > 0) text += `, ${summary.overdue} overdue (no reported outcome)`;
+    if (summary.waiting > 0) text += `, ${summary.waiting} of the open ones past the delivery date`;
   }
   if (demo.count === 0) return { signed: text, demo: null };
   return { signed: text, demo: `Demo data, not counted above: ${promises(demo.count)}, ${demo.kept} kept, ${demo.broken} broken${deliveryText(delivery?.demo)}` };

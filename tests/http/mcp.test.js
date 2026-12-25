@@ -157,7 +157,7 @@ describe("ledger MCP server", () => {
     assert.match(tool.description, /overdue counts the signed promises that the ledger watchdog marked/);
     assert.doesNotMatch(tool.description, /each hour/);
     assert.ok(tool.outputSchema.required.includes("watchdog"));
-    assert.deepEqual(tool.outputSchema.properties.watchdog.required, ["last_run_at"]);
+    assert.deepEqual(tool.outputSchema.properties.watchdog.required, ["last_run_at", "waiting"]);
     assert.match(tool.outputSchema.properties.promises.items.properties.outcome_source.description, /watchdog:/);
   });
 
@@ -247,7 +247,7 @@ describe("ledger MCP server", () => {
     const { answer } = await rpc("tools/call", { name: "get_shop_promises", arguments: { shop } });
     const content = answer.result.structuredContent;
     assert.equal(content.overdue, 1);
-    assert.deepEqual(content.watchdog, { last_run_at: "2026-12-11T12:17:00.000Z" });
+    assert.deepEqual(content.watchdog, { last_run_at: "2026-12-11T12:17:00.000Z", waiting: 0 });
     assert.equal(content.promises[0].outcome_source, "watchdog");
     assert.equal(validate(content), true, JSON.stringify(validate.errors));
   });

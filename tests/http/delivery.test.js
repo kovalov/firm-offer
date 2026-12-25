@@ -268,9 +268,11 @@ describe("POST /ledger/deliveries", () => {
 
   test("a real promise gets on time or late, apart from its stock outcome, and the first report is final", async () => {
     const today = dateOf(Date.now());
-    const yesterday = dateOf(Date.now() - DAY_MS);
+    // The date in UTC-12 did not end yet, and the date in UTC+14 is always a later one.
+    const promised = dateOf(Date.now() - 12 * 60 * MINUTE_MS);
+    const delivered = dateOf(Date.now() + 14 * 60 * MINUTE_MS);
     const onTime = await recorded(today);
-    const late = await recorded(yesterday);
+    const late = await recorded(promised);
     const before = await ledgerOf(worker, SHOP);
 
     const first = await send(onTime.ref);
@@ -279,7 +281,7 @@ describe("POST /ledger/deliveries", () => {
     assert.equal(first.headers.get("access-control-allow-origin"), null);
     const body = await first.json();
     assert.deepEqual({ ...body, seq: 0 }, { id: onTime.id, seq: 0, delivered_on: today, result: "on_time", changed: true });
-    assert.equal((await (await send(late.ref)).json()).result, "late");
+    assert.equal((await (await send(late.ref, { delivered_on: delivered })).json()).result, "late");
 
     const second = await send(onTime.ref, { delivered_on: dateOf(Date.now() - 12 * 60 * MINUTE_MS) });
     assert.equal(second.status, 200);
@@ -338,17 +340,18 @@ describe("POST /ledger/deliveries", () => {
   });
 
   test("the watchdog leaves a delivered promise, and a later report takes a mark out of the count", async () => {
-    const past = dateOf(Date.now() - 3 * DAY_MS);
+    // The date in UTC-12. The watchdog runs when this date is over there.
+    const past = dateOf(Date.now() - 12 * 60 * MINUTE_MS);
     const delivered = await recorded(past);
     const marked = await recorded(past);
     const before = (await ledgerOf(worker, SHOP)).overdue;
     assert.equal((await send(delivered.ref)).status, 201);
-    await worker.trigger(Date.now());
+    await worker.trigger(Date.parse(`${past}T00:00:00Z`) + 36 * 60 * MINUTE_MS);
     assert.equal((await promise(delivered.id)).outcome, null);
     assert.equal((await promise(marked.id)).outcome, "overdue_unknown");
     assert.equal((await ledgerOf(worker, SHOP)).overdue, before + 1);
 
-    assert.equal((await send(marked.ref)).status, 201);
+    assert.equal((await send(marked.ref, { delivered_on: dateOf(Date.now() + 14 * 60 * MINUTE_MS) })).status, 201);
     assert.equal((await ledgerOf(worker, SHOP)).overdue, before);
     assert.equal((await promise(marked.id)).delivery.result, "late");
   });

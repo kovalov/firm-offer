@@ -7,12 +7,19 @@
 // chain entry in one transaction, so the mark is in the hash chain with its time. A signed
 // answer of the shop can replace the mark later. Demo records of the operator never change.
 //
+// Each run takes the oldest promise of all shops, so no promise waits without an end. The other
+// places go to the shops in turn: they move to the next shops each hour, whatever a shop does. So
+// a shop with many promises does not delay the marks of another shop. Many shops together can
+// still make a queue. The ledger answer has the number of promises of the shop that wait (watchdog.waiting).
+//
 // The mark is not "broken": the ledger has no proof that the shop broke the promise. In the
 // contest a delivery is reported only for the demo item, so most other promises get this mark
 // after their date. A report that comes after the mark takes the promise out of the overdue count.
 
 import { appendOutcome } from "./ledger-chain-store.js";
 import { WATCHDOG_BATCH, overdueCutoffDate } from "./watchdog-rule.js";
+
+const HOUR_MS = 60 * 60 * 1000;
 
 function log(event, fields = {}) {
   console.log(JSON.stringify({ event, ...fields }));
@@ -37,11 +44,16 @@ export async function runWatchdog(env, nowMs) {
   let failed = 0;
   try {
     const { results } = await env.DB.prepare(
-      `SELECT id FROM promises
-       WHERE demo = 0 AND outcome IS NULL AND delivered_on IS NULL AND json_extract(statement, '$.delivery_date') <= ?1
-       ORDER BY id LIMIT ?2`,
+      `WITH waiting AS (
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY shop ORDER BY id) AS turn, DENSE_RANK() OVER (ORDER BY shop) AS place
+         FROM promises
+         WHERE demo = 0 AND outcome IS NULL AND delivered_on IS NULL AND json_extract(statement, '$.delivery_date') <= ?1
+       )
+       SELECT id FROM waiting, (SELECT MIN(id) AS oldest, MAX(place) AS shops FROM waiting)
+       ORDER BY id = oldest DESC, turn, (place + shops - ?3 % shops) % shops
+       LIMIT ?2`,
     )
-      .bind(overdueCutoffDate(nowMs), WATCHDOG_BATCH)
+      .bind(overdueCutoffDate(nowMs), WATCHDOG_BATCH, Math.floor(nowMs / HOUR_MS) * (WATCHDOG_BATCH - 1))
       .all();
     scanned = results.length;
     for (const { id } of results) {

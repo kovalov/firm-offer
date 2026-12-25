@@ -3,7 +3,9 @@
 // site, as in production, so these tests also show that the Worker gets the visitor's address.
 
 import assert from "node:assert/strict";
+import http from "node:http";
 import { after, before, describe, test } from "node:test";
+import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
 import { startCompare, startShop } from "./harness.mjs";
 import { freePort, startWorker } from "./helpers/wrangler-dev.js";
 
@@ -22,6 +24,23 @@ function post(url, body, visitor, headers = {}) {
     headers: { "content-type": "application/json", "CF-Connecting-IP": visitor, ...headers },
     body: JSON.stringify(body),
   });
+}
+
+/** Start a shop that publishes a key and counts the requests. */
+async function startKeyServer() {
+  const jwk = await newSigningJwk();
+  let count = 0;
+  const server = http.createServer((request, response) => {
+    count += 1;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ keys: [{ kid: "k1", kty: jwk.kty, crv: jwk.crv, x: jwk.x }] }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    requests: () => count,
+    stop: () => new Promise((resolve) => server.close(resolve)),
+  };
 }
 
 async function expectLimited(response, seconds) {
@@ -97,5 +116,91 @@ describe("the limits of the ledger", () => {
       const response = await fetch(`${site.origin}/ledger/promises?shop=https://voltaudio-shop.pages.dev`, { headers: { "CF-Connecting-IP": visitor } });
       assert.equal(response.status, 200);
     }
+  });
+});
+
+describe("the key requests of the Worker", () => {
+  let worker;
+  let site;
+  let shop;
+  let pinned;
+  const name = `${WORKER_NAME}-keys`;
+
+  before(async () => {
+    shop = await startKeyServer();
+    pinned = await newSigningJwk();
+    worker = await startWorker(
+      {
+        COMPARE_ORIGINS: COMPARE,
+        ALLOW_LOCAL_HTTP_SHOPS: "true",
+        VISITOR_WRITES_PER_DAY: "2",
+        SHOP_KEYS: JSON.stringify({ "https://pinned.example": { keys: [{ kid: "k1", kty: pinned.kty, crv: pinned.crv, x: pinned.x }] } }),
+      },
+      { name },
+    );
+    site = await startCompare({ inspectorPort: await freePort(), port: await freePort(), service: name });
+  });
+  after(async () => {
+    await site?.stop();
+    await worker?.stop();
+    await shop?.stop();
+  });
+
+  const unsigned = (origin, fields = {}) => ({ statement: { shop: origin, ...fields }, signature: "A".repeat(86), kid: "k1" });
+
+  test("a delivery report for a promise that is not in the ledger sends no key request", async () => {
+    const before = shop.requests();
+    for (const fields of [{}, { ref: "7KQ2MXRA" }, { ref: { $: 1 } }]) {
+      const response = await post(`${worker.origin}/ledger/deliveries`, { report: unsigned(shop.origin, fields) }, newVisitor());
+      assert.equal(response.status, 404);
+      assert.deepEqual(await response.json(), { error: "promise_not_found" });
+    }
+    assert.equal(shop.requests(), before);
+  });
+
+  test("false delivery reports for a known promise over a limit send no key request", async () => {
+    const statement = { v: 1, kind: "offer", ref: "7KQ2MXRB", shop: shop.origin, item: { id: "sx-200", title: "Sonar" }, delivery_date: "2036-12-01" };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop.origin}', '7KQ2MXRB', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z')`,
+    );
+    const visitor = newVisitor();
+    const before = shop.requests();
+    const send = (who) => post(`${worker.origin}/ledger/deliveries`, { report: unsigned(shop.origin, { ref: "7KQ2MXRB" }) }, who);
+    assert.deepEqual([(await send(visitor)).status, (await send(visitor)).status], [422, 422]);
+    const limited = await send(visitor);
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: "too_many_requests" });
+    assert.match(limited.headers.get("retry-after"), /^[1-9]\d*$/);
+    assert.equal(shop.requests(), before + 2);
+  });
+
+  test("a stock change of an item that is not a demo item sends no key request", async () => {
+    const before = shop.requests();
+    for (const fields of [{}, { item_id: "echo-mini" }, { item_id: { toString: 1 } }]) {
+      const response = await post(`${worker.origin}/ledger/stock-changes`, { change: unsigned(shop.origin, fields) }, newVisitor());
+      assert.equal(response.status, 422);
+      assert.deepEqual(await response.json(), { error: "not_a_demo_item" });
+    }
+    assert.equal(shop.requests(), before);
+  });
+
+  test("verify_offer over a limit sends no key request, for this visitor only", async () => {
+    const verify = async (origin, visitor) => {
+      const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "verify_offer", arguments: { offer: unsigned(origin) } } };
+      const response = await post(`${site.origin}/mcp`, body, visitor);
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    };
+    const visitor = newVisitor();
+    const before = shop.requests();
+    assert.equal((await verify(shop.origin, visitor)).isError, false);
+    assert.equal((await verify(shop.origin, visitor)).isError, false);
+    const limited = await verify(shop.origin, visitor);
+    assert.equal(limited.isError, true);
+    assert.match(limited.content[0].text, /too many .*try again in \d+ seconds/i);
+    assert.equal(shop.requests(), before + 2);
+    // A stored key needs no request, so these checks have no limit.
+    for (let i = 0; i < 4; i += 1) assert.equal((await verify("https://pinned.example", visitor)).isError, false);
+    assert.equal((await verify(shop.origin, newVisitor())).isError, false);
   });
 });

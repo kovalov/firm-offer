@@ -3,8 +3,8 @@
 // The Worker runs in "wrangler dev --test-scheduled". trigger(nowMs) runs its scheduled
 // handler with scheduledTime = nowMs, so the tests choose the time of each run. A small key
 // server in this process plays a signing shop. Each test uses its own shop, so the counts of
-// one test do not depend on the other tests. The offers are live (expires_at in the future)
-// and have a delivery date in the past: the ledger records such an offer.
+// one test do not depend on the other tests. The ledger refuses a promise whose delivery date is
+// over, so the offers have a date in 2036, and the runs of the watchdog have a later time.
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -129,13 +129,13 @@ describe("the ledger watchdog", () => {
   test("the ledger shows no watchdog run before the first run", async () => {
     const shop = await testShop(worker, shops);
     const body = await shopLedger(worker, shop.origin);
-    assert.deepEqual(body.watchdog, { last_run_at: null });
+    assert.deepEqual(body.watchdog, { last_run_at: null, waiting: 0 });
   });
 
   test("marks a promise whose delivery date passed everywhere", async () => {
     const shop = await testShop(worker, shops);
-    const { id } = await shop.record("2026-12-10");
-    const result = await worker.trigger(Date.parse("2026-12-11T12:00:00.000Z"));
+    const { id } = await shop.record("2036-12-10");
+    const result = await worker.trigger(Date.parse("2036-12-11T12:00:00.000Z"));
     assert.equal(result.outcome, "ok");
 
     const body = await shopLedger(worker, shop.origin);
@@ -145,7 +145,7 @@ describe("the ledger watchdog", () => {
     assert.equal(body.overdue, 1);
     assert.equal(body.kept, 0);
     assert.equal(body.broken, 0);
-    assert.deepEqual(body.watchdog, { last_run_at: "2026-12-11T12:00:00.000Z" });
+    assert.deepEqual(body.watchdog, { last_run_at: "2036-12-11T12:00:00.000Z", waiting: 0 });
 
     const entries = await allEntries(worker);
     const last = entries.at(-1).body;
@@ -160,22 +160,22 @@ describe("the ledger watchdog", () => {
 
   test("does not mark a promise before its date ended in UTC-12", async () => {
     const shop = await testShop(worker, shops);
-    const { id } = await shop.record("2026-12-12");
-    await worker.trigger(Date.parse("2026-12-13T11:59:59.999Z"));
+    const { id } = await shop.record("2036-12-12");
+    await worker.trigger(Date.parse("2036-12-13T11:59:59.999Z"));
     assert.equal((await shop.promise(id)).outcome, null);
   });
 
   test("does not mark a promise with a delivery date in the future", async () => {
     const shop = await testShop(worker, shops);
-    const { id } = await shop.record("2027-06-01");
-    await worker.trigger(Date.parse("2026-12-20T12:00:00Z"));
+    const { id } = await shop.record("2037-06-01");
+    await worker.trigger(Date.parse("2036-12-20T12:00:00Z"));
     assert.equal((await shop.promise(id)).outcome, null);
   });
 
   test("a second run at the same time adds no chain entry", async () => {
     const shop = await testShop(worker, shops);
-    await shop.record("2026-12-14");
-    const time = Date.parse("2026-12-15T13:00:00Z");
+    await shop.record("2036-12-14");
+    const time = Date.parse("2036-12-15T13:00:00Z");
     await worker.trigger(time);
     const once = (await allEntries(worker)).length;
     await worker.trigger(time);
@@ -185,14 +185,14 @@ describe("the ledger watchdog", () => {
 
   test("keeps a signed outcome, and a signed answer replaces the mark of the watchdog", async () => {
     const shop = await testShop(worker, shops);
-    const kept = await shop.record("2026-12-16");
-    const marked = await shop.record("2026-12-16");
+    const kept = await shop.record("2036-12-16");
+    const marked = await shop.record("2036-12-16");
     const reservation = await post(worker, "/ledger/answers", {
       answer: await shop.answer(kept.statement, { kind: "reservation", reservation_id: "RSV-WATCH001" }),
     });
     assert.equal(reservation.status, 200, await reservation.clone().text());
 
-    await worker.trigger(Date.parse("2026-12-17T12:00:00Z"));
+    await worker.trigger(Date.parse("2036-12-17T12:00:00Z"));
     assert.equal((await shop.promise(kept.id)).outcome, "kept");
     assert.equal((await shop.promise(marked.id)).outcome, "overdue_unknown");
 
@@ -206,12 +206,12 @@ describe("the ledger watchdog", () => {
   });
 
   test("does not mark a demo record without an outcome", async () => {
-    const statement = { ...offerFor(DEMO_VOLTA, "2026-12-01"), ref: "DEMWATCH1" };
+    const statement = { ...offerFor(DEMO_VOLTA, "2036-12-01"), ref: "DEMWATCH1" };
     delete statement.city;
     await worker.query(
       `INSERT INTO promises (shop, ref, statement, signature, recorded_at, demo) VALUES ('${DEMO_VOLTA}', 'DEMWATCH1', '${JSON.stringify(statement)}', '', '2026-11-30T10:00:00.000Z', 1)`,
     );
-    await worker.trigger(Date.parse("2030-01-01T00:00:00Z"));
+    await worker.trigger(Date.parse("2040-01-01T00:00:00Z"));
     const [row] = await worker.query("SELECT outcome FROM promises WHERE ref = 'DEMWATCH1'");
     assert.equal(row.outcome, null);
     await assertChainValid(worker);
@@ -220,7 +220,7 @@ describe("the ledger watchdog", () => {
   test("keeps the demo records of the operator", async () => {
     await worker.runFile(SEED_FILE);
     const before = await shopLedger(worker, DEMO_VOLTA);
-    await worker.trigger(Date.parse("2030-01-01T00:00:00Z"));
+    await worker.trigger(Date.parse("2040-01-01T00:00:00Z"));
     const after = await shopLedger(worker, DEMO_VOLTA);
     assert.deepEqual(after.demo, before.demo);
     assert.deepEqual(
@@ -232,8 +232,8 @@ describe("the ledger watchdog", () => {
 
   test("keeps the chain valid when a record and a run come at the same time", async () => {
     const shop = await testShop(worker, shops);
-    await shop.record("2026-12-18");
-    await Promise.all([shop.record("2026-12-18"), worker.trigger(Date.parse("2031-01-01T00:00:00Z"))]);
+    await shop.record("2036-12-18");
+    await Promise.all([shop.record("2036-12-18"), worker.trigger(Date.parse("2041-01-01T00:00:00Z"))]);
     await assertChainValid(worker);
   });
 });
@@ -254,8 +254,8 @@ describe("the watchdog batch", () => {
   test("marks at most 3 promises in one run, the oldest first, and the rest in the next runs", async () => {
     const shop = await testShop(worker, shops);
     const ids = [];
-    for (let index = 0; index < 7; index += 1) ids.push((await shop.record("2026-12-01")).id);
-    const time = Date.parse("2026-12-10T00:00:00Z");
+    for (let index = 0; index < 7; index += 1) ids.push((await shop.record("2036-12-01")).id);
+    const time = Date.parse("2036-12-10T00:00:00Z");
 
     await worker.trigger(time);
     let body = await shopLedger(worker, shop.origin);
@@ -270,15 +270,51 @@ describe("the watchdog batch", () => {
     await assertChainValid(worker);
   });
 
+  test("the promises of one shop do not delay the marks of another shop", async () => {
+    const [busy, quiet] = [await testShop(worker, shops), await testShop(worker, shops)];
+    for (let index = 0; index < 5; index += 1) await busy.record("2036-12-02");
+    const { id } = await quiet.record("2036-12-02");
+    await worker.trigger(Date.parse("2036-12-10T00:00:00Z"));
+    assert.equal((await quiet.promise(id)).outcome, "overdue_unknown");
+    assert.equal((await shopLedger(worker, busy.origin)).overdue, 2);
+    await worker.trigger(Date.parse("2036-12-10T01:00:00Z"));
+    assert.equal((await shopLedger(worker, busy.origin)).overdue, 5);
+  });
+
+  test("three shops with many older promises do not delay the mark of a fourth shop", async () => {
+    const busy = [];
+    for (let index = 0; index < 3; index += 1) busy.push(await testShop(worker, shops));
+    for (const shop of busy) for (let index = 0; index < 4; index += 1) await shop.record("2036-12-02");
+    const quiet = await testShop(worker, shops);
+    const { id } = await quiet.record("2036-12-02");
+    for (const hour of ["01", "02"]) await worker.trigger(Date.parse(`2036-12-10T${hour}:00:00Z`));
+    assert.equal((await quiet.promise(id)).outcome, "overdue_unknown");
+    for (const hour of ["03", "04", "05"]) await worker.trigger(Date.parse(`2036-12-10T${hour}:00:00Z`));
+    for (const shop of busy) assert.equal((await shopLedger(worker, shop.origin)).overdue, 4);
+  });
+
+  test("the ledger says how many promises of the shop wait for a mark", async () => {
+    const shop = await testShop(worker, shops);
+    const ids = [];
+    for (let index = 0; index < 3; index += 1) ids.push((await shop.record("2036-12-02")).id);
+    assert.equal((await shopLedger(worker, shop.origin)).watchdog.waiting, 0);
+    // Time passes: the delivery dates of two promises are over now.
+    await worker.query(`UPDATE promises SET statement = json_set(statement, '$.delivery_date', '2026-12-01') WHERE id IN (${ids[0]}, ${ids[1]})`);
+    assert.equal((await shopLedger(worker, shop.origin)).watchdog.waiting, 2);
+    await worker.trigger(Date.parse("2026-12-10T00:00:00Z"));
+    const body = await shopLedger(worker, shop.origin);
+    assert.deepEqual([body.watchdog.waiting, body.overdue], [0, 2]);
+  });
+
   // The same gap as a deploy of the Worker before "wrangler d1 migrations apply" adds 0004.
   test("without the table watchdog_runs, the ledger still answers and the run still marks", async () => {
     const shop = await testShop(worker, shops);
-    const { id } = await shop.record("2026-12-01");
+    const { id } = await shop.record("2036-12-01");
     await worker.query("DROP TABLE watchdog_runs");
     const response = await fetch(`${worker.origin}/ledger/promises?shop=${encodeURIComponent(shop.origin)}`);
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).watchdog, { last_run_at: null });
-    const result = await worker.trigger(Date.parse("2026-12-10T00:00:00Z"));
+    assert.deepEqual((await response.json()).watchdog, { last_run_at: null, waiting: 0 });
+    const result = await worker.trigger(Date.parse("2036-12-10T00:00:00Z"));
     assert.equal(result.outcome, "ok");
     assert.equal((await shop.promise(id)).outcome, "overdue_unknown");
   });
@@ -297,7 +333,7 @@ describe("the watchdog without the database tables", () => {
 
   test("ends the run without an exception, and the Worker still answers", async () => {
     // A handler that throws gives the outcome "exception" on the local scheduled route.
-    const result = await worker.trigger(Date.parse("2026-12-20T00:00:00Z"));
+    const result = await worker.trigger(Date.parse("2036-12-20T00:00:00Z"));
     assert.equal(result.outcome, "ok");
     const response = await fetch(`${worker.origin}/not-a-route`);
     assert.equal(response.status, 404);
@@ -306,7 +342,7 @@ describe("the watchdog without the database tables", () => {
   test("a run that fails does not write the time of the last run", async () => {
     // Only the table watchdog_runs exists: the SELECT on promises fails.
     await worker.query("CREATE TABLE watchdog_runs (id INTEGER PRIMARY KEY CHECK (id = 1), last_run_at TEXT NOT NULL, last_marked INTEGER NOT NULL)");
-    const result = await worker.trigger(Date.parse("2026-12-20T00:00:00Z"));
+    const result = await worker.trigger(Date.parse("2036-12-20T00:00:00Z"));
     assert.equal(result.outcome, "ok");
     assert.deepEqual(await worker.query("SELECT * FROM watchdog_runs"), []);
   });
@@ -335,9 +371,9 @@ describe("scripts/verify-ledger.mjs after a watchdog mark", () => {
 
   test("the script checks a ledger with a watchdog mark and gives OK", async () => {
     const shop = await testShop(worker, shops);
-    const { id } = await shop.record("2026-12-01");
-    await shop.record("2027-06-01");
-    await worker.trigger(Date.parse("2026-12-10T00:00:00Z"));
+    const { id } = await shop.record("2036-12-01");
+    await shop.record("2037-06-01");
+    await worker.trigger(Date.parse("2036-12-10T00:00:00Z"));
     assert.equal((await shop.promise(id)).outcome, "overdue_unknown");
 
     const result = await new Promise((resolve) => {

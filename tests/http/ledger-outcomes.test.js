@@ -47,7 +47,7 @@ function offerFor(shop, overrides = {}) {
     item: { id: "sx-200", title: "Sonar SX-200" },
     price: { amount_minor: 18900, currency: "EUR" },
     city: "Lviv",
-    delivery_date: "2026-12-22",
+    delivery_date: "2036-12-22",
     issued_at: new Date(now - MINUTE_MS).toISOString(),
     expires_at: new Date(now + 29 * MINUTE_MS).toISOString(),
     alternative: null,
@@ -241,7 +241,7 @@ describe("signed outcomes and the ledger chain", () => {
       ["too old", (await lateRecord({ expiredMinutes: 24 * 60 + 1 })).body],
     ];
     const at = (time) => ({ kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(time).toISOString() });
-    for (const [name, offset] of [["at the expiry", 0], ["after the expiry", MINUTE_MS], ["before the offer", -31 * MINUTE_MS]]) {
+    for (const [name, offset] of [["at the expiry", 0], ["after the expiry", MINUTE_MS], ["before the offer", -36 * MINUTE_MS]]) {
       const { statement, body } = await lateRecord();
       refused.push([name, { ...body, answer: await answer(statement, at(Date.parse(statement.expires_at) + offset)) }]);
     }
@@ -280,7 +280,7 @@ describe("signed outcomes and the ledger chain", () => {
     };
     const size = (await allEntries(worker)).length;
     assert.deepEqual(await again({ price: { amount_minor: 19900, currency: "EUR" } }), { id, duplicate: true, other_terms: true });
-    assert.deepEqual(await again({ delivery_date: "2026-12-23" }), { id, duplicate: true, other_terms: true });
+    assert.deepEqual(await again({ delivery_date: "2036-12-23" }), { id, duplicate: true, other_terms: true });
     assert.deepEqual(await again({ item: { id: "halo-h3", title: "Halo H3" } }), { id, duplicate: true, other_terms: true });
     // The same terms again are a normal repeat, also with a later issued_at, with the same end
     // in the other time form, with a new title, or with a field that a shop adds.
@@ -331,7 +331,7 @@ describe("signed outcomes and the ledger chain", () => {
     assert.deepEqual(await missing.json(), { error: "promise_not_found" });
 
     const future = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.now() + 10 * MINUTE_MS).toISOString() });
-    const early = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.parse(statement.issued_at) - MINUTE_MS).toISOString() });
+    const early = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.parse(statement.issued_at) - 6 * MINUTE_MS).toISOString() });
     for (const bad of [future, early]) {
       const response = await post(worker, "/ledger/answers", { answer: bad });
       assert.equal(response.status, 422);
@@ -341,6 +341,45 @@ describe("signed outcomes and the ledger chain", () => {
     for (const body of [{}, { answer: "text" }, { envelope: {} }]) {
       assert.equal((await post(worker, "/ledger/answers", body)).status, 400, JSON.stringify(body));
     }
+  });
+
+  test("an offer from the future is refused, and the ledger takes an answer from the shop's clock error", async () => {
+    const at = (minutes) => ({
+      issued_at: new Date(Date.now() + minutes * MINUTE_MS).toISOString(),
+      expires_at: new Date(Date.now() + (minutes + 30) * MINUTE_MS).toISOString(),
+    });
+    for (const minutes of [6, 24 * 60]) {
+      const envelope = await signStatement(offerFor(shop.origin, at(minutes)), shop.jwk, "k1");
+      const response = await post(worker, "/ledger/promises", { envelope });
+      assert.equal(response.status, 422, `${minutes} minutes`);
+      assert.deepEqual(await response.json(), { error: "bad_offer_time" });
+    }
+    // The page can send the record again when the offer started. The early refusal still counts.
+    const started = offerFor(shop.origin, at(-1));
+    const early = await answer(started, { kind: "reservation_refused", reason: "out_of_stock", answered_at: new Date(Date.now() - 25 * MINUTE_MS).toISOString() });
+    const late = await post(worker, "/ledger/promises", { envelope: await signStatement(started, shop.jwk, "k1"), answer: early });
+    assert.equal((await late.json()).outcome, "broken");
+    const { id, statement } = await recorded(at(4));
+    const refusal = await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" });
+    assert.deepEqual(await (await post(worker, "/ledger/answers", { answer: refusal })).json(), { id, outcome: "broken", changed: true });
+  });
+
+  test("a promise whose delivery date is over everywhere needs an answer that gives an outcome", async () => {
+    const day = (hours) => new Date(Date.now() - hours * 60 * MINUTE_MS).toISOString().slice(0, 10);
+    const over = offerFor(shop.origin, { delivery_date: day(36) });
+    const envelope = await signStatement(over, shop.jwk, "k1");
+    const refused = await post(worker, "/ledger/promises", { envelope });
+    assert.equal(refused.status, 422);
+    assert.deepEqual(await refused.json(), { error: "delivery_date_passed" });
+    const reservation = await answer(over, { kind: "reservation", reservation_id: "RSV-OVER" });
+    const taken = await post(worker, "/ledger/promises", { envelope, answer: reservation });
+    assert.equal(taken.status, 201);
+    const { id, outcome } = await taken.json();
+    assert.equal(outcome, "kept");
+    // The ledger knows this promise, so a repeat is a duplicate.
+    assert.deepEqual(await (await post(worker, "/ledger/promises", { envelope })).json(), { id, duplicate: true });
+    // In UTC-12 this date did not end yet.
+    await recorded({ delivery_date: day(12) });
   });
 
   test("an answer of another shop for this ref finds no promise", async () => {

@@ -59,7 +59,7 @@ describe("scripts/verify-ledger.mjs", () => {
       const now = Date.now();
       const statement = {
         v: 1, kind: "offer", ref: newRef(), shop: shop.origin, item: { id: "sx-200", title: "Sonar SX-200" },
-        price: { amount_minor: 18900, currency: "EUR" }, city: "Kyiv", delivery_date: "2026-12-22",
+        price: { amount_minor: 18900, currency: "EUR" }, city: "Kyiv", delivery_date: "2036-12-22",
         issued_at: new Date(now - MINUTE_MS).toISOString(), expires_at: new Date(now + 29 * MINUTE_MS).toISOString(), alternative: null,
       };
       const envelope = await signStatement(statement, shop.jwk, "k1");
@@ -241,7 +241,7 @@ describe("scripts/verify-ledger.mjs with a demo item", () => {
     const now = Date.now();
     const statement = {
       v: 1, kind: "offer", ref: newRef(), shop: shop.origin, item: { id: "echo-mini", title: "Echo Mini (demo: last unit)" },
-      price: { amount_minor: 7900, currency: "EUR" }, city: "Kyiv", delivery_date: "2026-12-22",
+      price: { amount_minor: 7900, currency: "EUR" }, city: "Kyiv", delivery_date: "2036-12-22",
       issued_at: new Date(now - MINUTE_MS).toISOString(), expires_at: new Date(now + 29 * MINUTE_MS).toISOString(), alternative: null,
     };
     const envelope = await signStatement(statement, shop.jwk, "k1");
