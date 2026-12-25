@@ -34,7 +34,7 @@
 // "FAIL: <reason>" (exit code 1).
 //
 // What the script cannot find: a false delivery date (the shop reports it, and nobody else
-// confirms it), a change that the operator made before anybody saved a checkpoint, and a
+// confirms it), a mark of the watchdog that came too early, a change that the operator made before anybody saved a checkpoint, and a
 // promise of a shop that has no entry in the chain. It compares each promise only for the 50 newest promises of a shop (the API gives no more), and the counts
 // for all of them. The reads are not one snapshot: when the comparison fails or the checkpoint
 // does not cover the last entries, the script reads everything again once, because a new

@@ -51,7 +51,7 @@ function outcomeBody(seq, promiseId, outcome, shop = VOLTA, source = "signed_ans
     source,
     answered_at: source === "demo" ? null : "2026-12-18T10:05:00.000Z",
     evidence_sha256: source === "demo" ? null : "b".repeat(64),
-    recorded_at: "2026-12-18T10:06:00.000Z",
+    recorded_at: "2026-12-18T10:45:00.000Z",
   };
 }
 
@@ -156,6 +156,14 @@ test("verifyChain refuses an outcome that the rules of the ledger do not allow",
     ["the same after a mark", [signed, mark(2), at(3, "kept", "05"), at(4, "broken", "04")]],
   ];
   for (const [name, bodies] of allowed) assert.equal((await verifyChain(await chain(bodies))).ok, true, name);
+});
+
+test("verifyChain refuses an answer with a time more than 5 minutes after its record", async () => {
+  for (const [answeredAt, ok] of [["2026-12-18T10:20:00.000Z", true], ["2026-12-18T10:20:00.001Z", false]]) {
+    const answer = { ...outcomeBody(2, 1, "kept"), answered_at: answeredAt, recorded_at: "2026-12-18T10:15:00.000Z" };
+    const result = await verifyChain(await chain([promiseBody(1, 1), answer]));
+    assert.deepEqual([result.ok, result.reason], ok ? [true, undefined] : [false, "outcome_not_allowed"], answeredAt);
+  }
 });
 
 // The Worker decides with replaces() which outcome it writes. Both rules must agree.

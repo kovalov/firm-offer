@@ -62,9 +62,11 @@ function outcomeMatches(body, promise) {
   return body.source === "watchdog" && !promise.demo && promise.deliveredOn === null;
 }
 
-// The order of the outcomes of one promise. These are the rules of the Worker (replaces in
-// worker/src/ledger-chain-store.js, outcomeFor in worker/src/ledger.js), so a chain that breaks
-// them was not written by the Worker.
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+// The order and the times of the outcomes of one promise. These are the rules of the Worker
+// (replaces in worker/src/ledger-chain-store.js, outcomeFor and answerTimeOk in
+// worker/src/ledger.js), so a chain that breaks them was not written by the Worker.
 function outcomeAllowed(body, promise) {
   const { last } = promise;
   if (body.source === "watchdog") return body.outcome === "overdue_unknown" && last === null;
@@ -72,7 +74,7 @@ function outcomeAllowed(body, promise) {
   if (body.source === "demo") return last === null;
   // An answer without a time gives NaN, and each comparison with NaN is false.
   const at = Date.parse(body.answered_at);
-  if (!(at < promise.expiresAt)) return false;
+  if (!(at < promise.expiresAt && at <= Date.parse(body.recorded_at) + CLOCK_SKEW_MS)) return false;
   if (last === null || last.source === "watchdog") return true;
   // A signed "broken" is final. It replaces a "kept" only with an earlier time.
   return last.outcome === "kept" && body.outcome === "broken" && at < last.at;
@@ -116,8 +118,8 @@ function isStockChange(body) {
  * outcome_mismatch (the outcome names another shop, a demo source on a signed promise, a
  * signed answer on a promise without a signature or without its evidence hash, or a watchdog
  * outcome on a demo promise or after a delivery), outcome_not_allowed (an unknown outcome, an
- * answer without a time or not before expires_at, or an outcome that cannot replace the earlier
- * one: a signed "broken" is final), delivery_before_promise, bad_delivery (the
+ * answer without a time, not before expires_at or from the future, or an outcome that
+ * cannot replace the earlier one: a signed "broken" is final), delivery_before_promise, bad_delivery (the
  * delivery names another shop, has the wrong source, a date that is not possible or no evidence
  * hash), duplicate_delivery (the first report is final), bad_stock_change (a demo_stock_change
  * without the source "demo-owner", an allowed level or its evidence hash).
