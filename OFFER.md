@@ -33,7 +33,7 @@ A statement is a JSON object with these fields:
 | `item` | object | `{ "id": string, "title": string }`. Both strings are not empty |
 | `city` | string | The delivery city that the buyer gave. Not empty |
 | `price` | object or null | For `"offer"`: `{ "amount_minor": integer > 0, "currency": "EUR" }`. The amount is in minor units (cents). The currency is three capital letters (ISO 4217). For `"out_of_stock"`: `null` |
-| `delivery_date` | string or null | For `"offer"`: the date by which the shop delivers, `YYYY-MM-DD`. For `"out_of_stock"`: `null` |
+| `delivery_date` | string or null | For `"offer"`: the date by which the shop delivers, `YYYY-MM-DD`. It MUST NOT be before the day of `issued_at` in the time zone UTC-12. For `"out_of_stock"`: `null` |
 | `issued_at` | string | The time of the signature, UTC: `YYYY-MM-DDTHH:MM:SSZ` or `YYYY-MM-DDTHH:MM:SS.mmmZ` |
 | `expires_at` | string | The end of the promise, in the same form. It MUST be later than `issued_at` |
 | `alternative` | object or null | Another item that the shop suggests, `{ "id", "title" }`, or `null` |
@@ -94,6 +94,8 @@ The shop sends the statement in an envelope:
 
 `kid` names the key in the shop's key file.
 
+The envelope MUST NOT be larger than 6 KB (6,144 bytes), counted as UTF-8 text from `JSON.stringify`. The ledger refuses a request over 8 KB with `payload_too_large`, and the request can also have the shop's signed answer to a reservation. A shop that wants to sign long terms can sign a link to them. The page [Check your shop](https://firm-offer.pages.dev/check-shop.html) tests the size. The check of section 6 has no size limit.
+
 ## 4. The public key
 
 The shop publishes its public keys as a JWK Set ([RFC 7517](https://www.rfc-editor.org/rfc/rfc7517)) at one fixed address on its own origin:
@@ -152,6 +154,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
 7. The current time MUST be before `expires_at`. If not, the reason is `expired`.
 8. `issued_at` MUST NOT be more than 5 minutes after the current time. If it is, the reason is `not_yet_valid`: the shop signed the offer with a time in the future. The 5 minutes allow for a small difference between two clocks.
+9. For `"offer"`, `delivery_date` MUST NOT be before the day of `issued_at` in the time zone UTC-12. If it is, the reason is `delivery_before_offer`: the signature is correct, but the promise cannot be true. `verifyEnvelope` in `shared/offer.js` does steps 1 to 8. `deliveryBeforeOffer` in the same file does this step.
 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
@@ -176,7 +179,7 @@ The comparison page gives each shop one of three states:
 | `out_of_stock` | The shop signed a statement that it has no stock |
 | `unconfirmed` | There is no valid signed offer for this request. The reason says why |
 
-The reasons of section 6, and nine reasons of the comparison page:
+The reasons of section 6, and ten reasons of the comparison page:
 
 | Reason | Meaning |
 |---|---|
@@ -186,9 +189,12 @@ The reasons of section 6, and nine reasons of the comparison page:
 | `too_many_requests` | The shop's code refused to sign: its action returned `ok: false` with this `code` |
 | `city_mismatch` | The signature is correct, but the offer is for another delivery city than the buyer asked for |
 | `item_mismatch` | The signature is correct, but the signed item does not match the product of the buyer's form |
+| `currency_mismatch` | The signature is correct, but the price is not in EUR. The page compares only prices in EUR, so the buyer cannot record this offer from the page |
 | `not_asked` | The assistant did not ask this shop, and the buyer sent the request with the form |
 | `consent_declined` | The buyer did not allow the page to ask this shop |
 | `skipped_by_runtime` | The runtime did not call the shop, for example because of its call limit |
+
+After a confirmed offer, the shop can sign a refusal to reserve it (section 8). When the reason is `out_of_stock` or `not_found`, the page shows "Confirmed, then refused" and puts the row under the good offers. The buyer can still record the promise.
 
 `unconfirmed` is not an accusation. It means only that the page cannot show a promise.
 

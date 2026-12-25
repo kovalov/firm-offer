@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { mergeOptionRows, optionLabel, pickOption, rankRows, setMembers } from "../../shared/compare.js";
+import { mergeOptionRows, offerFault, optionLabel, pickOption, rankRows, setMembers, usableLimits } from "../../shared/compare.js";
 
 // Set FC_NUM_RUNS to run the properties more times, for example FC_NUM_RUNS=20000.
 const NUM_RUNS = Number(process.env.FC_NUM_RUNS ?? 300);
@@ -302,7 +302,7 @@ test("rankRows throws TypeError for a sparse array", () => {
 // Properties
 
 const SHOPS = ["https://a.example", "https://b.example", "https://c.example", "https://d.example", "https://e.example", "https://Z.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792"];
-const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "not_yet_valid", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
+const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "not_yet_valid", "wrong_shop", "city_mismatch", "item_mismatch", "currency_mismatch", "delivery_before_offer", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
 
 // Dates from a short range, so equal dates and dates near the deadline are frequent.
 const dateArb = fc.integer({ min: 1, max: 9 }).map((day) => `2026-12-0${day}`);
@@ -821,4 +821,29 @@ test("mergeOptionRows keeps the row when the round row has an empty option list"
   const { rows, kept } = mergeOptionRows(previous, round, NO_LIMITS, new Set());
   assert.equal(rows.get(SHOP_A), previous.get(SHOP_A));
   assert.ok(kept.includes(SHOP_A));
+});
+
+// Limits, currency and a refused reservation
+
+test("usableLimits drops only the limit that the rule cannot use", () => {
+  const good = { deadline: "2026-12-04", maxPriceMinor: 300000 };
+  assert.deepEqual(usableLimits(good), { limits: good, dropped: [] });
+  assert.deepEqual(usableLimits({ ...good, maxPriceMinor: 99999999999999 * 100 }), { limits: { ...good, maxPriceMinor: null }, dropped: ["maxPriceMinor"] });
+  assert.deepEqual(usableLimits({ ...good, deadline: "2026-02-30" }), { limits: { ...good, deadline: null }, dropped: ["deadline"] });
+  assert.deepEqual(usableLimits(NO_LIMITS), { limits: NO_LIMITS, dropped: [] });
+});
+
+test("offerFault names an offer in another currency and a delivery before the offer", () => {
+  assert.equal(offerFault(statement(SHOP_A)), null);
+  assert.equal(offerFault(statement(SHOP_A, { price: { amount_minor: 18900, currency: "JPY" } })), "currency_mismatch");
+  assert.equal(offerFault(statement(SHOP_A, { delivery_date: "2026-01-12" })), "delivery_before_offer");
+  assert.equal(offerFault(statement(SHOP_A, { kind: "out_of_stock", price: null, delivery_date: null })), null);
+});
+
+test("an offer that the shop refused to reserve is under the good offers and stays recordable", () => {
+  const refused = { ...confirmed(SHOP_A, 5000, "2026-12-02"), refused: "out_of_stock" };
+  const ranked = rankRows([refused, confirmed(SHOP_B, 18900, "2026-12-04"), confirmed(SHOP_C, 99900, "2026-12-04")], { deadline: null, maxPriceMinor: 20000 });
+  assert.deepEqual(summary(ranked), [[SHOP_B, 1, null], [SHOP_C, 2, "over_max_price"], [SHOP_A, 3, null]]);
+  assert.equal(ranked[2].state, "confirmed");
+  assert.equal(ranked[2].refused, "out_of_stock");
 });

@@ -23,6 +23,7 @@ const REASONS = {
   bad_signature: "The signature does not match the offer. The offer was changed, or another key signed it.",
   wrong_shop: "The offer is signed for another shop, or it does not name a shop site.",
   expired: "The signature is valid, but the offer expired. The shop no longer promises these terms.",
+  delivery_before_offer: "The signature is valid, but the shop signed a delivery date before the day of the offer. The promise cannot be true.",
   not_yet_valid: "The signature is valid, but the shop signed the offer with a time in the future. It is not a promise yet.",
 };
 
@@ -113,7 +114,21 @@ function addRow(term, value, { code = false, href } = {}) {
   details.append(dt, dd);
 }
 
-function show(result) {
+// The end of a shown offer changes the result while the page stays open. An interval, not one
+// long timeout: a browser fires a timeout of more than 24.8 days at once.
+let endWatch = null;
+
+function watchEnd(result, checkedAt) {
+  clearInterval(endWatch);
+  if (result.state !== "confirmed" && result.state !== "out_of_stock") return;
+  endWatch = setInterval(() => {
+    if (Date.parse(result.statement.expires_at) > Date.now()) return;
+    keepForgeInPlace(() => show({ ...result, state: "unconfirmed", reason: "expired" }, checkedAt));
+  }, 1000);
+}
+
+function show(result, checkedAt) {
+  watchEnd(result, checkedAt);
   const key = result.state === "unconfirmed" && result.reason === "expired" ? "expired" : result.state;
   section.hidden = false;
   section.dataset.state = key;
@@ -138,6 +153,7 @@ function show(result) {
     addRow("Signed at", formatTime(statement.issued_at));
     addRow("Valid until", formatTime(statement.expires_at));
   }
+  if (statement) addRow("Checked at", formatTime(checkedAt.toISOString()));
   if (result.ref) addRow("Offer code", result.ref, { code: true });
   if (result.key) addRow("Shop key", `${result.key.kid}: ${result.key.x}`, { code: true });
   if (result.keyUrl) addRow("Key address", result.keyUrl, { href: result.keyUrl });
@@ -193,12 +209,14 @@ function keepForgeInPlace(change) {
 
 async function checkInput() {
   running = true;
+  clearInterval(endWatch);
   button.disabled = true;
   section.setAttribute("aria-busy", "true");
   try {
     const parsed = parseOfferInput(input.value, { allowLocalHttp });
-    const result = await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: new Date(), allowLocalHttp });
-    keepForgeInPlace(() => show(result));
+    const checkedAt = new Date();
+    const result = await checkOffer(parsed, { readOffer, readKeys: readShopKeys, now: checkedAt, allowLocalHttp });
+    keepForgeInPlace(() => show(result, checkedAt));
     return result;
   } finally {
     section.removeAttribute("aria-busy");

@@ -26,7 +26,8 @@ import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
-import { mergeOptionRows } from "./shared/compare.js";
+import { mergeOptionRows, usableLimits } from "./shared/compare.js";
+import { reservationState } from "./shared/reservation-result.js";
 import { showLedgerCounts } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { cityInText } from "./shared/request-match.js";
@@ -93,6 +94,11 @@ function withoutProducts(text) {
   return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![^\\p{L}\\p{N}]{1,3}\\p{N})${NAME_END}`, "giu"), "item"), text);
 }
 
+// What the status line says about a limit that the comparison rule cannot use.
+const DROPPED_LIMITS = {
+  deadline: "The page did not use your date, because it is not a real date.",
+  maxPriceMinor: "The page did not use your maximum price, because the number is too large.",
+};
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
 const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
@@ -182,6 +188,8 @@ async function start() {
   // The request and the limits of the table that the page shows now.
   let shownRequest = null;
   let shownLimits = { deadline: null, maxPriceMinor: null };
+  // The names of the limits of that table that the comparison rule cannot use.
+  let droppedLimits = [];
   // The text of the main agent's answer in this message.
   let answer = null;
   // True when an agent of this page got the message about the free allowance in this message.
@@ -192,6 +200,12 @@ async function start() {
   // buyer reserved still shows the reservation. One reservation is open at a time.
   const reservations = new Map();
   let reserving = false;
+  // The offers that the shop refused with a signed answer: ref -> reason. A later check of the
+  // same offer must not show it as a good offer again.
+  const refusals = new Map();
+  const withRefusals = (rows) => new Map([...rows].map(([origin, row]) => [
+    origin, row.state === "confirmed" && refusals.has(row.ref) ? { ...row, refused: refusals.get(row.ref) } : row,
+  ]));
   // The refs of reserved or pending rows whose offer expired (expireRow).
   const expiredKept = new Set();
   const resultRows = results.querySelector("#results-rows");
@@ -222,13 +236,14 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = await resolveRefs(refs, shops, gate, { options: round === 2, request: compared });
+    const rows = withRefusals(await resolveRefs(refs, shops, gate, { options: round === 2, request: compared }));
     if (rows.size > 0 && started === message && round === 2 && !request && !sameOffers(roundBase, rows)) {
       // The buyer typed the request for delivery options, and the table shows other offers or
       // none. So these rows make a new table, with one option for each shop that has a set.
       const fresh = new Map([...rows].map(([origin, { options, ...row }]) => [origin, row]));
       shownRequest = { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: null, maxPriceMinor: null };
+      droppedLimits = [];
       const merged = mergeOptionRows(fresh, rows, shownLimits, new Set());
       shownKey = key;
       showTable(merged.rows);
@@ -256,6 +271,7 @@ async function start() {
     if (rows.size > 0 && started === message) {
       shownRequest = request ?? { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
       shownLimits = { deadline: shownRequest.deadline, maxPriceMinor: shownRequest.maxPriceMinor };
+      droppedLimits = [];
       shownKey = key;
       showTable(rows);
     }
@@ -303,16 +319,14 @@ async function start() {
 
   // Order and draw these rows with the limits of the shown request.
   function showTable(rows) {
-    // A page limit that rankRows refuses is a fault of this page: show the rows without it.
-    try {
-      shownRanked = rankResults(rows, shownLimits);
-    } catch (error) {
-      console.warn("The comparison rule refused the limits", error);
-      shownLimits = { deadline: null, maxPriceMinor: null };
-      shownRanked = rankResults(rows, shownLimits);
-    }
+    // The form accepts no limit that the rule refuses. If one comes here, the other limit stays.
+    const { limits, dropped } = usableLimits(shownLimits);
+    shownLimits = limits;
+    if (dropped.length > 0) droppedLimits = dropped;
+    shownRanked = rankResults(rows, shownLimits);
     shownRows = rows;
     renderResults(results, shownRanked, shownRequest, { onExpire: expireRow });
+    for (const name of droppedLimits) results.querySelector("#results-status").append(` ${DROPPED_LIMITS[name]}`);
     redrawReserve();
     ledger.tableChanged();
     updateOptionsButton();
@@ -393,8 +407,13 @@ async function start() {
     showTable(new Map(shownRows).set(shop, {
       shop: row.shop, state: "unconfirmed", reason: "expired", ref: row.ref, item: row.statement.item, city: row.statement.city,
     }));
-    // An explanation that the model wrote for the old table can call the offer firm. Show
-    // the code's summary of the rows instead (a text that is not a string gives it).
+    summarizeAgain();
+  }
+
+  // An explanation that the model wrote for the old table can call an offer firm that expired or
+  // that the shop refused. Show the code's summary of the rows instead (a text that is not a
+  // string gives it).
+  function summarizeAgain() {
     const explanation = results.querySelector("#results-explanation");
     if (!explanation.hidden) {
       const summary = guardExplanation(null, shownRanked);
@@ -499,10 +518,17 @@ async function start() {
     // No await before reserveOffer: the browser opens the shop's window only in the click.
     const reservation = reserveOffer(row.shop, ref);
     redrawReserve();
-    reservation.then((result) => {
-      reservations.set(ref, result.reserved
-        ? { status: "reserved", reservation_id: result.reservation_id, deliveryLink: deliveryLink(row.shop, row.envelope?.statement) }
-        : { status: result.reason === "cancelled" ? "cancelled" : result.reason });
+    reservation.then(async (result) => {
+      // The signed answer decides, not the plain words of the shop's window.
+      const state = await reservationState(result, { shop: row.shop.origin, ref, keys: row.keys });
+      reservations.set(ref, state.status === "reserved" ? { ...state, deliveryLink: deliveryLink(row.shop, row.envelope?.statement) } : state);
+      if (state.refused) {
+        refusals.set(ref, state.refused);
+        if (shownRows.get(row.shop.origin)?.ref === ref) {
+          showTable(withRefusals(shownRows));
+          summarizeAgain();
+        }
+      }
       // The shop's signed answer goes to the ledger with the promise (ledger-panel.js).
       if (result.answer) ledger.answered(row, result.answer);
     }).finally(() => {

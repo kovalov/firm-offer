@@ -143,6 +143,10 @@ button { font: inherit; }
 /* The legend before the first request uses the same marks and colors. */
 :is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"] .state-word) { color: var(--confirmed); }
 :is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"]) .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); }
+/* A signed offer, then a signed refusal of the shop: no green row and no check mark. */
+#results-table tr[data-refused] { background: none; }
+#results-table tr[data-refused] [data-cell="state"] { color: var(--stock); white-space: normal; }
+#results-table tr[data-refused] [data-cell="state"] .state-word::before { content: "✕" / ""; color: inherit; background: none; border: 1.5px solid currentColor; }
 :is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"] .state-word) { color: var(--stock); }
 :is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"]) .state-word::before { content: "✕" / ""; border: 1.5px solid currentColor; }
 :is(#results-table tr[data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"] .state-word) { color: var(--unconfirmed); }

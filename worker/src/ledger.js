@@ -59,7 +59,7 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { signCheckpoint } from "../../shared/ledger-chain.js";
-import { CLOCK_SKEW_MS, DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
+import { CLOCK_SKEW_MS, DEMO_OWNER, deliveryResult, earliestOpenDate, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
@@ -451,7 +451,7 @@ function deliveryRefusal(report, promise, now) {
   const issuedAt = Date.parse(statement.issued_at);
   if (reportedAt > now + CLOCK_SKEW_MS || reportedAt < issuedAt) return "bad_report_time";
   // The day of the offer in the last time zone (UTC-12) is the first possible day.
-  const firstDate = new Date(issuedAt - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const firstDate = earliestOpenDate(issuedAt);
   if (report.delivered_on < firstDate) return "bad_delivery_date";
   // Only a demo item can have a delivery in the future: a visitor chooses its day.
   if (!demo && report.delivered_on > latestStartedDate(now)) return "bad_delivery_date";

@@ -69,6 +69,9 @@ const REASON_TEXT = {
   wrong_shop: "the offer came from a different shop",
   city_mismatch: "the signed offer is for another delivery city",
   item_mismatch: "the signed offer is for an item that does not match your product",
+  currency_mismatch: "the price is not in EUR",
+  delivery_before_offer: "the signed delivery date is before the day of the offer",
+  refused: "the shop refused the reservation",
   key_unavailable: "the key of the shop was not available",
   shop_unreachable: "the shop did not answer",
   not_asked: "the assistant did not ask this shop",
@@ -83,7 +86,7 @@ const FILTER_TEXT = {
 const pad = (n) => String(n).padStart(2, "0");
 
 function isVerified(row) {
-  return row.state === "confirmed" && hasUsableOffer(row);
+  return row.state === "confirmed" && !row.refused && hasUsableOffer(row);
 }
 
 /** All usual EUR text forms of a price in minor units, for example 420000 → "4,200.00", "4 200" and more. */
@@ -268,7 +271,7 @@ function summarize(rows) {
   }
   const unconfirmed = inGroup(3);
   if (unconfirmed.length > 0) {
-    const parts = unconfirmed.map((row) => `${shopLabel(row)} (${textFor(REASON_TEXT, row.reason, "the offer was not checked")})`);
+    const parts = unconfirmed.map((row) => `${shopLabel(row)} (${textFor(REASON_TEXT, row.refused ? "refused" : row.reason, "the offer was not checked")})`);
     sentences.push(`Not confirmed: ${parts.join(", ")}.`);
   }
   const outOfStock = inGroup(4);

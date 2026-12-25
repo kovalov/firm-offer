@@ -22,6 +22,8 @@ const REASONS = {
   wrong_shop: "The offer is signed for another shop.",
   city_mismatch: "The shop's signed offer is for another delivery city.",
   item_mismatch: "The shop's signed offer is for an item that does not match your product.",
+  currency_mismatch: "The shop signed a price in another currency. This page compares only prices in EUR.",
+  delivery_before_offer: "The shop signed a delivery date before the day of the offer, so the promise cannot be true.",
   key_unavailable: "The shop sent a signed offer, but the page found no public key of the shop to check it.",
   shop_unreachable: "The shop did not answer.",
   [NOT_ASKED]: "The assistant did not ask this shop.",
@@ -49,6 +51,11 @@ const FILTERS = {
   after_deadline: "The delivery is after the date you need.",
   over_max_price: "The price is over your maximum price.",
 };
+
+// A confirmed offer that the shop then refused to reserve. Both statements have a signature.
+const REFUSED_STATE = "Confirmed, then refused";
+const REFUSED_NOTE = "The shop signed this offer. Then it signed that it does not hold the item for you.";
+const UNSIGNED_NOTE = "The shop gave no signed answer that proves this reservation.";
 
 const STATES = {
   confirmed: "Confirmed",
@@ -208,7 +215,8 @@ function rowElement(row, request, openBadges = new Set()) {
   const state = cell("", { "data-cell": "state" });
   const word = document.createElement("span");
   word.className = "state-word";
-  word.textContent = STATES[row.state] ?? STATES.unconfirmed;
+  word.textContent = row.refused ? REFUSED_STATE : STATES[row.state] ?? STATES.unconfirmed;
+  if (row.refused) tr.dataset.refused = row.refused;
   state.append(word);
   tr.append(name, state);
 
@@ -217,7 +225,8 @@ function rowElement(row, request, openBadges = new Set()) {
     tr.dataset.ref = row.ref;
     // "Signature verified" goes in the note, under the countdown: the state, price and date
     // cells stay one line, also in the phone card.
-    const note = noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
+    // The time that is left on a refused offer does not help the buyer.
+    const note = row.refused ? cell(REFUSED_NOTE, { "data-cell": "note" }) : noteWithExpiry(FILTERS[row.filterReason], statement.expires_at);
     if (row.key) note.append(trustBadge(row, { open: openBadges.has(row.ref) }));
     if (row.optionCount) {
       tr.dataset.options = String(row.optionCount);
@@ -248,11 +257,20 @@ function rowElement(row, request, openBadges = new Set()) {
   return tr;
 }
 
+function reserveNote(status, text) {
+  const note = document.createElement("span");
+  note.className = "reserve-note";
+  note.dataset.status = status;
+  note.textContent = text;
+  return note;
+}
+
 /**
  * Fill the reserve cell of each confirmed row.
  *
  * body: the tbody of the result table.
- * reservations: Map ref -> { status, reservation_id?, deliveryLink? }. status is "pending",
+ * reservations: Map ref -> { status, reservation_id?, signed?, deliveryLink? }. signed says that
+ *   the shop's signed answer proves the reservation (reservation-result.js). status is "pending",
  *   "reserved" or a reason from RESERVE_NOTES. deliveryLink is the address where the buyer of a
  *   demo item can report its delivery (delivery-link.js).
  * busy: true while one reservation is open. Then every Reserve button is disabled, so
@@ -271,6 +289,7 @@ export function updateReserveCells(body, reservations, busy) {
     if (reservation?.status === "reserved") {
       tr.dataset.reserved = reservation.reservation_id;
       target.replaceChildren(document.createTextNode(`Reserved: ${reservation.reservation_id}`));
+      if (!reservation.signed) target.append(reserveNote("unsigned", UNSIGNED_NOTE));
       if (reservation.deliveryLink) {
         const link = document.createElement("a");
         link.className = "delivery-link";
@@ -287,14 +306,9 @@ export function updateReserveCells(body, reservations, busy) {
     button.textContent = "Reserve";
     button.dataset.action = "reserve";
     button.disabled = busy;
-    const parts = [button];
-    if (reservation) {
-      const note = document.createElement("span");
-      note.className = "reserve-note";
-      note.dataset.status = reservation.status;
-      note.textContent = RESERVE_NOTES[reservation.status] ?? RESERVE_NOTES.failed;
-      parts.push(note);
-    }
+    // The shop signed that it does not hold this offer: the buyer needs a new one.
+    const parts = tr.dataset.refused ? [] : [button];
+    if (reservation) parts.push(reserveNote(reservation.status, RESERVE_NOTES[reservation.status] ?? RESERVE_NOTES.failed));
     target.replaceChildren(...parts);
   }
 }
@@ -379,8 +393,9 @@ export function rowsForModel(rows) {
     rows: askedRows([...rows.values()]).map((row) => ({
       shop_name: row.shop.name,
       link: row.shop.origin,
-      state: row.state,
-      reason: row.state === "unconfirmed" ? row.reason : null,
+      // The model knows three states. A refused offer is not one to count on.
+      state: row.refused ? "unconfirmed" : row.state,
+      reason: row.refused ? "refused" : row.state === "unconfirmed" ? row.reason : null,
     })),
   };
 }

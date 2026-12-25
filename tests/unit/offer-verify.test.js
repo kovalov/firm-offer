@@ -309,3 +309,19 @@ test("checkOffer reports invalid input without a read", async () => {
   assert.deepEqual(result, { state: "invalid", reason: "bad_json", signatureValid: false });
   assert.deepEqual(readers.calls, []);
 });
+
+test("checkOffer does not confirm a delivery date before the day of the offer", async () => {
+  const check = async (changes) => {
+    const signed = await signStatement(offerStatement(changes), k1.privateJwk, "k1");
+    return checkOffer({ kind: "envelope", envelope: signed }, { ...shopReaders(), now: NOW });
+  };
+  const result = await check({ delivery_date: "2026-01-12" });
+  assert.equal(result.state, "unconfirmed");
+  assert.equal(result.reason, "delivery_before_offer");
+  // The signature is correct, so the page shows what the shop signed.
+  assert.equal(result.signatureValid, true);
+  assert.equal(result.statement.delivery_date, "2026-01-12");
+  // At 10:00 UTC on 1 December it is still 30 November in the zone UTC-12.
+  assert.equal((await check({ delivery_date: "2026-11-30" })).state, "confirmed");
+  assert.equal((await check({ delivery_date: "2026-11-29" })).reason, "delivery_before_offer");
+});

@@ -560,7 +560,7 @@ test("the summary for no rows is a text", () => {
 // Properties
 
 const SHOPS = ["https://a.example", "https://b.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792", "https://c.example"];
-const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "not_yet_valid", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
+const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "not_yet_valid", "wrong_shop", "city_mismatch", "item_mismatch", "currency_mismatch", "delivery_before_offer", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
 
 const dateArb = fc
   .tuple(fc.integer({ min: 2026, max: 2027 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
@@ -645,4 +645,19 @@ test("property: guardExplanation does not change the rows", async () => {
     }),
     { numRuns: NUM_RUNS },
   );
+});
+
+test("an offer that the shop refused to reserve is not a confirmed offer for the guard", () => {
+  const rows = rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "confirmed", refused: "out_of_stock", statement: statement(VOLTA) }], { deadline: null, maxPriceMinor: null });
+  const { text } = assertReplaced("Volta Audio is confirmed.", rows);
+  assert.equal(text, "The table shows the verified prices and dates. Not confirmed: Volta Audio (the shop refused the reservation).");
+  assertReplaced("Volta Audio asks for 189 euros.", rows);
+  assertKept("Volta Audio is not confirmed.", rows);
+});
+
+test("the summary explains another currency and a delivery before the offer", () => {
+  for (const [reason, words] of [["currency_mismatch", "the price is not in EUR"], ["delivery_before_offer", "the signed delivery date is before the day of the offer"]]) {
+    const rows = rankRows([{ shop: VOLTA, shopName: "Volta Audio", state: "unconfirmed", reason }], { deadline: null, maxPriceMinor: null });
+    assert.ok(assertReplaced("There are 99 reasons.", rows).text.includes(`Volta Audio (${words})`));
+  }
 });

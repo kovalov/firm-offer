@@ -136,6 +136,15 @@ describe("MCP tools verify_offer and list_shops", () => {
     assert.equal(answer.state, "confirmed");
   });
 
+  test("a delivery date before the day of the offer is not confirmed", async () => {
+    const statement = statementFor(shop.origin, { delivery_date: "2026-01-12" });
+    const answer = await verify(await signStatement(statement, shop.jwk, "k1"));
+    assert.equal(answer.state, "unconfirmed");
+    assert.equal(answer.reason, "delivery_before_offer");
+    assert.equal(answer.signature_valid, true);
+    assert.equal(answer.offer.delivery_date, "2026-01-12");
+  });
+
   test("a signed out_of_stock statement gives out_of_stock", async () => {
     const statement = statementFor(shop.origin, { kind: "out_of_stock", price: null, delivery_date: null, alternative: { id: "sx-100", title: "Sonar SX-100" } });
     const answer = await verify(await signStatement(statement, shop.jwk, "k1"));

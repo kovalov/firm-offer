@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { signStatement } from "../../shared/offer.js";
 import { canonicalJson } from "../../shared/canonical-json.js";
-import { STEPS, checkShop, parseShopAddress } from "../../shared/shop-check.js";
+import { MAX_ENVELOPE_BYTES, STEPS, checkShop, parseShopAddress } from "../../shared/shop-check.js";
 
 const SHOP = "https://shop.example";
 const NOW = new Date("2026-12-22T10:05:00.000Z");
@@ -265,4 +265,30 @@ test("a long text of the shop is cut to one short line", async () => {
   const { text } = (await checkShop(SHOP, shop({ actions }).options)).steps.offer;
   assert.ok(text.length < 500);
   assert.match(text, /"a bx/);
+});
+
+test("an offer that promises a delivery before the offer is a fault", async () => {
+  const result = await checkShop(SHOP, shop({ change: { delivery_date: "2026-01-12" } }).options);
+  assert.equal(result.steps.signature.code, "signature_delivery");
+  assert.equal(result.ready, false);
+});
+
+test("an offer in another currency is a warning: this site compares only prices in EUR", async () => {
+  const result = await checkShop(SHOP, shop({ change: { price: { amount_minor: 18900, currency: "USD" } } }).options);
+  assert.equal(result.steps.signature.state, "warn");
+  assert.equal(result.steps.signature.code, "signature_currency");
+  assert.doesNotMatch(result.steps.signature.text, /as Confirmed/);
+  assert.equal(result.ready, true);
+});
+
+test("an offer over the size limit of OFFER.md is a fault, and the size counts bytes", async () => {
+  const size = (envelope) => new TextEncoder().encode(JSON.stringify(envelope)).length;
+  const base = shop({ change: { terms_text: "" } });
+  await checkShop(SHOP, base.options);
+  const room = MAX_ENVELOPE_BYTES - size([...base.offers.values()][0]);
+  for (const [terms_text, code] of [["x".repeat(room), "signature_ok"], ["x".repeat(room + 1), "signature_too_large"], ["\u20ac".repeat(Math.ceil((room + 1) / 3)), "signature_too_large"]]) {
+    const result = await checkShop(SHOP, shop({ change: { terms_text } }).options);
+    assert.equal(result.steps.signature.code, code);
+  }
+  assert.equal(MAX_ENVELOPE_BYTES, 6 * 1024);
 });

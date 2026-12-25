@@ -1,13 +1,14 @@
 // Comparison rule: the order of the rows in the result table.
 // This module is pure. It runs in the browser, in Pages Functions and in Node.
 
-import { OFFER_TERMS } from "./offer.js";
+import { OFFER_TERMS, deliveryBeforeOffer } from "./offer.js";
 
 /**
  * @typedef {object} RowResult
  * @property {string} shop  The origin of the shop, for example "https://voltaudio-shop.pages.dev".
  * @property {"confirmed" | "unconfirmed" | "out_of_stock"} state
  * @property {string} [reason]  The reason for "unconfirmed", from the contract.
+ * @property {string} [refused]  The reason of the shop's signed refusal to reserve a confirmed offer.
  * @property {object} [statement]  The verified statement for "confirmed" and "out_of_stock".
  *
  * A RowResult is the result of verifyEnvelope plus the shop origin. The rows of one
@@ -17,6 +18,8 @@ import { OFFER_TERMS } from "./offer.js";
  * @typedef {RowResult & { group: 1 | 2 | 3 | 4, filterReason?: "after_deadline" | "over_max_price" }} RankedRow
  */
 
+// The currency of the buyer's maximum price.
+export const CURRENCY = "EUR";
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Return true for a "YYYY-MM-DD" text that names a real calendar date. */
@@ -40,17 +43,43 @@ export function hasUsableOffer(row) {
   const amount = statement.price.amount_minor;
   // The buyer's max price is in EUR. A price in another currency cannot be compared.
   return (
-    Number.isSafeInteger(amount) && amount > 0 && statement.price.currency === "EUR" && isCalendarDate(statement.delivery_date)
+    Number.isSafeInteger(amount) && amount > 0 && statement.price.currency === CURRENCY && isCalendarDate(statement.delivery_date)
   );
+}
+
+/**
+ * Return why the page cannot compare a verified statement, or null: "delivery_before_offer" or
+ * "currency_mismatch". The page asks this before it makes the row, so that the table, the
+ * model and the ledger button get the same state.
+ */
+export function offerFault(statement) {
+  if (statement.kind !== "offer") return null;
+  if (deliveryBeforeOffer(statement)) return "delivery_before_offer";
+  return statement.price.currency === CURRENCY ? null : "currency_mismatch";
+}
+
+const isUsableDeadline = (deadline) => deadline === null || isCalendarDate(deadline);
+const isUsablePrice = (price) => price === null || (Number.isSafeInteger(price) && price >= 0);
+
+/**
+ * Drop each limit that rankRows refuses and keep the other one.
+ * Return { limits, dropped }, where dropped has the names of the limits that are not used.
+ */
+export function usableLimits({ deadline = null, maxPriceMinor = null }) {
+  const limits = { deadline: isUsableDeadline(deadline) ? deadline : null, maxPriceMinor: isUsablePrice(maxPriceMinor) ? maxPriceMinor : null };
+  const dropped = [];
+  if (limits.deadline !== deadline) dropped.push("deadline");
+  if (limits.maxPriceMinor !== maxPriceMinor) dropped.push("maxPriceMinor");
+  return { limits, dropped };
 }
 
 function checkOptions(options, name = "rankRows") {
   const deadline = options?.deadline ?? null;
   const maxPriceMinor = options?.maxPriceMinor ?? null;
-  if (deadline !== null && !isCalendarDate(deadline)) {
+  if (!isUsableDeadline(deadline)) {
     throw new TypeError(`${name}: deadline must be null or a real date as YYYY-MM-DD`);
   }
-  if (maxPriceMinor !== null && !(Number.isSafeInteger(maxPriceMinor) && maxPriceMinor >= 0)) {
+  if (!isUsablePrice(maxPriceMinor)) {
     throw new TypeError(`${name}: maxPriceMinor must be null or an integer that is 0 or more`);
   }
   return { deadline, maxPriceMinor };
@@ -65,6 +94,7 @@ function rankOne(input, { deadline, maxPriceMinor }) {
   // A row from an earlier ranking gets its group and filterReason again.
   const { group, filterReason, ...row } = input;
   if (row.state === "confirmed" && hasUsableOffer(row)) {
+    if (row.refused) return { ...row, group: 3 };
     const { delivery_date: date, price } = row.statement;
     if (deadline !== null && date > deadline) return { ...row, group: 2, filterReason: "after_deadline" };
     if (maxPriceMinor !== null && price.amount_minor > maxPriceMinor) return { ...row, group: 2, filterReason: "over_max_price" };
@@ -101,7 +131,7 @@ function compareRanked(a, b) {
  * Groups from top to bottom:
  * 1. confirmed and in the buyer's limits;
  * 2. confirmed, but after the deadline (after_deadline) or over the max price (over_max_price);
- * 3. unconfirmed;
+ * 3. unconfirmed, and a confirmed offer that the shop then refused to reserve (row.refused);
  * 4. out_of_stock.
  * When a row is after the deadline and over the max price, its filterReason is after_deadline.
  * In groups 1 and 2: lower price first, then earlier delivery date, then shop origin.

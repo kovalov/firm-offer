@@ -70,6 +70,13 @@ function refusalReason(response, body) {
  * The reason is the error of the ledger, such as "expired", or "ledger_unreachable".
  */
 export async function recordEnvelope(envelope, answer) {
+  const result = await postEnvelope(envelope, answer);
+  // The offer alone can be small enough when the offer with the answer is not. The answer then
+  // goes in its own request (ledger-panel.js).
+  return answer && result.reason === "payload_too_large" ? postEnvelope(envelope) : result;
+}
+
+async function postEnvelope(envelope, answer) {
   let response;
   try {
     response = await fetch(LEDGER_URL, {

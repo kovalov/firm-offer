@@ -15,7 +15,8 @@
 
 import { canonicalJson } from "./canonical-json.js";
 import { jwkThumbprint, keyForKid } from "./jwk-thumbprint.js";
-import { decodeBase64url, verifyEnvelope } from "./offer.js";
+import { CURRENCY } from "./compare.js";
+import { decodeBase64url, deliveryBeforeOffer, verifyEnvelope } from "./offer.js";
 import { KEY_PATH, shopOrigin } from "./offer-verify.js";
 import { REF_PATTERN } from "./ref.js";
 import { requestMismatch } from "./request-match.js";
@@ -24,6 +25,9 @@ export const STEPS = ["key", "bridge", "actions", "offer", "signature"];
 export const BRIDGE_PATH = "/bridge/action-bridge.html";
 // The ledger server reads at most this many bytes of a key file (worker/src/ledger.js).
 export const MAX_KEY_BYTES = 16 * 1024;
+// The size limit of an envelope in OFFER.md. The ledger takes a request of 8 KB, and the request
+// can also have the shop's signed answer to a reservation.
+export const MAX_ENVELOPE_BYTES = 6 * 1024;
 const REQUIRED_ACTIONS = ["request_offer", "get_offer"];
 const OPTION_ACTIONS = ["request_options", "get_offer_options"];
 // The first item of a catalog can be out of stock. The check then tries the next items.
@@ -217,11 +221,17 @@ async function checkSignature(sample, { origin, keys, now }) {
   const mismatch = requestMismatch(statement, { product, city });
   if (mismatch === "city_mismatch") return fail("signature_city", `The page asked for delivery to ${quote(city)}, but the offer is signed for ${quote(statement.city)}.`);
   if (mismatch === "item_mismatch") return fail("signature_item", `The page asked for ${quote(product)}, but the offer is signed for ${quote(statement.item.title)}.`);
+  if (deliveryBeforeOffer(statement)) return fail("signature_delivery", `The offer promises delivery on ${statement.delivery_date}, before the day of the offer (${quote(statement.issued_at)}). Check the year of the date.`);
+  const bytes = new TextEncoder().encode(JSON.stringify(envelope)).length;
+  if (bytes > MAX_ENVELOPE_BYTES) return fail("signature_too_large", `The signed offer has ${bytes} bytes. The limit is ${MAX_ENVELOPE_BYTES}: the ledger does not record a larger one. Move long texts, such as your terms, out of the statement.`);
   if (result.state === "out_of_stock") {
     return {
       step: { state: "warn", code: "signature_out_of_stock", text: "The signature is correct. The shop signed that the item is out of stock, so this check saw no signed price and no delivery date. Type the name of an item that you have in stock and check again." },
       statement,
     };
+  }
+  if (statement.price.currency !== CURRENCY) {
+    return { step: { state: "warn", code: "signature_currency", text: `The signature is correct. The price is in ${statement.price.currency}. The Firm Offer comparison page shows only prices in ${CURRENCY}, so it does not confirm this offer.` }, statement };
   }
   return { step: { state: "pass", code: "signature_ok", text: "The signature is correct. A comparison page shows this offer as Confirmed." }, statement };
 }

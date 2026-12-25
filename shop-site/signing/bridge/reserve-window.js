@@ -33,7 +33,8 @@ function element(tag, text = "", className = "") {
 }
 
 function formatPrice({ amount_minor, currency }) {
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount_minor / 100);
+  const format = new Intl.NumberFormat("en-IE", { style: "currency", currency });
+  return format.format(amount_minor / 10 ** format.resolvedOptions().maximumFractionDigits);
 }
 
 function formatDate(isoDate) {

@@ -2,10 +2,12 @@
 // ledger window and the "Signature verified" disclosure use the same formats.
 
 /**
- * Format a price in minor units, such as 18900 EUR, as "€189.00".
+ * Format a price in minor units, such as 18900 EUR, as "€189.00". A currency can have other digits:
+ * 18900 JPY is "JP¥18,900".
  */
 export function formatPrice({ amount_minor, currency }) {
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency }).format(amount_minor / 100);
+  const format = new Intl.NumberFormat("en-IE", { style: "currency", currency });
+  return format.format(amount_minor / 10 ** format.resolvedOptions().maximumFractionDigits);
 }
 
 export function formatDate(isoDate) {

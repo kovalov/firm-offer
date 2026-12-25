@@ -23,7 +23,7 @@ import { log, logRpc, shortName } from "./call-log.js";
 import { KEY_PATH, isSignatureText, shopKeys, shopPromises } from "./ledger.js";
 import { contractFields } from "./offer-fields.js";
 import { listedShops } from "./shop-list.js";
-import { verifyEnvelope } from "../../shared/offer.js";
+import { deliveryBeforeOffer, verifyEnvelope } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 
 export const MCP_PATH = "/mcp";
@@ -157,6 +157,7 @@ const REASON_TEXTS = {
   key_unavailable: "The public key of the shop is not available, so nobody can check the signature now.",
   wrong_shop: "The offer does not name the expected shop, or it names no https shop origin.",
   not_yet_valid: "The signature is correct, but the shop signed the offer with a time in the future. It is not a promise yet.",
+  delivery_before_offer: "The signature is correct, but the promised delivery date is before the day of the offer, so the promise cannot be true.",
   expired: "The signature is correct, but the offer time ended. Ask the shop for a new offer.",
 };
 
@@ -204,7 +205,7 @@ const VERIFY_TOOL = {
       state: { type: "string", enum: ["confirmed", "out_of_stock", "unconfirmed"] },
       reason: { type: ["string", "null"], enum: [...Object.keys(REASON_TEXTS), null] },
       reason_text: { type: ["string", "null"] },
-      signature_valid: { type: "boolean", description: "True when the shop signed this offer. Also true for an expired offer and for an offer with a time in the future." },
+      signature_valid: { type: "boolean", description: "True when the shop signed this offer. Also true for an expired offer, for an offer with a time in the future and for a delivery date before the day of the offer." },
       shop: { type: ["string", "null"], description: "The shop origin whose key the check needs." },
       listed_shop: { type: "boolean", description: "True when the Firm Offer comparison site asks this shop." },
       key_source: {
@@ -374,6 +375,7 @@ async function verifyOffer(args, env, request) {
   // verifyEnvelope checks the times last, so such an offer passed every other check.
   const timeOnly = checked.reason === "expired" || checked.reason === "not_yet_valid";
   if (checked.state === "unconfirmed") return result("unconfirmed", checked.reason, timeOnly ? envelope.statement : null);
+  if (deliveryBeforeOffer(checked.statement)) return result("unconfirmed", "delivery_before_offer", checked.statement);
   return result(checked.state, null, checked.statement);
 }
 

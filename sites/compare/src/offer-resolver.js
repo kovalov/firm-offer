@@ -8,7 +8,7 @@
 // in this message holds it. The shop name in the model's text is never used.
 
 import { ActionBridgeClient } from "./runtime/action-transport.js";
-import { setMembers } from "./shared/compare.js";
+import { offerFault, setMembers } from "./shared/compare.js";
 import { jwkThumbprint, keyForKid } from "./shared/jwk-thumbprint.js";
 import { verifyEnvelope } from "./shared/offer.js";
 import { normalizeRef } from "./shared/ref.js";
@@ -163,7 +163,7 @@ async function checkOptionSet(shop, anchor, envelopes, keys, now) {
   for (const envelope of envelopes.slice(0, 8)) {
     const checkedAt = now();
     const result = await verifyEnvelope(envelope, { expectedShop: shop.origin, keys, now: checkedAt });
-    if (result.state !== "confirmed") continue;
+    if (result.state !== "confirmed" || offerFault(result.statement)) continue;
     checked.push({
       shop,
       state: result.state,
@@ -239,15 +239,16 @@ async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
     }
     // The shop agent can ask its shop for another city or item than the buyer. The signature
     // is correct then, but the offer is not for this request.
-    const mismatch = requestMismatch(result.statement, request);
-    if (mismatch) {
-      last = unconfirmed(mismatch);
+    // An offer can also have a price that the page cannot compare, or an impossible date.
+    const fault = requestMismatch(result.statement, request) ?? offerFault(result.statement);
+    if (fault) {
+      last = unconfirmed(fault);
       continue;
     }
     // The page keeps the envelope as the shop signed it: the ledger server checks it again.
     // It also keeps the key that passed the check, so the page shows that key, not the
     // result of a second key request.
-    const row = { shop, state: result.state, statement: result.statement, ref, envelope, key: await checkedKey(shop, keys, envelope.kid), verifiedAt: checkedAt.toISOString() };
+    const row = { shop, state: result.state, statement: result.statement, ref, envelope, key: await checkedKey(shop, keys, envelope.kid), keys, verifiedAt: checkedAt.toISOString() };
     // Round 2: read the whole option set, whatever the buyer's limits are. A failed read
     // gives no options, and the page keeps the round 1 row of this shop.
     if (options && row.state === "confirmed") row.options = await checkOptionSet(shop, row, await readOptionSet(shop, ref), keys, now);
@@ -268,14 +269,16 @@ async function resolveShop(shop, host, modelRefs, gate, now, options, request) {
  * shops: [{ id, name, origin }] from shops.js.
  * gate: the consent gate of this page.
  * Return a Map shopOrigin -> RowResult. A RowResult is { shop, state, reason } for
- * "unconfirmed", or { shop, state, statement, ref, envelope, key, verifiedAt } for
+ * "unconfirmed", or { shop, state, statement, ref, envelope, key, keys, verifiedAt } for
  * "confirmed" and "out_of_stock". envelope is the signed envelope of the shop, without a
- * change. key is { kid, thumbprint, url } of the key that passed the check, and verifiedAt
+ * change. key is { kid, thumbprint, url } of the key that passed the check, keys the key file
+ * of the shop for the check of its later answer (reservation-result.js), and verifiedAt
  * the ISO time of the check.
  * Shops that this message did not ask get no row. After a request from the form, app.js adds
  * their rows (unasked-shops.js).
  * request: { product, city } of the buyer. A part that the page does not know is null.
- * An offer for another city or item is "unconfirmed" (shared/request-match.js). When a shop
+ * An offer for another city or item is "unconfirmed" (shared/request-match.js), and so is an
+ * offer that the page cannot compare (offerFault in compare.js). When a shop
  * gave no reference and its own catalog has no such product, the reason is "not_sold".
  * With options true (round 2), a confirmed row also has options: the checked offers of
  * its option set, the standard offer included (setMembers in compare.js).

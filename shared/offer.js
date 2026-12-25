@@ -411,6 +411,23 @@ export function deliveryResult(promisedDate, deliveredOn) {
 }
 
 /**
+ * Return the earliest date that has not ended in some time zone at this time, as YYYY-MM-DD.
+ * The last zone is UTC-12. A delivery for an offer of this time cannot have an earlier date.
+ */
+export function earliestOpenDate(timeMs) {
+  return new Date(timeMs - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Return true when a checked statement promises a delivery before the day of the offer. The
+ * signature is correct, but the promise cannot be true. verifyEnvelope does not check this,
+ * because the ledger has its own rule for the delivery date.
+ */
+export function deliveryBeforeOffer(statement) {
+  return statement.kind === "offer" && statement.delivery_date < earliestOpenDate(Date.parse(statement.issued_at));
+}
+
+/**
  * Return the latest date that already started in some time zone at this time, as YYYY-MM-DD.
  * The first zone is UTC+14. A real delivery cannot have a later date.
  */

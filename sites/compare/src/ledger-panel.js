@@ -37,6 +37,7 @@ const REFUSALS = {
   bad_offer_time: "the offer has a time in the future, so the ledger cannot count the shop's answers",
   key_unavailable: "the ledger could not get the key of the shop",
   wrong_shop: "the offer is signed for another shop",
+  payload_too_large: "the signed offer is larger than the ledger takes",
   out_of_stock: "the offer is not a promise of stock",
   too_many_requests: "too many requests came from your network. The ledger takes new ones after one minute",
   too_many_requests_today: "too many requests came from your network today. The ledger takes new ones after 00:00 UTC",

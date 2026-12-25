@@ -8,7 +8,7 @@
 // This module runs in the browser and in Node. It uses only Web APIs.
 
 import { canonicalJson } from "./canonical-json.js";
-import { verifyEnvelope } from "./offer.js";
+import { deliveryBeforeOffer, verifyEnvelope } from "./offer.js";
 import { REF_PATTERN } from "./ref.js";
 
 export const KEY_PATH = "/.well-known/firm-offer-key.json";
@@ -124,7 +124,8 @@ function publicKey(keys, kid) {
  * Return { state, reason?, signatureValid, shop?, ref?, keyUrl?, key?, statement?, envelope? }.
  * state is "confirmed", "out_of_stock", "unconfirmed" or "invalid" (the input is not an offer).
  * signatureValid is true when the shop's key signed this statement and the statement follows
- * the offer contract. That is also true for an offer that expired or did not start yet. statement is given only
+ * the offer contract. That is also true for an offer that expired, did not start yet or promises
+ * a delivery before the day of the offer. statement is given only
  * when signatureValid is true. This function never throws.
  */
 export async function checkOffer(input, { readOffer, readKeys, now = new Date(), allowLocalHttp = false } = {}) {
@@ -175,10 +176,11 @@ export async function checkOffer(input, { readOffer, readKeys, now = new Date(),
   if (input.kind === "link" && statement.ref !== ref) {
     return { ...base, state: "unconfirmed", reason: "offer_not_found", signatureValid: false };
   }
+  const impossible = deliveryBeforeOffer(statement);
   return {
     ...base,
-    state: result.state,
-    ...(result.reason ? { reason: result.reason } : {}),
+    state: impossible ? "unconfirmed" : result.state,
+    ...(impossible ? { reason: "delivery_before_offer" } : result.reason ? { reason: result.reason } : {}),
     signatureValid,
     key: publicKey(keys, envelope.kid),
     statement,
