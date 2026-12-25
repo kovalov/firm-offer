@@ -12,7 +12,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
 import { signAnswer, signStatement, signStockChange } from "../../shared/offer.js";
-import { signCheckpoint } from "../../shared/ledger-chain.js";
+import { entryHash, signCheckpoint } from "../../shared/ledger-chain.js";
 import { newRef } from "../../shared/ref.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
 
@@ -169,6 +169,41 @@ describe("scripts/verify-ledger.mjs", () => {
       assert.equal(result.last, `FAIL: api_mismatch for ${shop.origin}`);
     } finally {
       await worker.query(`UPDATE promises SET outcome = NULL, outcome_source = NULL WHERE id = ${open.id}`);
+    }
+    assert.equal((await runScript([worker.origin, "--key", keyFile])).code, 0);
+  });
+
+  test("a source of an outcome changed in the promises table, past the chain, gives FAIL api_mismatch", async () => {
+    const [kept] = await worker.query("SELECT id, outcome_source FROM promises WHERE outcome = 'kept' ORDER BY id LIMIT 1");
+    assert.equal(kept.outcome_source, "signed_answer");
+    await worker.query(`UPDATE promises SET outcome_source = 'demo' WHERE id = ${kept.id}`);
+    try {
+      const result = await runScript([worker.origin, "--key", keyFile]);
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.last, `FAIL: api_mismatch for ${shop.origin}`);
+    } finally {
+      await worker.query(`UPDATE promises SET outcome_source = 'signed_answer' WHERE id = ${kept.id}`);
+    }
+    assert.equal((await runScript([worker.origin, "--key", keyFile])).code, 0);
+  });
+
+  test("a kept that an operator adds after a signed broken gives FAIL outcome_not_allowed", async () => {
+    const [last] = await worker.query("SELECT seq, hash FROM ledger_entries ORDER BY seq DESC LIMIT 1");
+    const [broken] = await worker.query("SELECT body FROM ledger_entries WHERE seq = 4");
+    const seq = last.seq + 1;
+    // The hash is right and the table agrees with the chain, so only the order of the outcomes is wrong.
+    const body = { ...JSON.parse(broken.body), seq, outcome: "kept" };
+    const [{ id }] = await worker.query("SELECT id FROM promises WHERE outcome = 'broken'");
+    assert.equal(body.promise_id, id);
+    await worker.query(`INSERT INTO ledger_entries (seq, body, hash, created_at) VALUES (${seq}, '${JSON.stringify(body)}', '${await entryHash(last.hash, body)}', 'x')`);
+    await worker.query(`UPDATE promises SET outcome = 'kept' WHERE id = ${id}`);
+    try {
+      const result = await runScript([worker.origin, "--key", keyFile]);
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.last, `FAIL: outcome_not_allowed at seq ${seq}`);
+    } finally {
+      await worker.query(`DELETE FROM ledger_entries WHERE seq = ${seq}`);
+      await worker.query(`UPDATE promises SET outcome = 'broken' WHERE id = ${id}`);
     }
     assert.equal((await runScript([worker.origin, "--key", keyFile])).code, 0);
   });

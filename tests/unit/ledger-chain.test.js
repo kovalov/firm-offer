@@ -15,6 +15,7 @@ import {
   verifyChain,
   verifyCheckpoint,
 } from "../../shared/ledger-chain.js";
+import { replaces } from "../../worker/src/ledger-chain-store.js";
 
 const VOLTA = "https://voltaudio-shop.pages.dev";
 const NORTH = "https://northbeam-electronics.pages.dev";
@@ -125,6 +126,74 @@ test("verifyChain refuses an outcome that does not match its promise", async () 
   assert.deepEqual(await verifyChain(noEvidence), { ok: false, seq: 2, reason: "outcome_mismatch" });
   const watchdog = await chain([promiseBody(1, 1), { ...outcomeBody(2, 1, "overdue_unknown", VOLTA, "watchdog"), evidence_sha256: null }]);
   assert.equal((await verifyChain(watchdog)).ok, true);
+});
+
+test("verifyChain refuses an outcome that the rules of the ledger do not allow", async () => {
+  const at = (seq, outcome, time) => ({ ...outcomeBody(seq, 1, outcome), answered_at: `2026-12-18T10:${time}:00.000Z` });
+  const mark = (seq) => ({ ...outcomeBody(seq, 1, "overdue_unknown", VOLTA, "watchdog"), answered_at: null, evidence_sha256: null });
+  const signed = promiseBody(1, 1);
+  const refused = [
+    ["a kept after a signed broken", [signed, at(2, "broken", "05"), at(3, "kept", "04")], 3],
+    ["a second broken", [signed, at(2, "broken", "05"), at(3, "broken", "04")], 3],
+    ["a mark after a signed broken", [signed, at(2, "broken", "05"), mark(3)], 3],
+    ["a mark after a signed kept", [signed, at(2, "kept", "05"), mark(3)], 3],
+    ["a second mark", [signed, mark(2), mark(3)], 3],
+    ["a broken with a later time after a kept", [signed, at(2, "kept", "05"), at(3, "broken", "06")], 3],
+    ["a broken with the same time as the kept", [signed, at(2, "kept", "05"), at(3, "broken", "05")], 3],
+    ["an answer at the end of the offer", [signed, at(2, "kept", "30")], 2],
+    ["an answer without a time", [signed, { ...at(2, "kept", "05"), answered_at: null }], 2],
+    ["an unknown word", [signed, at(2, "returned", "05")], 2],
+    ["overdue_unknown from a signed answer", [signed, at(2, "overdue_unknown", "05")], 2],
+    ["kept from the watchdog", [signed, { ...mark(2), outcome: "kept" }], 2],
+    ["a second outcome of a record of the operator", [promiseBody(1, 1, VOLTA, true), outcomeBody(2, 1, "broken", VOLTA, "demo"), outcomeBody(3, 1, "kept", VOLTA, "demo")], 3],
+  ];
+  const results = [];
+  for (const [name, bodies] of refused) results.push([name, await verifyChain(await chain(bodies))]);
+  assert.deepEqual(results, refused.map(([name, , seq]) => [name, { ok: false, seq, reason: "outcome_not_allowed" }]));
+  const allowed = [
+    ["a signed answer after a mark", [signed, mark(2), at(3, "kept", "05")]],
+    ["a broken with an earlier time after a kept", [signed, at(2, "kept", "05"), at(3, "broken", "04")]],
+    ["the same after a mark", [signed, mark(2), at(3, "kept", "05"), at(4, "broken", "04")]],
+  ];
+  for (const [name, bodies] of allowed) assert.equal((await verifyChain(await chain(bodies))).ok, true, name);
+});
+
+// The Worker decides with replaces() which outcome it writes. Both rules must agree.
+test("property: verifyChain accepts each outcome that the Worker writes and refuses each one that it does not", async () => {
+  const EXPIRES_MINUTE = 30;
+  const attempt = fc.oneof(
+    fc.record({ source: fc.constant("signed_answer"), outcome: fc.constantFrom("kept", "broken"), minute: fc.integer({ min: 0, max: 40 }) }),
+    fc.constant({ source: "watchdog", outcome: "overdue_unknown", minute: null }),
+  );
+  await fc.assert(
+    fc.asyncProperty(fc.constantFrom("shop", "demo item", "operator"), fc.array(attempt, { maxLength: 8 }), async (kind, attempts) => {
+      const promise = promiseBody(1, 1, VOLTA, kind !== "shop");
+      if (kind === "demo item") promise.signed_sha256 = "a".repeat(64);
+      const row = { signature: kind === "operator" ? "" : "s", demo: kind === "shop" ? 0 : 1, outcome: null, outcome_source: null, outcome_at: null, delivered_on: null };
+      const bodies = [promise];
+      if (kind === "operator") {
+        bodies.push(outcomeBody(2, 1, "kept", VOLTA, "demo"));
+        Object.assign(row, { outcome: "kept", outcome_source: "demo" });
+      }
+      for (const { source, outcome, minute } of attempts) {
+        const at = minute === null ? null : `2026-12-18T10:${String(minute).padStart(2, "0")}:00.000Z`;
+        const body = { ...outcomeBody(bodies.length + 1, 1, outcome, VOLTA, source), answered_at: at, evidence_sha256: at && "b".repeat(64) };
+        // outcomeFor in worker/src/ledger.js gives no outcome for an answer at or after expires_at.
+        const inTime = minute === null || minute < EXPIRES_MINUTE;
+        const written = inTime && replaces(row, { outcome, source, at });
+        assert.equal((await verifyChain(await chain([...bodies, body]))).ok, written, JSON.stringify([kind, bodies.slice(1), body]));
+        if (!written) continue;
+        bodies.push(body);
+        Object.assign(row, { outcome, outcome_source: source, outcome_at: at });
+      }
+    }),
+  );
+});
+
+test("replayChain gives the source of the last outcome of each promise", async () => {
+  const mark = { ...outcomeBody(4, 2, "overdue_unknown", VOLTA, "watchdog"), evidence_sha256: null };
+  const entries = await chain([promiseBody(1, 1, VOLTA, true), outcomeBody(2, 1, "kept", VOLTA, "demo"), promiseBody(3, 2), mark, outcomeBody(5, 2, "kept"), promiseBody(6, 3)]);
+  assert.deepEqual([...replayChain(entries).get(VOLTA).sources], [[1, "demo"], [2, "signed_answer"], [3, null]]);
 });
 
 test("verifyChain refuses an unknown entry type and a promise without the right signed hash", async () => {
