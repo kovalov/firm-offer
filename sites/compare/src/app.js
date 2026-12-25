@@ -75,9 +75,14 @@ const REMOVED_ANSWER = "The page removed this answer, because it has a number, a
 // The products that the form suggests. Longer names first, so a short name does not cut a long one.
 const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((option) => option.value).sort((a, b) => b.length - a.length);
 
+// What can follow a product name: the end of the text, the end of a sentence or a short word.
+// After anything else, the last number of the name can be a price or a date: "Ember ANC 700 €",
+// "Drift Buds 2 January". Then the name stays, and the guard reads its number.
+const NAME_END = "(?=[?!.,]?$|[?!.,]\\s|\\s(?:to|in|for|from|and|or|is|are)\\s)";
+
 /** Put the word "item" in the place of each suggested product that the text names in full. */
 function withoutProducts(text) {
-  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "giu"), "item"), text);
+  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}${NAME_END}`, "giu"), "item"), text);
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

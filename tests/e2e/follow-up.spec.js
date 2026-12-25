@@ -68,10 +68,14 @@ test("a question that names a product of the form stays, before the first table"
   await expect(lastBubble(page)).toHaveText(followUp);
 });
 
-test("a product name does not hide a price next to it", async ({ page }) => {
-  await open(page, { followUp: "Drift Buds 2 costs €2, and Drift Buds 20 is not a product of the form." });
-  await say(page, "Do you have Drift Buds 2?");
-  await expect(lastBubble(page)).toHaveText(/^The page removed this answer/);
+test("a product name does not hide a price or a date next to it", async ({ page }) => {
+  const script = {};
+  await open(page, script);
+  for (const followUp of ["Drift Buds 2 costs €2.", "It is Ember ANC 700 €.", "It is Ember ANC 700 EUR.", "They bring Drift Buds 2 January.", "Do you want Drift Buds 2.50?", "It is Ember ANC 700\u200b€."]) {
+    script.followUp = followUp;
+    await say(page, "Do you have it?");
+    await expect(lastBubble(page), followUp).toHaveText(/^The page removed this answer/);
+  }
 });
 
 test("a number that the page refused in the first answer is not in the next prompt", async ({ page }) => {

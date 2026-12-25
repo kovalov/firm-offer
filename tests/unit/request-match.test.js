@@ -91,7 +91,8 @@ test("cityInText finds the one city that a chat message names", () => {
 
 test("a very long title from a shop does not slow the page", () => {
   const words = Array.from({ length: 200_000 }, (_, n) => `w${n}`).join(" ");
-  for (const title of [words, "(".repeat(200_000), "a ".repeat(500_000)]) {
+  // NFKC makes 18 characters with spaces from one U+FDFA.
+  for (const title of [words, "(".repeat(200_000), "a ".repeat(500_000), "\uFDFA".repeat(200)]) {
     const started = performance.now();
     assert.equal(requestMismatch({ item: { id: title, title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
     assert.ok(performance.now() - started < 100);
