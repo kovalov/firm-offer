@@ -172,6 +172,18 @@ describe("the key requests of the Worker", () => {
     assert.deepEqual(await limited.json(), { error: "too_many_requests" });
     assert.match(limited.headers.get("retry-after"), /^[1-9]\d*$/);
     assert.equal(shop.requests(), before + 2);
+
+    // The servers of several shops can have one address, so each shop has its own count.
+    const other = await startKeyServer();
+    try {
+      await worker.query(
+        `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${other.origin}', '7KQ2MXRC', '${JSON.stringify({ ...statement, ref: "7KQ2MXRC", shop: other.origin })}', 'sig', '2026-12-08T10:01:00.000Z')`,
+      );
+      const response = await post(`${worker.origin}/ledger/deliveries`, { report: unsigned(other.origin, { ref: "7KQ2MXRC" }) }, visitor);
+      assert.equal(response.status, 422);
+    } finally {
+      await other.stop();
+    }
   });
 
   test("a stock change of an item that is not a demo item sends no key request", async () => {
