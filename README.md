@@ -219,7 +219,7 @@ Anyone can check the ledger with one command:
 node scripts/verify-ledger.mjs https://firm-offer.pages.dev --save checkpoint.json
 ```
 
-The script checks the key against `worker/ledger-key.json` when that file exists. It checks that each signed promise with the demo label and each stock change is for an item in `DEMO_ITEMS` of `worker/wrangler.toml`. It also checks the checkpoint signature, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
+The script checks the key against `worker/ledger-key.json` when that file exists. It checks that each signed promise with the demo label and each stock change is for an item in `DEMO_ITEMS` of `worker/wrangler.toml`. It also checks the checkpoint signature, checks that the checkpoint covers every entry, computes each hash again and compares the chain with `GET /ledger/promises` for each shop. A later run with `--since checkpoint.json` finds a change in any entry that the saved checkpoint covers. The last line is `OK: <size> entries, head <hash>` or `FAIL: <reason>`.
 
 **Limits.** The chain shows a change only against a checkpoint that somebody saved. The operator can still change the ledger before anybody saves a checkpoint. There is no independent third party yet: see the witness below.
 

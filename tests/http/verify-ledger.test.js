@@ -12,6 +12,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
 import { signAnswer, signStatement, signStockChange } from "../../shared/offer.js";
+import { signCheckpoint } from "../../shared/ledger-chain.js";
 import { newRef } from "../../shared/ref.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
 
@@ -85,6 +86,47 @@ describe("scripts/verify-ledger.mjs", () => {
     const checkpoint = JSON.parse(await readFile(saved, "utf8"));
     assert.equal(checkpoint.statement.size, 5);
     assert.equal(result.last.endsWith(checkpoint.statement.head), true);
+  });
+
+  // Serve the ledger, but give a genuine checkpoint of the first two entries for the first `times` reads.
+  async function startOldCheckpointProxy(times) {
+    const { entries } = await (await fetch(`${worker.origin}/ledger/entries`)).json();
+    const statement = { v: 1, kind: "ledger_checkpoint", log: "firm-offer-ledger", size: 2, head: entries[1].hash, issued_at: new Date().toISOString() };
+    const old = JSON.stringify(await signCheckpoint(statement, ledgerJwk, "l1"));
+    let reads = 0;
+    const server = http.createServer(async (request, response) => {
+      const isOld = request.url === "/ledger/checkpoint" && (reads += 1) <= times;
+      const body = isOld ? old : await (await fetch(`${worker.origin}${request.url}`)).text();
+      response.writeHead(200, { "content-type": "application/json" }).end(body);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return { origin: `http://127.0.0.1:${server.address().port}`, size: entries.length, stop: () => new Promise((resolve) => server.close(resolve)) };
+  }
+
+  test("entries that the signed checkpoint does not cover give FAIL checkpoint_behind and save nothing", async () => {
+    const proxy = await startOldCheckpointProxy(Infinity);
+    const file = path.join(dir, "behind.json");
+    try {
+      const { code, last } = await runScript([proxy.origin, "--key", keyFile, "--save", file]);
+      assert.equal(last, `FAIL: checkpoint_behind (it covers 2 of ${proxy.size} entries)`);
+      assert.equal(code, 1);
+      await assert.rejects(readFile(file), { code: "ENOENT" });
+    } finally {
+      await proxy.stop();
+    }
+  });
+
+  test("a new entry between the read of the checkpoint and the read of the chain gives OK", async () => {
+    const proxy = await startOldCheckpointProxy(1);
+    const file = path.join(dir, "race.json");
+    try {
+      const { code, last, stdout } = await runScript([proxy.origin, "--key", keyFile, "--save", file]);
+      assert.equal(code, 0, stdout);
+      assert.match(last, new RegExp(`^OK: ${proxy.size} entries, head `));
+      assert.equal(JSON.parse(await readFile(file, "utf8")).statement.size, proxy.size);
+    } finally {
+      await proxy.stop();
+    }
   });
 
   test("another pinned key gives FAIL key_mismatch", async () => {

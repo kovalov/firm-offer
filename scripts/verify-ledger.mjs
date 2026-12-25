@@ -22,7 +22,8 @@
 //   3. gets every chain entry (GET /ledger/entries), computes each hash again and checks the
 //      order, the links and that each outcome and each delivery belongs to an earlier promise of
 //      the same shop;
-//   4. checks that the checkpoint names the hash of the entry at its size;
+//   4. checks that the checkpoint names the hash of the entry at its size, and that it covers
+//      every entry: nobody could prove a later change of an entry that no checkpoint covers;
 //   5. replays the chain for each shop and compares it with GET /ledger/promises: so an
 //      outcome that changes in the database but not in the chain is found too. "On time" and
 //      "late" are in no entry: the script compares the promised date with the reported date;
@@ -34,8 +35,9 @@
 // What the script cannot find: a false delivery date (the shop reports it, and nobody else
 // confirms it), a change that the operator made before anybody saved a checkpoint, and a
 // promise of a shop that has no entry in the chain. It compares each promise only for the 50 newest promises of a shop (the API gives no more), and the counts
-// for all of them. The reads are not one snapshot: when the comparison fails, the script
-// reads everything again once, because a new record between two reads can cause it.
+// for all of them. The reads are not one snapshot: when the comparison fails or the checkpoint
+// does not cover the last entries, the script reads everything again once, because a new
+// record between two reads can cause it.
 
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -172,6 +174,7 @@ async function main(argv) {
 
   // 4. The checkpoint names the hash at its size.
   if (size > entries.length || headAt(entries, size) !== head) fail("checkpoint_mismatch");
+  if (size < entries.length) fail(`checkpoint_behind (it covers ${size} of ${entries.length} entries)`);
 
   // 5. The chain and the promises API tell the same.
   const shops = replayChain(entries);
@@ -210,14 +213,14 @@ async function main(argv) {
   }
 
   if (options.save) await writeFile(options.save, `${JSON.stringify(checkpoint, null, 2)}\n`);
-  console.log(`OK: ${entries.length} entries, head ${entries.length === size ? head : headAt(entries, entries.length)}`);
+  console.log(`OK: ${entries.length} entries, head ${head}`);
 }
 
 async function run(argv) {
   try {
     await main(argv);
   } catch (error) {
-    if (!(error instanceof Failure) || !error.message.startsWith("api_mismatch")) throw error;
+    if (!(error instanceof Failure) || !/^(api_mismatch|checkpoint_behind)/.test(error.message)) throw error;
     console.log(`${error.message}: reading the ledger again once.`);
     await main(argv);
   }

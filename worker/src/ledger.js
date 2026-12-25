@@ -62,6 +62,7 @@ import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
 import { appendDelivery, appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
+import { contractFields } from "./offer-fields.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 export const LEDGER_PREFIX = "/ledger/";
@@ -89,7 +90,7 @@ const MAX_PROMISES = 50;
 // An Ed25519 signature has 64 bytes: 86 characters of base64url without padding.
 const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{86}$/;
 // The statement fields of the offer contract that the ledger keeps. It does not keep city
-// and any other field that a shop adds.
+// and any other field that a shop adds, also inside item, price and alternative.
 const STORED_FIELDS = ["v", "kind", "ref", "shop", "item", "price", "delivery_date", "issued_at", "expires_at", "alternative"];
 
 function list(value) {
@@ -295,7 +296,7 @@ async function recordPromise(request, env) {
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
 
-  const statement = Object.fromEntries(STORED_FIELDS.map((field) => [field, result.statement[field]]));
+  const statement = contractFields(result.statement, STORED_FIELDS);
   const stored = await appendPromise(env, {
     demo: demoItems(env).has(`${statement.shop}#${statement.item.id}`),
     shop: statement.shop,
