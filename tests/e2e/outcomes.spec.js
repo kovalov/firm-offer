@@ -83,9 +83,13 @@ test("two buyers, one unit: the demo item gets one kept and one broken, counted 
     "The shop's signed answer set the stock outcome in the ledger: kept: the shop held the item for you.",
   );
 
+  // The page checked the signed answer with the key file of the shop.
+  await expect(firstRow.locator('.reserve-note[data-status="unsigned"]')).toHaveCount(0);
+
   // The second buyer gets the shop's signed refusal and closes the window with the browser.
   await reserve(second, secondRow, { closeWithBrowser: true });
   await expect(secondRow.locator(".reserve-note")).toHaveAttribute("data-status", "out_of_stock");
+  await expect(secondRow).toHaveAttribute("data-refused", "out_of_stock");
   await expect(second.locator("#ledger-status")).toHaveText(
     "The shop's signed answer set the stock outcome in the ledger: broken: the shop refused the reservation while its offer was valid.",
   );
