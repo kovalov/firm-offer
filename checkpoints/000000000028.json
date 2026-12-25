@@ -1,0 +1,12 @@
+{
+  "statement": {
+    "v": 1,
+    "kind": "ledger_checkpoint",
+    "log": "firm-offer-ledger",
+    "size": 28,
+    "head": "cc056d04df99ba5b072aaf0e53f5563ec7d588a39d05057b6d6f489a5dc9a843",
+    "issued_at": "2026-12-25T18:58:50.512Z"
+  },
+  "signature": "ZGAfkN5ycDSFY6w0ZIhQB034ZCBTm6zay69P_k5yXGBeqvuUPkRE1tIwUb_qJx-BkCT1238AQj7KEgFHe_j9Bg",
+  "kid": "l1"
+}
