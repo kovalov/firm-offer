@@ -75,14 +75,15 @@ const REMOVED_ANSWER = "The page removed this answer, because it has a number, a
 // The products that the form suggests. Longer names first, so a short name does not cut a long one.
 const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((option) => option.value).sort((a, b) => b.length - a.length);
 
-// What can follow a product name: the end of the text, the end of a sentence or a short word.
-// After anything else, the last number of the name can be a price or a date: "Ember ANC 700 €",
-// "Drift Buds 2 January". Then the name stays, and the guard reads its number.
-const NAME_END = "(?=[?!.,:]?$|[?!.,:]\\s|\\s(?:to|in|for|from|and|or|is|are|at|by|on|with|delivered|headphones|earbuds|speaker|costs|now|please)\\b)";
+// With one of these in the answer, the last number of a product name can be a price or a date:
+// "Ember ANC 700 €", "Drift Buds 2 January". Then the names stay, and the guard reads each number.
+const MONEY_OR_DATE = /\p{Sc}|\b(?:eur|euros?|usd|dollars?|gbp|pounds?|cents?|bucks|quid|uah|hryvnias?|pln|zloty|chf|jpy|yen|k|grand|hundred|thousand|million|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
 
 /** Put the word "item" in the place of each suggested product that the text names in full. */
 function withoutProducts(text) {
-  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}${NAME_END}`, "giu"), "item"), text);
+  if (MONEY_OR_DATE.test(text.normalize("NFKC").replace(/[\p{Cf}\p{M}*_`~]/gu, ""))) return text;
+  // A number right after the name can belong to its last number: "Drift Buds 2.50".
+  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}]|[^\\p{L}\\p{N}]{1,3}\\p{N})`, "giu"), "item"), text);
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -29,14 +29,7 @@ const LETTERS_OR_DIGITS = /\p{L}+|\p{N}+/gu;
  * joins two things.
  */
 function plain(text) {
-  return String(text).normalize("NFKC").toLowerCase().replace(/(?<=[\p{L}\p{N}])\++(?![\p{L}\p{N}+])/gu, " plus ");
-}
-
-/**
- * Return the start of a name. NFKC can make a text many times longer, so cut it again after it.
- */
-function startOf(name) {
-  return name.slice(0, MAX_NAME_LENGTH).normalize("NFKC").slice(0, MAX_NAME_LENGTH);
+  return String(text).replaceAll("\uFF0B", "+").toLowerCase().replace(/(?<=[\p{L}\p{N}])\++(?![\p{L}\p{N}+])/gu, " plus ");
 }
 
 /**
@@ -97,8 +90,8 @@ export function cityInText(text, cities) {
 export function requestMismatch(statement, { product, city }) {
   if (city !== null && statement.city !== city) return "city_mismatch";
   if (product === null) return null;
-  const [id, title] = [statement.item.id, statement.item.title].map(startOf);
-  const asked = startOf(product);
+  const [id, title] = [statement.item.id, statement.item.title].map((name) => name.slice(0, MAX_NAME_LENGTH));
+  const asked = product.slice(0, MAX_NAME_LENGTH);
   const words = plain(asked).match(WORD) ?? [];
   const signed = new Set([title, id].flatMap((name) => [...nameParts(name, LETTERS_OR_DIGITS)]));
   const name = title.replace(/\([^()]*\)/g, "");
@@ -123,7 +116,7 @@ export function requestMismatch(statement, { product, city }) {
 export function catalogLacks(items, product) {
   if (typeof product !== "string" || !Array.isArray(items)) return false;
   if (!items.every((item) => typeof item?.id === "string" && typeof item.title === "string")) return false;
-  const words = plain(startOf(product)).match(WORD) ?? [];
+  const words = plain(product.slice(0, MAX_NAME_LENGTH)).match(WORD) ?? [];
   if (!words.some((word) => word.length >= 2 && !GENERAL_WORDS.has(word))) return false;
   return items.every((item) => requestMismatch({ item }, { product, city: null }) !== null);
 }
