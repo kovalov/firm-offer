@@ -4,6 +4,9 @@ import { verifyChain, verifyCheckpoint } from "./shared/ledger-chain.js";
 
 const ORIGIN = "{{origin:api}}";
 const PAGE = 500;
+// These codes of verifyChain say that the chain itself is broken. Each other code says that
+// an entry breaks a rule of the ledger, for example an outcome that its promise cannot have.
+const CHAIN_FAULTS = new Set(["gap", "seq_mismatch", "bad_hash"]);
 
 async function readJson(path) {
   const response = await fetch(new URL(path, ORIGIN), { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(15_000) });
@@ -28,7 +31,10 @@ export async function readEntries() {
  */
 export async function checkEntries(entries) {
   const chain = await verifyChain(entries);
-  if (!chain.ok) return { ok: false, reason: `entry ${chain.seq} does not match (${chain.reason})` };
+  if (!chain.ok) {
+    const fault = CHAIN_FAULTS.has(chain.reason) ? "does not match the hash chain" : "breaks a rule of the ledger";
+    return { ok: false, reason: `entry ${chain.seq} ${fault} (${chain.reason})` };
+  }
   let checkpoint;
   let keys;
   try {

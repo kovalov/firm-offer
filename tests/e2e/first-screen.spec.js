@@ -69,7 +69,7 @@ test("the promise record shows nothing from a ledger with a changed entry", asyn
   });
   await page.goto("/promises.html");
   await expect(page.locator("#record-status")).toHaveAttribute("data-ok", "false");
-  await expect(page.locator("#record-status")).toContainText("it is not intact");
+  await expect(page.locator("#record-status")).toContainText(/it is not intact: entry \d+ does not match the hash chain \(bad_hash\)/);
   await expect(page.locator(".record")).toHaveCount(0);
 });
 
