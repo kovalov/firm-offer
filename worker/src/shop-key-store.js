@@ -13,11 +13,12 @@ import { log } from "./call-log.js";
 export const KEY_INTERVAL_MS = 60_000;
 
 // One statement checks and claims, so of several reports at the same time only one sends the key
-// request. The claim removes the earlier keys: the shop can have removed one of them.
+// request. The claim removes the earlier keys: the shop can have removed one of them. A key request
+// without an answer after its longest time never ended, so the next report can claim it.
 const CLAIM = `
   INSERT INTO shop_keys (shop, requested_at, done, keys) VALUES (?1, ?2, 0, NULL)
   ON CONFLICT (shop) DO UPDATE SET requested_at = excluded.requested_at, done = 0, keys = NULL
-  WHERE requested_at <= ?3
+  WHERE requested_at <= ?3 OR (done = 0 AND requested_at <= ?4)
   RETURNING shop`;
 
 /**
@@ -33,9 +34,10 @@ const CLAIM = `
  *   store does not have the key and it is too early for the next key request.
  */
 export async function storedKeys(env, { shop, kid, request, requestMs, now = Date.now() }) {
+  const runMs = requestMs + 1_000;
   let row;
   try {
-    const claimed = await env.DB.prepare(CLAIM).bind(shop, now, now - KEY_INTERVAL_MS).first();
+    const claimed = await env.DB.prepare(CLAIM).bind(shop, now, now - KEY_INTERVAL_MS, now - runMs).first();
     row = claimed ? null : await env.DB.prepare("SELECT requested_at, done, keys FROM shop_keys WHERE shop = ?1").bind(shop).first();
   } catch (error) {
     // A fault of the store, such as a database without the table, must not stop the ledger.
@@ -51,7 +53,7 @@ export async function storedKeys(env, { shop, kid, request, requestMs, now = Dat
   if (Array.isArray(keys?.keys) && keys.keys.some((key) => key?.kid === kid)) return { keys, wait: null };
   // While a key request runs, its answer comes soon. Without this shorter time a sender that waits
   // for the end of the interval could meet the next request of a false report each time.
-  const until = row.requested_at + (row.done ? KEY_INTERVAL_MS : requestMs);
+  const until = row.requested_at + (row.done ? KEY_INTERVAL_MS : runMs);
   return { keys: null, wait: Math.min(Math.max(1, Math.ceil((until - now) / 1000)), KEY_INTERVAL_MS / 1000) };
 }
 

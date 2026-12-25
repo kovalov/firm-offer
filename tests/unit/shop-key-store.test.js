@@ -47,6 +47,15 @@ test("a key that the last answer did not have waits for the rest of the minute",
   assert.deepEqual(await get(env, noRequest, START + 20_000, "k2"), { keys: null, wait: 40 });
 });
 
+test("a key request that never ended does not stop the next one for a minute", async () => {
+  const env = fakeEnv(SCHEMA);
+  void get(env, () => new Promise(() => {}), START);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await get(env, noRequest, START + 2_000), { keys: null, wait: 4 });
+  assert.deepEqual(await get(env, noRequest, START + 5_999), { keys: null, wait: 1 });
+  assert.deepEqual(await get(env, async () => jwks("k1"), START + 6_000), { keys: jwks("k1"), wait: null });
+});
+
 test("a slow answer does not replace the answer of a later key request", async () => {
   const env = fakeEnv(SCHEMA);
   let open;

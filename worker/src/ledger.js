@@ -290,14 +290,17 @@ function tooManyRequests(wait, cors) {
 /**
  * Return the options of shopKeysFor for a route that the server of a shop calls. It has no limit for
  * an address, because the servers of several shops can have the same one. The limit is on the key
- * requests for each shop (shop-key-store.js).
+ * requests for each shop (shop-key-store.js). waitUntil keeps the key request alive when the sender
+ * closes the connection, so a false report cannot leave the store without the answer.
  */
-function shopRoute(env, beforeRequest) {
+function shopRoute(env, ctx, beforeRequest) {
   const getKeys = async (shop, kid) => {
     const pinned = pinnedKeys(shop, env);
     const url = keyUrl(shop, env);
     if (pinned || !url) return { keys: pinned, wait: null };
-    return storedKeys(env, { shop, kid, request: () => fetchKeys(url), requestMs: KEY_TIMEOUT_MS });
+    const found = storedKeys(env, { shop, kid, request: () => fetchKeys(url), requestMs: KEY_TIMEOUT_MS });
+    ctx.waitUntil(found);
+    return found;
   };
   return { beforeRequest, getKeys };
 }
@@ -433,12 +436,12 @@ async function recordAnswer(request, env) {
   return json(200, { id: row.id, ...(await setOutcome(env, row.id, promise, statement, answer)) }, cors);
 }
 
-async function recordStockChange(request, env) {
+async function recordStockChange(request, env, ctx) {
   const read = await readEnvelope(request, {}, "change");
   if (read.refusal) return read.refusal;
   const checkItem = async ({ shop, item_id }) =>
     typeof item_id === "string" && demoItems(env).has(`${shop}#${item_id}`) ? null : json(422, { error: "not_a_demo_item" });
-  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, checkItem));
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, ctx, checkItem));
   if (found.refusal) return found.refusal;
   const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "changed") return json(422, { error: result.reason });
@@ -468,7 +471,7 @@ function deliveryRefusal(report, promise, now) {
   return null;
 }
 
-async function recordDelivery(request, env) {
+async function recordDelivery(request, env, ctx) {
   const read = await readEnvelope(request, {}, "report");
   if (read.refusal) return read.refusal;
   let row = null;
@@ -478,7 +481,7 @@ async function recordDelivery(request, env) {
     }
     return row ? null : json(404, { error: "promise_not_found" });
   };
-  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, findPromise));
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, ctx, findPromise));
   if (found.refusal) return found.refusal;
   const result = await verifyDelivery(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "reported") return json(422, { error: result.reason });
@@ -679,15 +682,15 @@ const WRITE_ROUTES = {
  *   secret LEDGER_SIGNING_JWK.
  * :returns: The JSON reply.
  */
-export async function handleLedger(request, env) {
+export async function handleLedger(request, env, ctx) {
   const { pathname } = new URL(request.url);
   const known = Object.hasOwn(READ_ROUTES, pathname) || Object.hasOwn(WRITE_ROUTES, pathname);
-  const response = known ? await route(request, env, pathname) : json(404, { error: "not_found" }, READ_CORS);
+  const response = known ? await route(request, env, ctx, pathname) : json(404, { error: "not_found" }, READ_CORS);
   await logLedgerRefusal(request.method, known ? pathname : "other", response);
   return response;
 }
 
-async function route(request, env, pathname) {
+async function route(request, env, ctx, pathname) {
   // A GET, and a preflight for a GET, are open to every origin. POST is for the comparison site only.
   const isRead =
     request.method === "GET" ||
@@ -709,7 +712,7 @@ async function route(request, env, pathname) {
     }
     const allowed = [READ_ROUTES[pathname] && "GET", WRITE_ROUTES[pathname] && "POST", "OPTIONS"].filter(Boolean).join(", ");
     if (isRead && READ_ROUTES[pathname]) return await READ_ROUTES[pathname](request, env);
-    if (request.method === "POST" && WRITE_ROUTES[pathname]) return await WRITE_ROUTES[pathname](request, env);
+    if (request.method === "POST" && WRITE_ROUTES[pathname]) return await WRITE_ROUTES[pathname](request, env, ctx);
     return json(405, { error: "method_not_allowed" }, { ...cors, Allow: allowed });
   } catch (error) {
     log("ledger_error", { method: request.method, message: String(error?.message ?? error) });
