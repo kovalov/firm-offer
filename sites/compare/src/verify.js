@@ -23,6 +23,7 @@ const REASONS = {
   bad_signature: "The signature does not match the offer. The offer was changed, or another key signed it.",
   wrong_shop: "The offer is signed for another shop, or it does not name a shop site.",
   expired: "The signature is valid, but the offer expired. The shop no longer promises these terms.",
+  not_yet_valid: "The signature is valid, but the shop signed the offer with a time in the future. It is not a promise yet.",
 };
 
 const VERDICTS = {

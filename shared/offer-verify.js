@@ -124,7 +124,7 @@ function publicKey(keys, kid) {
  * Return { state, reason?, signatureValid, shop?, ref?, keyUrl?, key?, statement?, envelope? }.
  * state is "confirmed", "out_of_stock", "unconfirmed" or "invalid" (the input is not an offer).
  * signatureValid is true when the shop's key signed this statement and the statement follows
- * the offer contract. That is also true for an offer that expired. statement is given only
+ * the offer contract. That is also true for an offer that expired or did not start yet. statement is given only
  * when signatureValid is true. This function never throws.
  */
 export async function checkOffer(input, { readOffer, readKeys, now = new Date(), allowLocalHttp = false } = {}) {
@@ -165,9 +165,9 @@ export async function checkOffer(input, { readOffer, readKeys, now = new Date(),
   if (!keys) return { ...base, state: "unconfirmed", reason: "key_unavailable", signatureValid: false };
 
   const result = await verifyEnvelope(envelope, { expectedShop: shop, keys, now });
-  // verifyEnvelope checks the signature, then the contract, then the shop, then the time.
-  // So "expired" means that every other check passed.
-  const signatureValid = result.state !== "unconfirmed" || result.reason === "expired";
+  // verifyEnvelope checks the signature, then the contract, then the shop, then the times.
+  // So "expired" and "not_yet_valid" mean that every other check passed.
+  const signatureValid = result.state !== "unconfirmed" || result.reason === "expired" || result.reason === "not_yet_valid";
   if (!signatureValid) return { ...base, state: "unconfirmed", reason: result.reason, signatureValid };
 
   const statement = result.statement ?? JSON.parse(canonicalJson(envelope.statement));

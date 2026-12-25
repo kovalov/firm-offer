@@ -65,6 +65,7 @@ const REASON_TEXT = {
   offer_not_found: "the offer was not found",
   bad_signature: "the signed offer did not pass the check",
   expired: "the offer expired",
+  not_yet_valid: "the shop signed the offer with a time in the future",
   wrong_shop: "the offer came from a different shop",
   city_mismatch: "the signed offer is for another delivery city",
   item_mismatch: "the signed offer is for an item that does not match your product",

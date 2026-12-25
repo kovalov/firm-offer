@@ -206,6 +206,7 @@ async function checkSignature(sample, { origin, keys, now }) {
     if (result.reason === "key_unavailable") return fail("signature_kid", `The offer names the key ${quote(envelope.kid)}, but the key file has no usable key with this name.`);
     if (result.reason === "wrong_shop") return fail("signature_shop", `The offer is signed for ${quote(envelope.statement.shop)}, not for ${origin}. Set the shop field to the address of your site, without a path.`);
     if (result.reason === "expired") return fail("signature_expired", `The new offer already expired at ${quote(envelope.statement.expires_at)}. Check the clock of your server and the time limit of your offers.`);
+    if (result.reason === "not_yet_valid") return fail("signature_future", `The time of the signature is ${quote(envelope.statement.issued_at)}, which is in the future. Check the clock of your server.`);
     if (await signatureMatches(envelope, keys)) {
       return fail("signature_statement", "The signature is correct, but the statement does not follow the offer format. Compare its fields with OFFER.md, section 1.");
     }

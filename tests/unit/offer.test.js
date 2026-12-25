@@ -177,6 +177,17 @@ test("expires_at equal to now gives expired", async () => {
   assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "expired" });
 });
 
+test("an offer that is signed for a later time gives not_yet_valid", async () => {
+  const at = (minutes) => new Date(NOW.getTime() + minutes * 60_000).toISOString();
+  for (const kind of [offerStatement, outOfStockStatement]) {
+    const later = await signed(kind({ issued_at: at(5.01), expires_at: at(40) }));
+    assert.deepEqual(await check(later), { state: "unconfirmed", reason: "not_yet_valid" });
+    // The clock of the shop can be 5 minutes ahead.
+    const skewed = await signed(kind({ issued_at: at(5), expires_at: at(40) }));
+    assert.notEqual((await check(skewed)).state, "unconfirmed");
+  }
+});
+
 test("an expired out_of_stock statement gives expired", async () => {
   const envelope = await signed(outOfStockStatement({ issued_at: "2026-12-01T09:00:00.000Z", expires_at: "2026-12-01T09:30:00.000Z" }));
   assert.deepEqual(await check(envelope), { state: "unconfirmed", reason: "expired" });

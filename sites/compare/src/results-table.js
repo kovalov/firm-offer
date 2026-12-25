@@ -18,6 +18,7 @@ const REASONS = {
   offer_not_found: "The page found no offer for the code of this shop.",
   bad_signature: "The signed offer of the shop did not pass the check.",
   expired: "The offer expired. Ask for new offers.",
+  not_yet_valid: "The shop signed the offer with a time in the future.",
   wrong_shop: "The offer is signed for another shop.",
   city_mismatch: "The shop's signed offer is for another delivery city.",
   item_mismatch: "The shop's signed offer is for an item that does not match your product.",

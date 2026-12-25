@@ -17,6 +17,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 
+// The clock of a shop can be a little ahead of the clock of the checker. So the time of a
+// signature can be this much in the future.
+export const CLOCK_SKEW_MS = 5 * 60_000;
+
 // The shop's word for the delivery terms of one option in a set of options.
 export const OFFER_TERMS = ["express", "standard", "economy"];
 
@@ -191,6 +195,8 @@ async function check(envelope, { expectedShop, keys, now }) {
   const state = checkStatementShape(statement);
   if (statement.shop !== expectedShop) throw new Unconfirmed("wrong_shop");
   if (Date.parse(statement.expires_at) <= now.getTime()) throw new Unconfirmed("expired");
+  // An offer with a later time is not a promise yet. The ledger refuses it too.
+  if (Date.parse(statement.issued_at) > now.getTime() + CLOCK_SKEW_MS) throw new Unconfirmed("not_yet_valid");
   return { state, statement };
 }
 

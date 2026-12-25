@@ -302,7 +302,7 @@ test("rankRows throws TypeError for a sparse array", () => {
 // Properties
 
 const SHOPS = ["https://a.example", "https://b.example", "https://c.example", "https://d.example", "https://e.example", "https://Z.example", "http://127.0.0.1:8791", "http://127.0.0.1:8792"];
-const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
+const REASONS = ["no_offer_ref", "not_sold", "too_many_requests", "offer_not_found", "bad_signature", "expired", "not_yet_valid", "wrong_shop", "city_mismatch", "item_mismatch", "key_unavailable", "shop_unreachable", "not_asked", "consent_declined", "skipped_by_runtime"];
 
 // Dates from a short range, so equal dates and dates near the deadline are frequent.
 const dateArb = fc.integer({ min: 1, max: 9 }).map((day) => `2026-12-0${day}`);

@@ -401,7 +401,7 @@ describe("no shop confirmed: a correct text is kept", () => {
 });
 
 // The reasons that a row can have when the shop did send an offer.
-for (const reason of ["bad_signature", "expired", "city_mismatch", "item_mismatch", "key_unavailable", "wrong_shop"]) {
+for (const reason of ["bad_signature", "expired", "not_yet_valid", "city_mismatch", "item_mismatch", "key_unavailable", "wrong_shop"]) {
   test(`the shop sent an offer that failed the check (${reason})`, () => {
     const rows = rank([rowFor(CORNER, "unconfirmed", { reason })]);
     assertKept("Corner Gadget gave a signed offer, but it did not pass the check.", rows);
