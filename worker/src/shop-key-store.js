@@ -5,6 +5,9 @@
 // because the servers of several shops can share one, and false reports would fill the limit of
 // a correct shop.
 //
+// After a failed key request the reports wait too. If the Worker cannot always read the key file of a
+// shop, put the key in SHOP_KEYS: such a shop needs no key request.
+//
 // The table shop_keys has one row for each shop. The row is in D1, because each copy of the Worker
 // has its own memory. The other routes do not use these keys: they count the visitor.
 

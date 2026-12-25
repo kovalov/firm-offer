@@ -40,8 +40,9 @@
 // Retry-After. The count comes before the key request below, so it also limits these requests.
 // The two routes for the server of a shop have no limit for a visitor. They send a key request only
 // for a promise in the ledger or for a demo item, and at most one in a minute for each shop
-// (shop-key-store.js). A report with a key that the last answer did not have gets the same 429.
-// A shop in SHOP_KEYS needs no request.
+// (shop-key-store.js). A report gets the same 429, with at most 60 seconds, while the key
+// request runs, after a failed one, and when the last answer did not have its key. A shop in
+// SHOP_KEYS needs no request.
 //
 // POST /ledger/deliveries { report } takes the shop's signed report of a delivery (signDelivery
 // in shared/offer.js): the day when the item arrived. It changes no stock outcome. The first

@@ -14,6 +14,7 @@ enabled = true
 # Task 9 created the production database (personal account) and wrote its id here.
 # Deploy does not apply the migrations. After a new migration, run
 # "wrangler d1 migrations apply DB --remote". Until then the proxy answers 503.
+# Apply migration 0007 before the deploy: without its table, reports have no limit of key requests.
 [[d1_databases]]
 binding = "DB"
 database_name = "firm-offer-api"

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { handleLedger } from "../../worker/src/ledger.js";
 import { KEY_INTERVAL_MS, storedKeys } from "../../worker/src/shop-key-store.js";
 
 const SCHEMA = readFileSync(new URL("../../worker/migrations/0007_shop_keys.sql", import.meta.url), "utf8");
@@ -45,6 +46,46 @@ test("a key that the last answer did not have waits for the rest of the minute",
   const env = fakeEnv(SCHEMA);
   await get(env, async () => jwks("k1"), START);
   assert.deepEqual(await get(env, noRequest, START + 20_000, "k2"), { keys: null, wait: 40 });
+});
+
+test("after a failed key request the next one waits for the rest of the minute", async () => {
+  const env = fakeEnv(SCHEMA);
+  assert.deepEqual(await get(env, async () => null, START), { keys: null, wait: null });
+  assert.deepEqual(await get(env, noRequest, START + 20_000), { keys: null, wait: 40 });
+  assert.deepEqual(await get(env, noRequest, START + 20_500), { keys: null, wait: 40 });
+  assert.deepEqual(await get(env, noRequest, START + KEY_INTERVAL_MS - 1), { keys: null, wait: 1 });
+});
+
+test("a store that does not take the answer does not stop the report", async () => {
+  const env = fakeEnv(SCHEMA);
+  const { prepare } = env.DB;
+  env.DB.prepare = (sql) => (sql.startsWith("UPDATE") ? { bind: () => ({ run: async () => Promise.reject(new Error("no write")) }) } : prepare(sql));
+  assert.deepEqual(await get(env, async () => jwks("k1"), START), { keys: jwks("k1"), wait: null });
+});
+
+// On Cloudflare only work given to waitUntil goes on after the sender closes the connection. No
+// local server shows it, so this test looks at what the route registers.
+test("the key request of a report is registered with waitUntil before the shop answers", async (t) => {
+  const env = fakeEnv(`${SCHEMA}
+    CREATE TABLE promises (id INTEGER PRIMARY KEY, shop TEXT, ref TEXT, statement TEXT, signature TEXT, demo INTEGER);
+    INSERT INTO promises VALUES (1, '${SHOP}', '7KQ2MXRA', '{}', 'sig', 0);`);
+  let answer;
+  const asked = new Promise((resolve) => {
+    t.mock.method(globalThis, "fetch", () => new Promise((reply) => { answer = () => reply(Response.json(jwks("k1"))); resolve(); }));
+  });
+  const registered = [];
+  const report = { statement: { shop: SHOP, ref: "7KQ2MXRA" }, signature: "A".repeat(86), kid: "k1" };
+  const request = new Request("https://firm-offer.example/ledger/deliveries", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ report }),
+  });
+  const response = handleLedger(request, env, { waitUntil: (promise) => registered.push(promise) });
+  await Promise.race([asked, response]);
+  assert.equal(registered.length, 1);
+  answer();
+  assert.deepEqual(await registered[0], { keys: jwks("k1"), wait: null });
+  assert.equal((await response).status, 422);
 });
 
 test("a key request that never ended does not stop the next one for a minute", async () => {

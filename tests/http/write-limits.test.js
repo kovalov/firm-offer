@@ -254,7 +254,8 @@ describe("the key requests of the Worker", () => {
     let open;
     seller.gate = new Promise((resolve) => (open = resolve));
     const waiting = sendFalse(visitor);
-    while (requests() < 2) await new Promise((resolve) => setImmediate(resolve));
+    const end = Date.now() + 10_000;
+    while (requests() < 2 && Date.now() < end) await new Promise((resolve) => setImmediate(resolve));
     await expectWait(await sendSigned(visitor), 6);
     open();
     assert.equal((await waiting).status, 422);
