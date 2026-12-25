@@ -158,9 +158,25 @@ describe("the key requests of the Worker", () => {
     assert.equal(shop.requests(), before);
   });
 
+  test("false delivery reports for a known promise over a limit send no key request", async () => {
+    const statement = { v: 1, kind: "offer", ref: "7KQ2MXRB", shop: shop.origin, item: { id: "sx-200", title: "Sonar" }, delivery_date: "2036-12-01" };
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop.origin}', '7KQ2MXRB', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z')`,
+    );
+    const visitor = newVisitor();
+    const before = shop.requests();
+    const send = (who) => post(`${worker.origin}/ledger/deliveries`, { report: unsigned(shop.origin, { ref: "7KQ2MXRB" }) }, who);
+    assert.deepEqual([(await send(visitor)).status, (await send(visitor)).status], [422, 422]);
+    const limited = await send(visitor);
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: "too_many_requests" });
+    assert.match(limited.headers.get("retry-after"), /^[1-9]\d*$/);
+    assert.equal(shop.requests(), before + 2);
+  });
+
   test("a stock change of an item that is not a demo item sends no key request", async () => {
     const before = shop.requests();
-    for (const fields of [{}, { item_id: "echo-mini" }]) {
+    for (const fields of [{}, { item_id: "echo-mini" }, { item_id: { toString: 1 } }]) {
       const response = await post(`${worker.origin}/ledger/stock-changes`, { change: unsigned(shop.origin, fields) }, newVisitor());
       assert.equal(response.status, 422);
       assert.deepEqual(await response.json(), { error: "not_a_demo_item" });

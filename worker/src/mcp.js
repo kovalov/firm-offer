@@ -174,7 +174,8 @@ const VERIFY_TOOL = {
     "Also give shop, the origin that the buyer wants to buy from. Without it, the tool uses the shop that the offer names, " +
     "and a correct signature then proves only which site signed the offer, not that this site is honest. " +
     "listed_shop is true for a shop that the Firm Offer comparison site asks. " +
-    "The tool records nothing and reserves nothing.",
+    "The tool records nothing and reserves nothing. " +
+    "One visitor can check only some offers in a minute and in a day. Over this limit the tool gives an error with the seconds to wait.",
   inputSchema: {
     type: "object",
     properties: {

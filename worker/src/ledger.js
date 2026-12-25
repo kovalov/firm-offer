@@ -38,8 +38,8 @@
 // One visitor can send only some promises and some answers in a minute and in a day
 // (shared/write-limit.js). Over a limit the POST gets 429 { error: "too_many_requests" } with
 // Retry-After. The count comes before the key request below, so it also limits these requests.
-// The two routes for the server of a shop have no count, because all shops can share one address.
-// They send a key request only for a promise in the ledger or for a demo item.
+// The two routes for the server of a shop send a key request only for a promise in the ledger or
+// for a demo item, and they count only these requests. A shop with a stored key needs no request.
 //
 // POST /ledger/deliveries { report } takes the shop's signed report of a delivery (signDelivery
 // in shared/offer.js): the day when the item arrived. It changes no stock outcome. The first
@@ -79,9 +79,8 @@ export const LEDGER_KID = "l1";
 const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
 // The clock of a shop can be a little ahead of the Worker's clock. So the time of an offer, an
-// answer or a report can be this much in the future. An answer can also be this much older than
-// its offer. An offer with a later time is refused: a refusal that the shop signs before that
-// time could not count as "broken".
+// answer or a report can be this much in the future. A reservation can also be this much older
+// than its offer.
 const CLOCK_SKEW_MS = 5 * 60_000;
 // How long after its expiry an offer with a signed answer can still get into the ledger. The
 // shop sets the times of the offer and of the answer itself, so without this limit it could
@@ -250,16 +249,17 @@ async function readEnvelope(request, cors, name) {
  * the statement names. Return { keys, shop } or { refusal: Response }.
  *
  * beforeRequest gets the statement, which nobody checked yet. It can return a refusal, and then
- * the Worker sends no key request.
+ * the Worker sends no key request. countRequest is for shopKeys.
  */
-async function shopKeysFor(envelope, env, cors, beforeRequest = async () => null) {
+async function shopKeysFor(envelope, env, cors, { beforeRequest = async () => null, countRequest } = {}) {
   const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
   if (typeof shop !== "string" || typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) {
     return { refusal: json(422, { error: "bad_signature" }, cors) };
   }
   const refusal = await beforeRequest(envelope.statement);
   if (refusal) return { refusal };
-  const { keys } = await shopKeys(shop, env);
+  const { keys, wait } = await shopKeys(shop, env, countRequest);
+  if (typeof wait === "number") return { refusal: tooManyRequests(wait, cors) };
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
 }
@@ -281,7 +281,16 @@ async function answerFor(answer, offer, { keys, shop, now }) {
  */
 async function overWriteLimit(request, env, cors, action) {
   const wait = await countWrite(env, request, action, new Date());
-  return wait === null ? null : json(429, { error: TOO_MANY_REQUESTS }, { ...cors, "Retry-After": String(wait) });
+  return wait === null ? null : tooManyRequests(wait, cors);
+}
+
+function tooManyRequests(wait, cors) {
+  return json(429, { error: TOO_MANY_REQUESTS }, { ...cors, "Retry-After": String(wait) });
+}
+
+/** Return the options of shopKeysFor for a route that the server of a shop calls. */
+function shopRoute(request, env, beforeRequest) {
+  return { beforeRequest, countRequest: () => countWrite(env, request, "shop-report-keys", new Date()) };
 }
 
 async function recordPromise(request, env) {
@@ -311,8 +320,11 @@ async function recordPromise(request, env) {
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
   if (Date.parse(result.statement.issued_at) > now.getTime() + CLOCK_SKEW_MS) return json(422, { error: "bad_offer_time" }, cors);
-  // Without an outcome, the watchdog would have to mark this promise at once.
-  if (!answer && isOverdue(result.statement.delivery_date, now.getTime())) return json(422, { error: "delivery_date_passed" }, cors);
+  // Without an outcome, the watchdog would have to mark a new promise at once.
+  if (!answer && isOverdue(result.statement.delivery_date, now.getTime())) {
+    const known = await env.DB.prepare("SELECT id FROM promises WHERE shop = ?1 AND ref = ?2").bind(shop, result.statement.ref).first();
+    if (!known) return json(422, { error: "delivery_date_passed" }, cors);
+  }
 
   const statement = contractFields(result.statement, STORED_FIELDS);
   const stored = await appendPromise(env, {
@@ -346,10 +358,15 @@ function outcomeFor(answer, promise) {
   return answer.reason === "duplicate" ? null : "broken";
 }
 
-/** Return true when the time of an answer is not before its offer and not in the future (CLOCK_SKEW_MS). */
+/**
+ * Return true when the time of an answer is not in the future, and a reservation is not from
+ * before its offer (CLOCK_SKEW_MS). A refusal can be from before the time in the offer: only the
+ * shop makes the ref and sets both times, so it cannot avoid "broken" with a later issued_at.
+ */
 function answerTimeOk(answer, promise, now) {
   const answeredAt = Date.parse(answer.answered_at);
-  return answeredAt <= now.getTime() + CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at) - CLOCK_SKEW_MS;
+  if (answeredAt > now.getTime() + CLOCK_SKEW_MS) return false;
+  return answer.kind === "reservation_refused" || answeredAt >= Date.parse(promise.issued_at) - CLOCK_SKEW_MS;
 }
 
 /**
@@ -408,9 +425,9 @@ async function recordAnswer(request, env) {
 async function recordStockChange(request, env) {
   const read = await readEnvelope(request, {}, "change");
   if (read.refusal) return read.refusal;
-  const found = await shopKeysFor(read.value, env, {}, async ({ shop, item_id }) =>
-    demoItems(env).has(`${shop}#${item_id}`) ? null : json(422, { error: "not_a_demo_item" }),
-  );
+  const checkItem = async ({ shop, item_id }) =>
+    typeof item_id === "string" && demoItems(env).has(`${shop}#${item_id}`) ? null : json(422, { error: "not_a_demo_item" });
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(request, env, checkItem));
   if (found.refusal) return found.refusal;
   const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "changed") return json(422, { error: result.reason });
@@ -444,12 +461,13 @@ async function recordDelivery(request, env) {
   const read = await readEnvelope(request, {}, "report");
   if (read.refusal) return read.refusal;
   let row = null;
-  const found = await shopKeysFor(read.value, env, {}, async ({ shop, ref }) => {
+  const findPromise = async ({ shop, ref }) => {
     if (typeof ref === "string") {
       row = await env.DB.prepare("SELECT id, statement, signature, demo FROM promises WHERE shop = ?1 AND ref = ?2").bind(shop, ref).first();
     }
     return row ? null : json(404, { error: "promise_not_found" });
-  });
+  };
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(request, env, findPromise));
   if (found.refusal) return found.refusal;
   const result = await verifyDelivery(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "reported") return json(422, { error: result.reason });

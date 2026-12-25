@@ -340,17 +340,18 @@ describe("POST /ledger/deliveries", () => {
   });
 
   test("the watchdog leaves a delivered promise, and a later report takes a mark out of the count", async () => {
-    const past = dateOf(Date.now() - 3 * DAY_MS);
+    // The date in UTC-12. The watchdog runs when this date is over there.
+    const past = dateOf(Date.now() - 12 * 60 * MINUTE_MS);
     const delivered = await recorded(past);
     const marked = await recorded(past);
     const before = (await ledgerOf(worker, SHOP)).overdue;
     assert.equal((await send(delivered.ref)).status, 201);
-    await worker.trigger(Date.now());
+    await worker.trigger(Date.parse(`${past}T00:00:00Z`) + 36 * 60 * MINUTE_MS);
     assert.equal((await promise(delivered.id)).outcome, null);
     assert.equal((await promise(marked.id)).outcome, "overdue_unknown");
     assert.equal((await ledgerOf(worker, SHOP)).overdue, before + 1);
 
-    assert.equal((await send(marked.ref)).status, 201);
+    assert.equal((await send(marked.ref, { delivered_on: dateOf(Date.now() + 14 * 60 * MINUTE_MS) })).status, 201);
     assert.equal((await ledgerOf(worker, SHOP)).overdue, before);
     assert.equal((await promise(marked.id)).delivery.result, "late");
   });

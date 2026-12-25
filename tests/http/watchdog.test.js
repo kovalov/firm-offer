@@ -281,6 +281,18 @@ describe("the watchdog batch", () => {
     assert.equal((await shopLedger(worker, busy.origin)).overdue, 5);
   });
 
+  test("three shops with many older promises do not delay the mark of a fourth shop", async () => {
+    const busy = [];
+    for (let index = 0; index < 3; index += 1) busy.push(await testShop(worker, shops));
+    for (const shop of busy) for (let index = 0; index < 4; index += 1) await shop.record("2036-12-02");
+    const quiet = await testShop(worker, shops);
+    const { id } = await quiet.record("2036-12-02");
+    for (const hour of ["01", "02"]) await worker.trigger(Date.parse(`2036-12-10T${hour}:00:00Z`));
+    assert.equal((await quiet.promise(id)).outcome, "overdue_unknown");
+    for (const hour of ["03", "04", "05"]) await worker.trigger(Date.parse(`2036-12-10T${hour}:00:00Z`));
+    for (const shop of busy) assert.equal((await shopLedger(worker, shop.origin)).overdue, 4);
+  });
+
   test("the ledger says how many promises of the shop wait for a mark", async () => {
     const shop = await testShop(worker, shops);
     const ids = [];

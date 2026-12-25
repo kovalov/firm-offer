@@ -354,6 +354,11 @@ describe("signed outcomes and the ledger chain", () => {
       assert.equal(response.status, 422, `${minutes} minutes`);
       assert.deepEqual(await response.json(), { error: "bad_offer_time" });
     }
+    // The page can send the record again when the offer started. The early refusal still counts.
+    const started = offerFor(shop.origin, at(-1));
+    const early = await answer(started, { kind: "reservation_refused", reason: "out_of_stock", answered_at: new Date(Date.now() - 25 * MINUTE_MS).toISOString() });
+    const late = await post(worker, "/ledger/promises", { envelope: await signStatement(started, shop.jwk, "k1"), answer: early });
+    assert.equal((await late.json()).outcome, "broken");
     const { id, statement } = await recorded(at(4));
     const refusal = await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" });
     assert.deepEqual(await (await post(worker, "/ledger/answers", { answer: refusal })).json(), { id, outcome: "broken", changed: true });

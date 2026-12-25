@@ -196,7 +196,7 @@ The reasons of section 6, and nine reasons of the comparison page:
 The comparison site keeps an open ledger of promises.
 
 - `POST /ledger/promises { "envelope": … }` adds a promise. The server checks the signature itself, with the key from the shop's origin. For the demo shops that sign, the server uses a stored copy of their public keys (`SHOP_KEYS` in `worker/wrangler.toml`). It accepts only a valid offer of kind `"offer"`, with an `issued_at` at most 5 minutes in the future. If `issued_at` is later, the error is `bad_offer_time`. If the delivery date is over in every time zone and the request has no answer that gives an outcome, the error is `delivery_date_passed`. For an expired offer, see "Late records" below. It does not keep `city` or the fields that a shop added.
-- When the ledger already has a promise with this `shop` and `ref`, the reply has `"duplicate": true` and the `id` of the first record. When the new statement has another item, price, delivery date or `expires_at`, the reply also has `"other_terms": true`. The terms of the first record do not change. Another item means another `item.id`: a new title or `alternative` is not a difference. Another `issued_at` is not a difference too, but it can matter later: the ledger refuses an answer from more than 5 minutes before the `issued_at` that it recorded. The ledger does not keep `city`, `set`, `terms` and the fields that a shop added, so it does not compare them.
+- When the ledger already has a promise with this `shop` and `ref`, the reply has `"duplicate": true` and the `id` of the first record. When the new statement has another item, price, delivery date or `expires_at`, the reply also has `"other_terms": true`. The terms of the first record do not change. Another item means another `item.id`: a new title or `alternative` is not a difference. Another `issued_at` is not a difference too, but it can matter later: the ledger refuses a `reservation` from more than 5 minutes before the `issued_at` that it recorded. A refusal has no such limit. The ledger does not keep `city`, `set`, `terms` and the fields that a shop added, so it does not compare them.
 - `GET /ledger/promises?shop=<origin>` gives the shop's counts and its latest promises. Any site can read it.
 - The same data is available over MCP (`/mcp`) and A2A (`/a2a`). The MCP server also has the tool `verify_offer`: it does the check of section 6 on an envelope that you send, and adds nothing to the ledger.
 
@@ -225,7 +225,7 @@ A buyer can reserve in time and record the promise later. So `POST /ledger/promi
 The ledger accepts an expired offer only when all of these are true. If not, the error is `expired`.
 
 - The answer has a valid signature of the same shop and the same `ref`.
-- `answered_at` is at most 5 minutes before `issued_at`, and it is before `expires_at`.
+- `answered_at` is before `expires_at`. For a `reservation`, it is also at most 5 minutes before `issued_at`.
 - The answer gives an outcome, so it is not a `duplicate` refusal.
 - The offer expired less than 24 hours ago.
 

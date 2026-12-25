@@ -7,9 +7,10 @@
 // chain entry in one transaction, so the mark is in the hash chain with its time. A signed
 // answer of the shop can replace the mark later. Demo records of the operator never change.
 //
-// Each run takes the oldest promise of each shop first, then the second one of each shop. So the
-// promises of one shop do not delay the marks of another shop. Many shops together can still make
-// a queue. The ledger answer has the number of promises of the shop that wait (watchdog.waiting).
+// Each run takes the oldest promise of all shops, so no promise waits without an end. The other
+// places go to the shops in turn: the shop whose last mark is the oldest comes first. So a shop
+// with many promises does not delay the marks of another shop. Many shops together can still
+// make a queue. The ledger answer has the number of promises of the shop that wait (watchdog.waiting).
 //
 // The mark is not "broken": the ledger has no proof that the shop broke the promise. In the
 // contest a delivery is reported only for the demo item, so most other promises get this mark
@@ -41,9 +42,13 @@ export async function runWatchdog(env, nowMs) {
   let failed = 0;
   try {
     const { results } = await env.DB.prepare(
-      `SELECT id FROM promises
+      `SELECT id FROM promises AS waiting
        WHERE demo = 0 AND outcome IS NULL AND delivered_on IS NULL AND json_extract(statement, '$.delivery_date') <= ?1
-       ORDER BY ROW_NUMBER() OVER (PARTITION BY shop ORDER BY id), id LIMIT ?2`,
+       ORDER BY id = MIN(id) OVER () DESC,
+                ROW_NUMBER() OVER (PARTITION BY shop ORDER BY id),
+                (SELECT COALESCE(MAX(outcome_seq), 0) FROM promises AS marked WHERE marked.shop = waiting.shop AND outcome_source = 'watchdog'),
+                id
+       LIMIT ?2`,
     )
       .bind(overdueCutoffDate(nowMs), WATCHDOG_BATCH)
       .all();
