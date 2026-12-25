@@ -6,6 +6,10 @@
 // message by its text in the "agent_result" trace event of any agent: the main agent, the
 // explainer or a shop's agent. The text of the agent must be the whole message.
 //
+// For the agents of this project the proxy can answer with a fixed script instead. Then the
+// answers have SCRIPT_NOTICE, and this module shows that sentence: the request did not stop, but
+// the buyer must know that no model answered.
+//
 // The proxy answers 413 when the conversation is too long. The runtime writes its message
 // into the "model_call" trace event. A visitor who uses their own key gets the same notice
 // for a 429 or 413 of their own provider. Then the text is the runtime's message about that
@@ -18,14 +22,18 @@
 // The notice shows the last refusal of the current message. A new message and a click on
 // "New chat" hide it.
 
-import { isAllowanceMessage } from "./shared/model-allowance.js";
+import { SCRIPT_NOTICE, isAllowanceMessage, splitScriptNotice } from "./shared/model-allowance.js";
 
 // The HTTP statuses of a refusal that stops every request of the buyer.
 const NOTICE_STATUSES = new Set([413, 429]);
 
 /** The message that this trace event gives for the buyer, or null. */
 function refusalText(detail) {
-  if (detail?.kind === "agent_result") return isAllowanceMessage(detail.text) ? detail.text.trim() : null;
+  if (detail?.kind === "agent_result") {
+    if (isAllowanceMessage(detail.text)) return detail.text.trim();
+    // Only an agent of this page can say that the script answered.
+    return detail.origin === location.host && splitScriptNotice(detail.text).scripted ? SCRIPT_NOTICE : null;
+  }
   // Only a call that the router answered with an HTTP error has httpStatus.
   if (detail?.kind !== "model_call" || detail.phase !== "end" || detail.status !== "error") return null;
   return NOTICE_STATUSES.has(detail.httpStatus) && detail.error ? String(detail.error) : null;

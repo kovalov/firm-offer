@@ -2,6 +2,7 @@
 // The shop's agent has no irreversible actions and calls no partner sites, so the runtime's own
 // dialogs and consent cards stay unchanged.
 
+import { installNoModelBadge } from "./no-model-badge.js";
 import { GREETING } from "./shop-config.js";
 
 async function start() {
@@ -9,10 +10,11 @@ async function start() {
   const siteBase = new URL("./", import.meta.url).href;
   try {
     const { boot } = await import("./runtime/index.js");
-    await boot("#agent-app", {
+    const { trace } = await boot("#agent-app", {
       originUrl: siteBase,
       sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
     });
+    installNoModelBadge(trace);
     status.textContent = "Assistant connected to this page.";
     const first = document.querySelector("#ns-msgs .ns-msg.bot");
     if (first) first.textContent = GREETING;
