@@ -57,10 +57,10 @@ h1, h2 { text-wrap: balance; }
 .story h2 { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; }
 .story ol { display: grid; margin: 0; padding: 0; list-style: none; }
 .story li { position: relative; display: grid; gap: 0 16px; padding: 0 0 16px 44px; }
-.story li::before { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 16px; font-weight: 700; }
-.story li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; width: 2px; background: var(--line); }
+.story li::before { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 16px; line-height: 24px; font-weight: 700; }
+.story li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; border-left: 2px solid var(--line); }
 .story li[data-step="signed"]::before { content: "✓" / ""; background: var(--confirmed); }
-.story li[data-step="taken"]::before { content: "!" / ""; box-sizing: border-box; color: var(--stock); background: var(--card); border: 2px solid currentColor; font-size: 14px; }
+.story li[data-step="taken"]::before { content: "!" / ""; box-sizing: border-box; color: var(--stock); background: var(--card); border: 2px solid currentColor; font-size: 14px; line-height: 20px; }
 .story li[data-step="broken"]::before { content: "✕" / ""; background: var(--unconfirmed); }
 .story li[data-step="broken"] strong { color: var(--unconfirmed); }
 .story li strong { font-weight: 600; }
