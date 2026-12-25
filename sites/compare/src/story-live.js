@@ -15,7 +15,10 @@ export async function showLedgerCounts(element) {
     const link = document.createElement("a");
     link.href = "promises.html";
     link.textContent = `${countText(all.length, "promise")}, ${count("kept")} kept, ${count("broken")} broken`;
-    element.prepend("In the ledger now: ", link, ". ");
+    const examples = all.filter((promise) => promise.origin === "example").length;
+    // Most early records are examples of the operator. The line says so next to their counts.
+    const note = examples > 0 ? ` (${examples} of them are unsigned examples)` : "";
+    element.prepend("In the ledger now: ", link, `${note}. `);
   } catch (error) {
     console.warn("The ledger did not answer", error);
   }
