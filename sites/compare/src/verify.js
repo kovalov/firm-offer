@@ -8,7 +8,7 @@
 // this site (shops.js). For another shop, the page fills the field and waits for a click:
 // the visitor decides to contact that site.
 
-import { readKeys, readOffers } from "./offer-resolver.js";
+import { readKeys, readOffers, requestOffer } from "./offer-resolver.js";
 import { forgeries } from "./shared/forge-offer.js";
 import { checkOffer, isLocalHost, offerLink, parseOfferInput, shopOrigin } from "./shared/offer-verify.js";
 import { SHOPS } from "./shops.js";
@@ -46,7 +46,8 @@ const allowLocalHttp = isLocalHost(location.hostname);
 
 const form = document.querySelector("#verify-form");
 const input = document.querySelector("#offer-input");
-const button = form.querySelector("button");
+const button = form.querySelector("button[type=submit]");
+const fresh = document.querySelector("#fresh-offer");
 const section = document.querySelector("#verify-result");
 const verdict = document.querySelector("#verify-verdict");
 const reason = document.querySelector("#verify-reason");
@@ -274,6 +275,23 @@ form.addEventListener("submit", (event) => {
   run();
 });
 
+// A new signed offer to try the check and the forge block, without the comparison and its model.
+fresh.addEventListener("click", async () => {
+  if (running) return;
+  const shop = SHOPS.find((entry) => entry.id === "volta");
+  fresh.disabled = true;
+  try {
+    const { ref } = await requestOffer(shop, { product: "Halo H3", city: "Kyiv" });
+    input.value = offerLink(shop.origin, ref);
+    await run();
+  } catch {
+    pending.textContent = `${shop.name} gave no signed offer. Try again in a minute.`;
+    pending.hidden = false;
+  } finally {
+    fresh.disabled = false;
+  }
+});
+
 const fromLink = new URLSearchParams(location.search).get("offer");
 if (fromLink) {
   input.value = fromLink;
@@ -292,4 +310,5 @@ if (fromLink) {
     button.focus();
   }
 }
+fresh.disabled = false;
 document.documentElement.dataset.ready = "true";

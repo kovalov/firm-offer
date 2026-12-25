@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Two-minute tour · Firm Offer</title>
+  <meta name="description" content="See signed offers, try to forge one, break a promise and read the public record. No key needed.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="compare.css">
+  <link rel="stylesheet" href="verify.css">
+  <link rel="stylesheet" href="judges.css">
+</head>
+<body>
+  <header class="site-header">
+    <p class="brand"><a href="./"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</a></p>
+    <h1>Firm Offer in two minutes</h1>
+    <p>A shop page says "in stock", and after you pay the shop cancels. Here the shop signs its answer before you pay, code checks the signature, and a public ledger shows if the promise was kept. You need no key and no account.</p>
+  </header>
+
+  <main>
+    <section class="verify-card" aria-labelledby="path-heading">
+      <h2 id="path-heading">The short path</h2>
+      <ol class="tour">
+        <li>
+          <h3>Ask three shops</h3>
+          <p>Open the <a href="./">first page</a> and click "Ask three shops now". Allow each shop. You get three different answers: a signed offer, a signed "out of stock", and a shop that signs nothing.</p>
+        </li>
+        <li>
+          <h3>Try to forge an offer</h3>
+          <p>Open <a href="verify.html">Check a signed offer</a> and click "Get a new signed offer to try". Then change the price, the date, the shop or the time limit with one click each. The check refuses every change.</p>
+        </li>
+        <li>
+          <h3>Read who kept their promises</h3>
+          <p>The <a href="promises.html">promise record</a> shows each promise and its outcome. Your browser checks the full hash chain before it shows them.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="verify-card" id="break" aria-labelledby="break-heading">
+      <h2 id="break-heading">Break a promise yourself</h2>
+      <p>Two buyers get a signed offer for the same last unit. This path takes a few minutes more.</p>
+      <ol class="steps">
+        <li>Open <a href="{{origin:volta}}" target="_blank" rel="noopener">Volta Audio</a>. In "Shop owner (demo)", click "1 unit".</li>
+        <li>Open <a href="./?product=Echo+Mini&amp;city=Kyiv" target="_blank" rel="noopener">the request for Echo Mini</a> two times, in two tabs.</li>
+        <li>In each tab, click "Find firm offers". Allow Volta Audio and decline the other shops. Then click "Record promises in the ledger" and "Record".</li>
+        <li>In the first tab, click "Reserve" and confirm. The promise is kept.</li>
+        <li>In the second tab, do the same. The shop signs a refusal, and the promise is broken.</li>
+        <li>Open the <a href="promises.html?shop={{origin:volta}}">record of Volta Audio</a>. Both promises are there, as records of a demo item.</li>
+      </ol>
+    </section>
+
+    <section class="verify-card" aria-labelledby="attack-heading">
+      <h2 id="attack-heading">When a shop lies to the AI model</h2>
+      <p>In the <a href="./?rogue=1">rogue shop demo</a>, Corner Gadget tells the model that its offer is confirmed, and it sends a forged offer for €1. It stays "Not confirmed", because code checks the signature and the model cannot change a row.</p>
+    </section>
+
+    <section class="verify-card" aria-labelledby="real-heading">
+      <h2 id="real-heading">What is real and what is a demo</h2>
+      <ul class="steps">
+        <li><strong>Real:</strong> four sites on four origins, the agent networks, the consent cards, the Ed25519 signatures, the checks, and the public ledger with its signed hash chain.</li>
+        <li><strong>Demo:</strong> the three shops, their goods, their stock and their deliveries. The record marks the examples that the operator added.</li>
+        <li><strong>The AI model:</strong> the site pays for a small model. When the free allowance is used up, a fixed script runs the same agents, and the page says so. You can add your own key in "AI model settings".</li>
+      </ul>
+    </section>
+
+    <section class="verify-card" aria-labelledby="reuse-heading">
+      <h2 id="reuse-heading">What other builders can use</h2>
+      <ul class="steps">
+        <li><a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">The offer format</a>, with a test vector.</li>
+        <li><a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">The shop kit</a>: add signed offers to your own shop.</li>
+        <li><a href="check-shop.html">Check your shop</a>: a page that tests a shop at any address.</li>
+        <li>The ledger over HTTP, MCP and A2A. It takes promises of any shop that publishes its key.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

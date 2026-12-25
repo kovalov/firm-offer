@@ -268,10 +268,10 @@ test("the ledger cell shows signed and demo outcomes apart", async ({ page, requ
   expect(errors).toEqual([]);
 });
 
-test("the counts link to the raw ledger data of the shop, and How outcomes are set opens with the keyboard", async ({ page, request }) => {
+test("the counts link to the promise record of the shop, and How outcomes are set opens with the keyboard", async ({ page, request }) => {
   await askHalo(page);
   const count = row(page, VOLTA).locator('[data-cell="ledger"] a.ledger-count');
-  await expect(count).toHaveAttribute("href", `${API}/ledger/promises?shop=${encodeURIComponent(VOLTA)}`);
+  await expect(count).toHaveAttribute("href", `promises.html?shop=${encodeURIComponent(VOLTA)}`);
 
   const details = page.locator("#ledger-why");
   await expect(details).not.toHaveAttribute("open", "");

@@ -21,9 +21,25 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <h1><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</h1>
-    <p>Before you pay, see which shops make a firm promise of stock, price and delivery date. Each shop signs its offer. The page checks each signature itself.</p>
+  <header class="site-header hero">
+    <div class="hero-text">
+      <p class="brand"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</p>
+      <h1>Will the gift really arrive by Friday?</h1>
+      <p>"In stock" on a shop page is not a promise. Ask the shops before you pay: each shop signs its stock, price and delivery date. If it breaks the promise, its public record shows it.</p>
+      <div class="hero-actions">
+        <button type="button" id="hero-try" disabled>Ask three shops now</button>
+        <a href="promises.html">See who kept their promises</a>
+      </div>
+    </div>
+    <section class="story" aria-labelledby="story-heading">
+      <h2 id="story-heading">Example: two buyers, one last unit</h2>
+      <ol>
+        <li data-step="signed"><strong>The shop signs a promise to you</strong><span>Echo Mini, €79, in Kyiv on Friday. The page checks the signature.</span></li>
+        <li data-step="taken"><strong>Another buyer reserves the last unit</strong><span>Your promise is still valid for 26 minutes.</span></li>
+        <li data-step="broken"><strong>The shop refuses you: promise broken</strong><span>It signs the refusal too, so it cannot deny it. You did not pay, and the next buyer sees the record.</span></li>
+      </ol>
+      <p id="story-live" class="story-live">The shops on this site are demo shops. <a href="judges.html#break">Try this story yourself</a></p>
+    </section>
   </header>
 
   <main>
@@ -128,7 +144,7 @@
               <li>Open: the promise has no stock outcome yet.</li>
               <li>Overdue (no reported outcome): the delivery date passed, and nobody reported the outcome. It is not a broken promise.</li>
               <li>Demo data: promises for a demo item, or records that the operator added. They have a line of their own and are not in the counts above it. For a demo item, a visitor chooses the day of the delivery, so this day can be in the future.</li>
-              <li>The counts of a shop link to its raw ledger data.</li>
+              <li>The counts of a shop link to its promise record.</li>
             </ul>
           </details>
         </div>
@@ -150,9 +166,10 @@
   <footer class="site-footer">
     <nav aria-label="About Firm Offer">
       <ul>
+        <li><a href="promises.html">Promise record</a></li>
         <li><a href="verify.html">Check a signed offer</a></li>
         <li><a href="check-shop.html">Check your shop</a></li>
-        <li><a href="/ledger/entries">Public ledger (JSON)</a></li>
+        <li><a href="judges.html">Two-minute tour</a></li>
         <li><a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">Offer format</a></li>
         <li><a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">Add signed offers to your shop</a></li>
         <li><a href="https://github.com/kovalov/firm-offer">Source code</a></li>

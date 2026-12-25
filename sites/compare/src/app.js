@@ -27,6 +27,7 @@ import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows } from "./shared/compare.js";
+import { showLedgerCounts } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
@@ -573,10 +574,18 @@ async function start() {
     form.requestSubmit();
   });
 
+  // The button of the first screen sends the same request, and shows the chat with its cards.
+  const hero = document.querySelector("#hero-try");
+  hero.addEventListener("click", () => {
+    document.querySelector("#assistant").scrollIntoView({ block: "start" });
+    quick.click();
+  });
+
   status.textContent = "Assistant connected to this page.";
-  for (const button of [form.querySelector("button[type=submit]"), quick]) button.disabled = false;
+  for (const button of [form.querySelector("button[type=submit]"), quick, hero]) button.disabled = false;
   const first = document.querySelector("#ns-msgs .ns-msg.bot");
   if (first) first.textContent = GREETING;
 }
 
 start();
+showLedgerCounts(document.querySelector("#story-live"));

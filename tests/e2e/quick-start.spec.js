@@ -91,7 +91,7 @@ test("the form suggests the models of the demo shops and refuses a day before to
 test("the footer leads to the signature check, the ledger and the open format", async ({ page }) => {
   await page.goto("/");
   const footer = page.getByRole("navigation", { name: "About Firm Offer" });
-  await expect(footer.getByRole("link")).toHaveCount(7);
+  await expect(footer.getByRole("link")).toHaveCount(8);
   await footer.getByRole("link", { name: "Check a signed offer" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Check a signed offer");
 });
