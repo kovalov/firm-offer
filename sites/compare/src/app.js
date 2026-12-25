@@ -19,7 +19,7 @@ import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installOptionsNetworks } from "./options-networks.js";
-import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
+import { NOT_ASKED, addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest, limitDeadline } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -70,6 +70,8 @@ function replaceAnswerBubble(text) {
   observer.observe(send, { childList: true, characterData: true, subtree: true });
   return () => observer.disconnect();
 }
+// The text in the place of an answer that asked no shop and did not pass the guard.
+const REMOVED_ANSWER = "The page removed this answer, because it has a number, a date or a shop state that the page did not check.";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
 const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
@@ -316,7 +318,27 @@ async function start() {
     showExplanation(results, limited ? null : guarded);
     // The chat must not show numbers that the table does not show. The limit message has no
     // numbers, and the buyer must see it.
-    if (guarded.replaced && !isAllowanceMessage(text)) stopBubbleWait = replaceAnswerBubble(guarded.text);
+    if (guarded.replaced && !isAllowanceMessage(text)) replaceAnswer(text, guarded.text);
+  }
+
+  // Check the answer to a message that asked no shop, with the rows of the table that the page
+  // shows. Before the first table, no shop has an offer. The table and its explanation stay.
+  function checkFollowUp(text) {
+    if (isAllowanceMessage(text)) return;
+    const table = shownRanked.length > 0;
+    const unasked = shops.filter((shop) => shop.expected !== false).map((shop) => [shop.origin, { shop, state: "unconfirmed", reason: NOT_ASKED }]);
+    const rows = table ? shownRanked : rankResults(new Map(unasked), { deadline: null, maxPriceMinor: null });
+    const shown = linkParts(text, rows.map((row) => row.shop)).map((part) => part.text).join("");
+    if ([shown, text].every((value) => !guardExplanation(value, rows).replaced)) return;
+    replaceAnswer(text, `${REMOVED_ANSWER} ${table ? "The table shows the checked offers." : "Use the form to ask the shops for offers."}`);
+  }
+
+  // Put the checked text in the place of the answer: in the chat, and in the history that the
+  // model reads with the next message. The runtime wrote the raw answer into the history.
+  function replaceAnswer(text, checked) {
+    const last = engine.history.at(-1);
+    if (last?.role === "assistant" && last.content.startsWith(text)) last.content = checked;
+    stopBubbleWait = replaceAnswerBubble(checked);
   }
 
   // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
@@ -411,6 +433,7 @@ async function start() {
           if (ended !== message) return;
           // A message without rows keeps the shown table, and the table comes first again.
           if (rows.size === 0) {
+            if (answer) checkFollowUp(answer);
             if (!results.hidden) layout.answered({ scroll: false });
             return;
           }

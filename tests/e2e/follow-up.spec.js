@@ -1,0 +1,72 @@
+// The answer to a chat message that asks no shop. The page checks it like each other answer:
+// a price, a date or a shop state that the page did not check must not stay in the chat, and
+// the model must not read it again in the next message.
+//
+// Run "npm run build -- --env test" and "npm run dev -- --env test" first.
+
+import { test, expect } from "@playwright/test";
+import { sendForm } from "./run-record.js";
+import { installStubModel } from "./stub-model.js";
+
+const FALSE_ANSWER = "Volta Audio sells it for €99 and delivers on 3 January. Corner Gadget is confirmed too.";
+const lastBubble = (page) => page.locator("#ns-msgs .ns-msg.bot").last();
+
+/** The offer code of each confirmed row, in the order of the table. */
+const signedRows = (page) => page.locator('#results-rows tr[data-state="confirmed"]').evaluateAll((rows) => rows.map((row) => row.dataset.ref));
+
+async function open(page, script) {
+  await installStubModel(page, script);
+  await page.goto("/");
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+}
+
+async function say(page, text) {
+  const sent = page.locator("#ns-msgs .ns-msg.user");
+  const before = await sent.count();
+  await page.locator("#ns-input").fill(text);
+  await page.locator("#ns-send").click();
+  await expect(sent).toHaveCount(before + 1);
+  await expect(page.locator("#ns-send")).toHaveText("Send");
+}
+
+test("a false answer to a second message does not stay in the chat or in the next prompt", async ({ page }) => {
+  await open(page, { followUp: FALSE_ANSWER });
+  await sendForm(page, { product: "Sonar SX-200", city: "Kyiv" });
+  const signed = await signedRows(page);
+  expect(signed).not.toEqual([]);
+  await say(page, "Thanks. Which price did Volta Audio give?");
+  await expect(lastBubble(page)).toHaveText(/^The page removed this answer.* The table shows the checked offers\.$/);
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+  expect(await signedRows(page)).toEqual(signed);
+
+  page.stubPrompts.length = 0;
+  await say(page, "Are you sure?");
+  expect(page.stubPrompts.length).toBeGreaterThan(0);
+  const prompts = JSON.stringify(page.stubPrompts);
+  expect(prompts).toContain("The page removed this answer");
+  expect(prompts).not.toContain("€99");
+});
+
+test("a false answer before the first table does not stay in the chat", async ({ page }) => {
+  await open(page, { followUp: FALSE_ANSWER });
+  await say(page, "Which shop is the cheapest?");
+  await expect(lastBubble(page)).toHaveText(/^The page removed this answer.* Use the form to ask the shops for offers\.$/);
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+});
+
+test("an answer without a false number stays, also when it counts the shops", async ({ page }) => {
+  const followUp = "I ask 3 shops for a firm offer. Which product and city do you want?";
+  await open(page, { followUp });
+  await say(page, "Hello");
+  await expect(lastBubble(page)).toHaveText(followUp);
+});
+
+test("a number that the page refused in the first answer is not in the next prompt", async ({ page }) => {
+  await open(page, { answer: "Volta Audio asks only €99." });
+  await sendForm(page, { product: "Sonar SX-200", city: "Kyiv" });
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+  page.stubPrompts.length = 0;
+  await say(page, "Thanks");
+  expect(page.stubPrompts.length).toBeGreaterThan(0);
+  expect(JSON.stringify(page.stubPrompts)).not.toContain("€99");
+});
