@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { catalogLacks, cityInText, requestMismatch } from "../../shared/request-match.js";
+import { catalogLacks, cityInText, requestMismatch, sameName } from "../../shared/request-match.js";
 
 const catalog = (site) => JSON.parse(readFileSync(new URL(`../../sites/shop-${site}/data/catalog.json`, import.meta.url), "utf8"));
 const ITEMS = [...catalog("volta"), ...catalog("northbeam")].map(({ id, title }) => ({ id, title }));
@@ -47,6 +47,31 @@ test("an offer for another item is an item_mismatch", () => {
     ["Sonar SX-20", SONAR], ["SX-2", SONAR], ["Sonar 00", SONAR], ["SX-2000", SONAR], ["Halo H3XL", HALO], ["Halo H3 Pro", HALO], ["Nova Pro Max", { id: "nova-pro", title: "Nova Pro" }], ["Sonar SX-200B black", SONAR],
   ];
   for (const [product, item] of cases) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+});
+
+test("a plus sign right after a name is the word plus, so H3+ is another model than H3", () => {
+  const plus = { id: "halo-h3-plus", title: "Halo H3+" };
+  for (const product of ["Halo H3+", "halo h3+ headphones", "H3+"]) {
+    assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+    assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
+  }
+  assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product: "Halo H3 Plus", city: "Kyiv" }), null);
+  // A plus sign with a space before it joins two things.
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3 + case", city: "Kyiv" }), null);
+  assert.equal(sameName("Halo H3", "Halo H3+"), false);
+  assert.equal(sameName("Halo H3 Plus", "halo-h3+"), true);
+  assert.equal(catalogLacks([HALO], "Halo H3+"), true);
+});
+
+test("a title with one more model word is another model when the request already has a model word", () => {
+  const max = { id: "nova-pro-max", title: "Nova Pro Max" };
+  for (const product of ["Nova Pro", "Nova Pro headphones"]) {
+    assert.equal(requestMismatch({ item: max, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+  }
+  // A request without a model word, or with the full id, still finds the item.
+  for (const [product, item] of [["Echo", ECHO], ["wireless headphones", ECHO], ["Nova", max], ["Nova Pro Max", max], ["nova-pro-max", max], ["Nova Pro", { id: "nova-pro", title: "Nova (Pro Max sound)" }]]) {
+    assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
+  }
 });
 
 test("a part of the request that the page does not know is not compared", () => {
