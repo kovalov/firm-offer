@@ -73,7 +73,10 @@ export async function recordEnvelope(envelope, answer) {
   const result = await postEnvelope(envelope, answer);
   // The offer alone can be small enough when the offer with the answer is not. The answer then
   // goes in its own request (ledger-panel.js).
-  return answer && result.reason === "payload_too_large" ? postEnvelope(envelope) : result;
+  if (!answer || result.reason !== "payload_too_large") return result;
+  const alone = await postEnvelope(envelope);
+  // The ledger takes an expired offer only with the answer, so the size is the reason here.
+  return alone.reason === "expired" ? result : alone;
 }
 
 async function postEnvelope(envelope, answer) {

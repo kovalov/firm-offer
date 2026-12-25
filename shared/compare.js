@@ -58,6 +58,23 @@ export function offerFault(statement) {
   return statement.price.currency === CURRENCY ? null : "currency_mismatch";
 }
 
+/** The key of a refused offer: another shop can use the same offer code. */
+export const refusalKey = (shop, ref) => `${shop} ${ref}`;
+
+/**
+ * Mark each confirmed row whose offer the shop refused to reserve, and remove an old mark from
+ * the other rows: a row can get another offer of its shop. refusals: Map refusalKey -> reason.
+ * Return a new Map. The function does not change its input.
+ */
+export function withRefusals(rows, refusals) {
+  return new Map([...rows].map(([origin, row]) => {
+    const refused = row.state === "confirmed" ? refusals.get(refusalKey(origin, row.ref)) : undefined;
+    if (row.refused === refused) return [origin, row];
+    const { refused: old, ...rest } = row;
+    return [origin, refused ? { ...rest, refused } : rest];
+  }));
+}
+
 const isUsableDeadline = (deadline) => deadline === null || isCalendarDate(deadline);
 const isUsablePrice = (price) => price === null || (Number.isSafeInteger(price) && price >= 0);
 

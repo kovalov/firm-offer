@@ -37,8 +37,8 @@ async function installShop(page, { terms = {}, reserve } = {}) {
 
 const refusal = (sign) => sign({ kind: "reservation_refused", reason: "out_of_stock" });
 
-async function offerRow(page, { state = "confirmed" } = {}) {
-  await installStubModel(page, { shops: ["volta_audio"], answer: "Volta Audio is confirmed." });
+async function offerRow(page, { state = "confirmed", script = {} } = {}) {
+  await installStubModel(page, { shops: ["volta_audio"], answer: "Volta Audio is confirmed.", ...script });
   await page.goto("/");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Sonar SX-200");
@@ -89,11 +89,27 @@ test("after a signed refusal the row says so, and the buyer can still record the
   await expect(row.getByRole("button", { name: "Reserve" })).toHaveCount(0);
   await expect(page.locator("#results-explanation")).toContainText("Not confirmed: Volta Audio (the shop refused the reservation)");
   await expect(recordButton(page)).toBeEnabled();
-  // The same offer in a later check keeps the refusal.
-  await page.locator("#ns-input").fill("Please check the offers again.");
-  await page.locator("#ns-send").click();
+});
+
+test("a later message with the refused offer keeps the refusal, and the model cannot recommend the shop", async ({ page }) => {
+  // The model gives the offer code of the first message again, in place of the new one.
+  let first = null;
+  const script = { corruptRef: (ref) => (first ??= ref), answer: "Volta Audio is the best choice." };
+  await installShop(page, { reserve: async (sign) => ({ status: 409, json: { reason: "out_of_stock", answer: await refusal(sign) } }) });
+  const row = await offerRow(page, { script });
+  await expect(page.locator("#results-explanation")).toContainText("Volta Audio is the best choice.");
+  await reserve(page, row);
+  await expect(row).toHaveAttribute("data-refused", "out_of_stock");
+  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await expect(page.locator("#ns-send")).not.toHaveText("Send");
+  const allow = page.locator("#agent-app .ns-consent-actions").getByRole("button", { name: "Allow", exact: true });
+  await expect.poll(async () => (await allow.count()) > 0 || (await page.locator("#ns-send").textContent()) === "Send").toBe(true);
+  if (await allow.count()) await allow.click();
   await expect(page.locator("#ns-send")).toHaveText("Send");
+  await expect(row).toHaveAttribute("data-ref", first);
   await expect(row.locator('[data-cell="state"]')).toHaveText("Confirmed, then refused");
+  await expect(page.locator("#results-explanation")).toContainText("Not confirmed: Volta Audio (the shop refused the reservation)");
+  await expect(page.locator("#results-explanation")).not.toContainText("best choice");
 });
 
 test("a signed refusal wins over the word reserved", async ({ page }) => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { mergeOptionRows, offerFault, optionLabel, pickOption, rankRows, setMembers, usableLimits } from "../../shared/compare.js";
+import { mergeOptionRows, offerFault, optionLabel, pickOption, rankRows, refusalKey, setMembers, usableLimits, withRefusals } from "../../shared/compare.js";
 
 // Set FC_NUM_RUNS to run the properties more times, for example FC_NUM_RUNS=20000.
 const NUM_RUNS = Number(process.env.FC_NUM_RUNS ?? 300);
@@ -846,4 +846,18 @@ test("an offer that the shop refused to reserve is under the good offers and sta
   assert.deepEqual(summary(ranked), [[SHOP_B, 1, null], [SHOP_C, 2, "over_max_price"], [SHOP_A, 3, null]]);
   assert.equal(ranked[2].state, "confirmed");
   assert.equal(ranked[2].refused, "out_of_stock");
+});
+
+test("withRefusals marks only the refused offer of that shop, and removes an old mark", () => {
+  const a = { ...confirmed(SHOP_A, 5000, "2026-12-02"), ref: "AAAAAAAA" };
+  const b = { ...confirmed(SHOP_B, 5000, "2026-12-02"), ref: "AAAAAAAA" };
+  const refusals = new Map([[refusalKey(SHOP_A, "AAAAAAAA"), "out_of_stock"]]);
+  const marked = withRefusals(new Map([[SHOP_A, a], [SHOP_B, b]]), refusals);
+  assert.equal(marked.get(SHOP_A).refused, "out_of_stock");
+  // Another shop can use the same offer code.
+  assert.equal(marked.get(SHOP_B), b);
+  // A row that now has another offer of the shop does not keep the mark.
+  const other = withRefusals(new Map([[SHOP_A, { ...marked.get(SHOP_A), ref: "BBBBBBBB" }]]), refusals);
+  assert.equal(Object.hasOwn(other.get(SHOP_A), "refused"), false);
+  assert.equal(withRefusals(new Map([[SHOP_A, { ...a, state: "unconfirmed", reason: "expired" }]]), refusals).get(SHOP_A).refused, undefined);
 });

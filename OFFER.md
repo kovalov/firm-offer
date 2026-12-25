@@ -154,7 +154,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
 7. The current time MUST be before `expires_at`. If not, the reason is `expired`.
 8. `issued_at` MUST NOT be more than 5 minutes after the current time. If it is, the reason is `not_yet_valid`: the shop signed the offer with a time in the future. The 5 minutes allow for a small difference between two clocks.
-9. For `"offer"`, `delivery_date` MUST NOT be before the day of `issued_at` in the time zone UTC-12. If it is, the reason is `delivery_before_offer`: the signature is correct, but the promise cannot be true. `verifyEnvelope` in `shared/offer.js` does steps 1 to 8. `deliveryBeforeOffer` in the same file does this step.
+9. For `"offer"`, `delivery_date` MUST NOT be before the day of `issued_at` in the time zone UTC-12. If it is, the reason is `delivery_before_offer`: the signature is correct, but the promise cannot be true. `verifyEnvelope` in `shared/offer.js` does steps 1 to 8. `deliveryBeforeOffer` in the same file does this step. The ledger does not do this step. It has its own rule for the delivery date (section 8).
 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 
@@ -323,12 +323,15 @@ The page uses `verifyEnvelope` of the comparison site. It reads the offer throug
 In Node 22 or later:
 
 ```js
-import { verifyEnvelope } from "./shared/offer.js";
+import { deliveryBeforeOffer, verifyEnvelope } from "./shared/offer.js";
 
 const shop = "https://voltaudio-shop.pages.dev";
 const envelope = await (await fetch(`${shop}/api/offers/<ref>`)).json();
 const keys = await (await fetch(`${shop}/.well-known/firm-offer-key.json`, { redirect: "error" })).json();
-console.log(await verifyEnvelope(envelope, { expectedShop: shop, keys, now: new Date() }));
+const result = await verifyEnvelope(envelope, { expectedShop: shop, keys, now: new Date() });
+// Step 9 of section 6.
+const impossible = result.state === "confirmed" && deliveryBeforeOffer(result.statement);
+console.log(impossible ? { state: "unconfirmed", reason: "delivery_before_offer" } : result);
 ```
 
 ## 11. What a signature does not prove

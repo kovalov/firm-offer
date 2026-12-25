@@ -176,7 +176,8 @@ export async function checkOffer(input, { readOffer, readKeys, now = new Date(),
   if (input.kind === "link" && statement.ref !== ref) {
     return { ...base, state: "unconfirmed", reason: "offer_not_found", signatureValid: false };
   }
-  const impossible = deliveryBeforeOffer(statement);
+  // The first check that fails gives the reason, and the times come first (OFFER.md, section 6).
+  const impossible = !result.reason && deliveryBeforeOffer(statement);
   return {
     ...base,
     state: impossible ? "unconfirmed" : result.state,

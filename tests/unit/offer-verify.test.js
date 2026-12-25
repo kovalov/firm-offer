@@ -325,3 +325,12 @@ test("checkOffer does not confirm a delivery date before the day of the offer", 
   assert.equal((await check({ delivery_date: "2026-11-30" })).state, "confirmed");
   assert.equal((await check({ delivery_date: "2026-11-29" })).reason, "delivery_before_offer");
 });
+
+test("the time of an offer gives the reason before an impossible delivery date", async () => {
+  const check = async (now) => {
+    const signed = await signStatement(offerStatement({ delivery_date: "2026-01-12" }), k1.privateJwk, "k1");
+    return (await checkOffer({ kind: "envelope", envelope: signed }, { ...shopReaders(), now })).reason;
+  };
+  assert.equal(await check(new Date(NOW.getTime() + 24 * 60 * 60 * 1000)), "expired");
+  assert.equal(await check(new Date(NOW.getTime() - 24 * 60 * 60 * 1000)), "not_yet_valid");
+});

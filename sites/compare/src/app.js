@@ -26,7 +26,7 @@ import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
-import { mergeOptionRows, usableLimits } from "./shared/compare.js";
+import { mergeOptionRows, refusalKey, usableLimits, withRefusals } from "./shared/compare.js";
 import { reservationState } from "./shared/reservation-result.js";
 import { showLedgerCounts } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
@@ -200,12 +200,9 @@ async function start() {
   // buyer reserved still shows the reservation. One reservation is open at a time.
   const reservations = new Map();
   let reserving = false;
-  // The offers that the shop refused with a signed answer: ref -> reason. A later check of the
-  // same offer must not show it as a good offer again.
+  // The offers that the shop refused with a signed answer (withRefusals in compare.js). A
+  // later check of the same offer must not show it as a good offer again.
   const refusals = new Map();
-  const withRefusals = (rows) => new Map([...rows].map(([origin, row]) => [
-    origin, row.state === "confirmed" && refusals.has(row.ref) ? { ...row, refused: refusals.get(row.ref) } : row,
-  ]));
   // The refs of reserved or pending rows whose offer expired (expireRow).
   const expiredKept = new Set();
   const resultRows = results.querySelector("#results-rows");
@@ -236,7 +233,7 @@ async function start() {
     const key = stateKey(refs);
     if (key === shownKey) return shownRows;
     const started = message;
-    const rows = withRefusals(await resolveRefs(refs, shops, gate, { options: round === 2, request: compared }));
+    const rows = withRefusals(await resolveRefs(refs, shops, gate, { options: round === 2, request: compared }), refusals);
     if (rows.size > 0 && started === message && round === 2 && !request && !sameOffers(roundBase, rows)) {
       // The buyer typed the request for delivery options, and the table shows other offers or
       // none. So these rows make a new table, with one option for each shop that has a set.
@@ -247,7 +244,7 @@ async function start() {
       const merged = mergeOptionRows(fresh, rows, shownLimits, new Set());
       shownKey = key;
       showTable(merged.rows);
-      return merged.rows;
+      return shownRows;
     }
     if (rows.size > 0 && started === message && round === 2) {
       // Round 2 keeps the request and the limits of the shown table. A shop row changes only
@@ -266,7 +263,7 @@ async function start() {
         merged.kept.filter((origin) => rows.has(origin)),
         [...locked].filter((origin) => rows.has(origin)),
       );
-      return merged.rows;
+      return shownRows;
     }
     if (rows.size > 0 && started === message) {
       shownRequest = request ?? { product: "Your request", city: compared.city, deadline: null, maxPriceMinor: null };
@@ -318,7 +315,9 @@ async function start() {
   }
 
   // Order and draw these rows with the limits of the shown request.
-  function showTable(rows) {
+  function showTable(newRows) {
+    // The options round can put another offer of a shop into its row: set the marks again.
+    const rows = withRefusals(newRows, refusals);
     // The form accepts no limit that the rule refuses. If one comes here, the other limit stays.
     const { limits, dropped } = usableLimits(shownLimits);
     shownLimits = limits;
@@ -340,18 +339,19 @@ async function start() {
   // as the page shows it (Markdown links become their labels, explain-links.js) and as the
   // runtime chat shows it (the raw answer, with the runtime's own Markdown rules). Else
   // the code's summary of the rows replaces it. The summary replaces it also when an
-  // offer of the table expired, because the answer can still call that offer firm.
+  // offer of the table expired or the shop refused to reserve it, because the answer can still
+  // call that offer firm.
   function explain(answered) {
     // The notice of the fixed script is not a claim about a shop. It stays under the text.
     const { text, scripted } = splitScriptNotice(answered);
     const withNotice = (value) => (scripted ? `${value} ${SCRIPT_NOTICE}` : value);
     const origins = shownRanked.map((row) => row.shop);
     const shown = linkParts(text, origins).map((part) => part.text).join("");
-    const expired = shownRanked.some((row) => row.reason === "expired");
+    const stale = shownRanked.some((row) => row.reason === "expired" || row.refused);
     // A shop that the assistant did not ask does not count for the numbers in its answer.
     const asked = askedRows(shownRanked);
     // But "Corner Gadget is confirmed" is false for it too, so the guard also gets all rows.
-    const passes = !expired && [shown, text].every((value) => !guardExplanation(value, asked, shownRanked).replaced);
+    const passes = !stale && [shown, text].every((value) => !guardExplanation(value, asked, shownRanked).replaced);
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
     // After the limit message, the answer does not explain the offers: show no explanation.
     showExplanation(results, limited ? null : { ...guarded, text: withNotice(guarded.text) });
@@ -523,9 +523,9 @@ async function start() {
       const state = await reservationState(result, { shop: row.shop.origin, ref, keys: row.keys });
       reservations.set(ref, state.status === "reserved" ? { ...state, deliveryLink: deliveryLink(row.shop, row.envelope?.statement) } : state);
       if (state.refused) {
-        refusals.set(ref, state.refused);
+        refusals.set(refusalKey(row.shop.origin, ref), state.refused);
         if (shownRows.get(row.shop.origin)?.ref === ref) {
-          showTable(withRefusals(shownRows));
+          showTable(shownRows);
           summarizeAgain();
         }
       }
