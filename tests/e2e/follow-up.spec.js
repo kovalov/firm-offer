@@ -81,7 +81,7 @@ test("a question that names a product of the form stays, before the first table"
 test("a product name does not hide a price or a date next to it", async ({ page }) => {
   const script = {};
   await open(page, script);
-  for (const followUp of ["Drift Buds 2 costs €2.", "It is Ember ANC 700 €.", "It is Ember ANC 700 EUR.", "They bring Drift Buds 2 January.", "Do you want Drift Buds 2.50?", "It is Ember ANC 700\u200b€.", "Price: Ember ANC 700 in EUR", "Ember ANC 700. €", "Ember ANC 700 now €", "Drift Buds 2 000"]) {
+  for (const followUp of ["Drift Buds 2 costs €2.", "It is Ember ANC 700 €.", "It is Ember ANC 700 EUR.", "They bring Drift Buds 2 January.", "Do you want Drift Buds 2.50?", "It is Ember ANC 700\u200b€.", "Price: Ember ANC 700 in EUR", "Ember ANC 700. €", "Ember ANC 700 now €", "Drift Buds 2 000", "It is Ember ANC 700 грн", "Price: Ember ANC 700 in грн", "It is Ember ANC 700 kr", "They bring Drift Buds 2 days later", "Ember ANC 700%"]) {
     script.followUp = followUp;
     await say(page, "Do you have it?");
     await expect(lastBubble(page), followUp).toHaveText(/^The page removed this answer/);

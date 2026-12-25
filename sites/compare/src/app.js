@@ -79,11 +79,16 @@ const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((op
 // "Ember ANC 700 €", "Drift Buds 2 January". Then the names stay, and the guard reads each number.
 const MONEY_OR_DATE = /\p{Sc}|\b(?:eur|euros?|usd|dollars?|gbp|pounds?|cents?|bucks|quid|uah|hryvnias?|pln|zloty|chf|jpy|yen|k|grand|hundred|thousand|million|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
 
+// What can follow a product name: marks, then the end of the text, a space after a punctuation
+// mark, or a known word. After anything else the name stays: "Ember ANC 700 kr".
+const NAME_END = "(?=[*_`\"\u201D\u2019')]*(?:[?!.,:;]?$|[?!.,:;]\\s|\\s(?:to|in|for|from|and|or|is|are|at|by|on|with|be|delivered|headphones|earbuds|speaker|costs|now|please)\\b))";
+
 /** Put the word "item" in the place of each suggested product that the text names in full. */
 function withoutProducts(text) {
-  if (MONEY_OR_DATE.test(text.normalize("NFKC").replace(/[\p{Cf}\p{M}*_`~]/gu, ""))) return text;
+  // MONEY_OR_DATE has only English words.
+  if (/[^\p{Script=Latin}\P{L}]/u.test(text) || MONEY_OR_DATE.test(text.normalize("NFKC").replace(/[\p{Cf}\p{M}*_`~]/gu, ""))) return text;
   // A number right after the name can belong to its last number: "Drift Buds 2.50".
-  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}]|[^\\p{L}\\p{N}]{1,3}\\p{N})`, "giu"), "item"), text);
+  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![^\\p{L}\\p{N}]{1,3}\\p{N})${NAME_END}`, "giu"), "item"), text);
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
