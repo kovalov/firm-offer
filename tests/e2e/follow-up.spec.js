@@ -61,6 +61,19 @@ test("an answer without a false number stays, also when it counts the shops", as
   await expect(lastBubble(page)).toHaveText(followUp);
 });
 
+test("a question that names a product of the form stays, before the first table", async ({ page }) => {
+  const followUp = "To which city should I ask the shops to deliver Drift Buds 2?";
+  await open(page, { followUp });
+  await say(page, "Do you have Drift Buds 2?");
+  await expect(lastBubble(page)).toHaveText(followUp);
+});
+
+test("a product name does not hide a price next to it", async ({ page }) => {
+  await open(page, { followUp: "Drift Buds 2 costs €2, and Drift Buds 20 is not a product of the form." });
+  await say(page, "Do you have Drift Buds 2?");
+  await expect(lastBubble(page)).toHaveText(/^The page removed this answer/);
+});
+
 test("a number that the page refused in the first answer is not in the next prompt", async ({ page }) => {
   await open(page, { answer: "Volta Audio asks only €99." });
   await sendForm(page, { product: "Sonar SX-200", city: "Kyiv" });

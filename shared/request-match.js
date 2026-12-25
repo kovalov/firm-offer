@@ -24,12 +24,12 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const LETTERS_OR_DIGITS = /\p{L}+|\p{N}+/gu;
 
 /**
- * Return the text in lower case. A plus sign right after a letter or a digit names another
- * model, so it becomes the word "plus": "H3+" is not "H3" (shop-site/signing/item-name.js has
- * the same rule).
+ * Return the text in lower case. A plus sign at the end of a word names another model, so it
+ * becomes the word "plus": "H3+" is not "H3". In "H3+case" and "H3 + case" the plus sign only
+ * joins two things.
  */
 function plain(text) {
-  return String(text).toLowerCase().replace(/(?<=[\p{L}\p{N}])\++/gu, " plus ");
+  return String(text).normalize("NFKC").toLowerCase().replace(/(?<=[\p{L}\p{N}])\++(?![\p{L}\p{N}+])/gu, " plus ");
 }
 
 /**

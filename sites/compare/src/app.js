@@ -72,6 +72,14 @@ function replaceAnswerBubble(text) {
 }
 // The text in the place of an answer that asked no shop and did not pass the guard.
 const REMOVED_ANSWER = "The page removed this answer, because it has a number, a date or a shop state that the page did not check.";
+// The products that the form suggests. Longer names first, so a short name does not cut a long one.
+const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((option) => option.value).sort((a, b) => b.length - a.length);
+
+/** Put the word "item" in the place of each suggested product that the text names in full. */
+function withoutProducts(text) {
+  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "giu"), "item"), text);
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
 const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
@@ -322,14 +330,16 @@ async function start() {
   }
 
   // Check the answer to a message that asked no shop, with the rows of the table that the page
-  // shows. Before the first table, no shop has an offer. The table and its explanation stay.
+  // shows. Before the first table, no shop has an offer. The table stays.
+  // The model can ask for the city of "Drift Buds 2" before a shop signed an item with this
+  // name. So the products that the form suggests are names here, not numbers.
   function checkFollowUp(text) {
     if (isAllowanceMessage(text)) return;
     const table = shownRanked.length > 0;
     const unasked = shops.filter((shop) => shop.expected !== false).map((shop) => [shop.origin, { shop, state: "unconfirmed", reason: NOT_ASKED }]);
     const rows = table ? shownRanked : rankResults(new Map(unasked), { deadline: null, maxPriceMinor: null });
     const shown = linkParts(text, rows.map((row) => row.shop)).map((part) => part.text).join("");
-    if ([shown, text].every((value) => !guardExplanation(value, rows).replaced)) return;
+    if ([shown, text].every((value) => !guardExplanation(withoutProducts(value), rows).replaced)) return;
     replaceAnswer(text, `${REMOVED_ANSWER} ${table ? "The table shows the checked offers." : "Use the form to ask the shops for offers."}`);
   }
 

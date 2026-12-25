@@ -56,7 +56,10 @@ test("a plus sign right after a name is the word plus, so H3+ is another model t
     assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
   }
   assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product: "Halo H3 Plus", city: "Kyiv" }), null);
-  // A plus sign with a space before it joins two things.
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3\uFF0B", city: "Kyiv" }), "item_mismatch");
+  // A plus sign with a space before it, or a letter after it, joins two things.
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3+case", city: "Kyiv" }), null);
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "wireless+bluetooth headphones", city: "Kyiv" }), null);
   assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3 + case", city: "Kyiv" }), null);
   assert.equal(sameName("Halo H3", "Halo H3+"), false);
   assert.equal(sameName("Halo H3 Plus", "halo-h3+"), true);

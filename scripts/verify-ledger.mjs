@@ -50,6 +50,8 @@ const DEFAULT_KEY_FILE = path.join(ROOT, "worker/ledger-key.json");
 const WRANGLER_FILE = path.join(ROOT, "worker/wrangler.toml");
 const PAGE = 500;
 const TIMEOUT_MS = 15_000;
+// Several new records can come together: wait before the second read.
+const SECOND_READ_MS = 2_000;
 
 class Failure extends Error {}
 
@@ -222,6 +224,7 @@ async function run(argv) {
   } catch (error) {
     if (!(error instanceof Failure) || !/^(api_mismatch|checkpoint_behind)/.test(error.message)) throw error;
     console.log(`${error.message}: reading the ledger again once.`);
+    await new Promise((resolve) => setTimeout(resolve, SECOND_READ_MS));
     await main(argv);
   }
 }
