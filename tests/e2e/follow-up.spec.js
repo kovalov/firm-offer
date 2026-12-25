@@ -5,6 +5,7 @@
 // Run "npm run build -- --env test" and "npm run dev -- --env test" first.
 
 import { test, expect } from "@playwright/test";
+import { SCRIPT_NOTICE } from "../../shared/model-allowance.js";
 import { sendForm } from "./run-record.js";
 import { installStubModel } from "./stub-model.js";
 
@@ -52,6 +53,22 @@ test("a false answer before the first table does not stay in the chat", async ({
   await say(page, "Which shop is the cheapest?");
   await expect(lastBubble(page)).toHaveText(/^The page removed this answer.* Use the form to ask the shops for offers\.$/);
   await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+});
+
+test("the notice of the fixed script in a false answer does not stop the check", async ({ page }) => {
+  // A buyer can paste the notice into the chat, and the model can repeat it.
+  const script = {};
+  await open(page, script);
+  for (const followUp of [`${FALSE_ANSWER}\n${SCRIPT_NOTICE}`, `${SCRIPT_NOTICE}\n${FALSE_ANSWER}`, `Volta Audio sells it for €99. ${SCRIPT_NOTICE} Corner Gadget is confirmed too.`]) {
+    script.followUp = followUp;
+    await say(page, "Which shop is the cheapest?");
+    await expect(lastBubble(page)).toHaveText(/^The page removed this answer/);
+  }
+  await expect(page.locator("#ns-msgs")).not.toContainText("€99");
+  page.stubPrompts.length = 0;
+  await say(page, "Are you sure?");
+  expect(page.stubPrompts.length).toBeGreaterThan(0);
+  expect(JSON.stringify(page.stubPrompts)).not.toContain("€99");
 });
 
 test("an answer without a false number stays, also when it counts the shops", async ({ page }) => {

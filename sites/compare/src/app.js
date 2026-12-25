@@ -32,7 +32,7 @@ import { showLedgerCounts } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
-import { SCRIPT_NOTICE, isAllowanceMessage, splitScriptNotice } from "./shared/model-allowance.js";
+import { SCRIPT_NOTICE, isAllowanceMessage, isScriptHelp, splitScriptNotice } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -365,15 +365,15 @@ async function start() {
   // The model can ask for the city of "Drift Buds 2" before a shop signed an item with this
   // name. So the products that the form suggests are names here, not numbers.
   function checkFollowUp(answered) {
-    const { text, scripted } = splitScriptNotice(answered);
-    // Without rows, the script writes only fixed sentences.
-    if (scripted || isAllowanceMessage(text)) return;
+    // The help text of the script names a product and a city as an example. It is fixed.
+    if (isAllowanceMessage(answered) || isScriptHelp(answered)) return;
+    const { text } = splitScriptNotice(answered);
     const table = shownRanked.length > 0;
     const unasked = shops.filter((shop) => shop.expected !== false).map((shop) => [shop.origin, { shop, state: "unconfirmed", reason: NOT_ASKED }]);
     const rows = table ? shownRanked : rankResults(new Map(unasked), { deadline: null, maxPriceMinor: null });
     const shown = linkParts(text, rows.map((row) => row.shop)).map((part) => part.text).join("");
     if ([shown, text].every((value) => !guardExplanation(withoutProducts(value), rows).replaced)) return;
-    replaceAnswer(text, `${REMOVED_ANSWER} ${table ? "The table shows the checked offers." : "Use the form to ask the shops for offers."}`);
+    replaceAnswer(answered, `${REMOVED_ANSWER} ${table ? "The table shows the checked offers." : "Use the form to ask the shops for offers."}`);
   }
 
   // Put the checked text in the place of the answer: in the chat, and in the history that the

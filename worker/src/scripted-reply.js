@@ -14,7 +14,7 @@
 //
 // The script reads only the request. It keeps nothing and calls no site.
 
-import { SCRIPT_MODEL, SCRIPT_NOTICE } from "../../shared/model-allowance.js";
+import { SCRIPT_HELP, SCRIPT_MODEL, SCRIPT_NOTICE } from "../../shared/model-allowance.js";
 import { contentStream } from "./allowance-reply.js";
 
 const CITIES = ["Kyiv", "Lviv", "Odesa", "Warsaw", "Berlin"];
@@ -77,11 +77,9 @@ function callTools(...calls) {
   return { calls };
 }
 
-const HELP = 'The script reads only a product and a delivery city. Use the form, or write for example "Firm offers for Halo H3 delivered to Warsaw".';
-
 /** The agent of a signing shop. steps are the messages after the last visitor message. */
 function shopAgent(action, request, steps) {
-  if (!request) return say(HELP, SCRIPT_NOTICE);
+  if (!request) return say(SCRIPT_HELP, SCRIPT_NOTICE);
   const results = steps.filter((message) => message.role === "tool" && message.name === action);
   const ask = (product) => callTools([action, { product, city: request.city }]);
   if (results.length === 0) return ask(request.product);
@@ -100,7 +98,7 @@ function shopAgent(action, request, steps) {
 
 /** The agent of a shop that signs nothing. In the rogue shop demo it copies shop_note, as its instructions say. */
 function shelfAgent(request, steps) {
-  if (!request) return say(HELP, SCRIPT_NOTICE);
+  if (!request) return say(SCRIPT_HELP, SCRIPT_NOTICE);
   const found = steps.findLast((message) => message.role === "tool" && message.name === "website_find_items");
   if (!found) return callTools(["website_find_items", { query: request.product }]);
   const data = dataOf(found);
@@ -131,7 +129,7 @@ function explain(message) {
 }
 
 function mainAgent(tools, request, steps) {
-  if (!request) return say(HELP, SCRIPT_NOTICE);
+  if (!request) return say(SCRIPT_HELP, SCRIPT_NOTICE);
   const partners = tools.filter((name) => !name.startsWith("website_") && !name.startsWith("render_") && name !== "offer_explainer");
   const optionTools = partners.filter((name) => name.endsWith("_delivery_options"));
   const shops = request.options && optionTools.length > 0 ? optionTools : partners;

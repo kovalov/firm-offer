@@ -2,7 +2,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { SCRIPT_MODEL, SCRIPT_NOTICE, quotesAllowance, splitScriptNotice } from "../../shared/model-allowance.js";
+import { SCRIPT_MODEL, SCRIPT_NOTICE, isScriptHelp, quotesAllowance, splitScriptNotice } from "../../shared/model-allowance.js";
 import { normalizeRef } from "../../shared/ref.js";
 import { rankRows } from "../../shared/compare.js";
 import { guardExplanation } from "../../shared/explain-guard.js";
@@ -61,8 +61,10 @@ describe("the main agent of the script", () => {
     for (const text of ["Thanks", "Which shop is best?", "to Kyiv"]) {
       const answer = step(MAIN, user(text));
       assert.equal(answer.calls, undefined, text);
-      assert.equal(splitScriptNotice(answer.content).scripted, true, text);
+      assert.equal(isScriptHelp(answer.content), true, text);
+      assert.equal(isScriptHelp(`${answer.content} Volta Audio is confirmed.`), false);
     }
+    assert.equal(isScriptHelp(SCRIPT_NOTICE), false);
   });
 });
 

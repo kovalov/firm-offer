@@ -22,6 +22,8 @@ export const ALLOWANCE_MODEL = "firm-offer/free-allowance-notice";
 // takes it for an answer of a model.
 export const SCRIPT_NOTICE = "No AI model answered: the free model allowance is used up, so a fixed script ran the agents. The signatures and the checks are real. To use a model, add your own key in ⚙ AI model settings.";
 export const SCRIPT_MODEL = "firm-offer/fixed-script";
+// The answer of the script to a message without a product and a city.
+export const SCRIPT_HELP = 'The script reads only a product and a delivery city. Use the form, or write for example "Firm offers for Halo H3 delivered to Warsaw".';
 
 const MESSAGES = new Set(Object.values(ALLOWANCE_MESSAGES));
 
@@ -39,6 +41,15 @@ export function splitScriptNotice(answer) {
   const text = String(answer ?? "");
   if (!text.includes(SCRIPT_NOTICE)) return { text, scripted: false };
   return { text: text.replace(SCRIPT_NOTICE, "").trim(), scripted: true };
+}
+
+/**
+ * Return true when this answer is the help text of the script with its notice, and nothing else.
+ * A model can repeat the notice, for example because the buyer wrote it in the chat. So the
+ * notice alone does not show who wrote the other text.
+ */
+export function isScriptHelp(answer) {
+  return typeof answer === "string" && answer.trim() === `${SCRIPT_HELP}\n${SCRIPT_NOTICE}`;
 }
 
 /** Return true when this text is one of the messages, and nothing else. */
