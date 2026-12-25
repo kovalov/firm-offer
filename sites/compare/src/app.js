@@ -78,7 +78,7 @@ const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((op
 // What can follow a product name: the end of the text, the end of a sentence or a short word.
 // After anything else, the last number of the name can be a price or a date: "Ember ANC 700 €",
 // "Drift Buds 2 January". Then the name stays, and the guard reads its number.
-const NAME_END = "(?=[?!.,]?$|[?!.,]\\s|\\s(?:to|in|for|from|and|or|is|are)\\s)";
+const NAME_END = "(?=[?!.,:]?$|[?!.,:]\\s|\\s(?:to|in|for|from|and|or|is|are|at|by|on|with|delivered|headphones|earbuds|speaker|costs|now|please)\\b)";
 
 /** Put the word "item" in the place of each suggested product that the text names in full. */
 function withoutProducts(text) {

@@ -62,10 +62,18 @@ test("an answer without a false number stays, also when it counts the shops", as
 });
 
 test("a question that names a product of the form stays, before the first table", async ({ page }) => {
-  const followUp = "To which city should I ask the shops to deliver Drift Buds 2?";
-  await open(page, { followUp });
-  await say(page, "Do you have Drift Buds 2?");
-  await expect(lastBubble(page)).toHaveText(followUp);
+  const script = {};
+  await open(page, script);
+  for (const followUp of [
+    "To which city should I ask the shops to deliver Drift Buds 2?",
+    "Do you want Drift Buds 2 delivered to Kyiv?",
+    "Drift Buds 2: which city?",
+    "Which delivery city do you want for the Ember ANC 700 headphones?",
+  ]) {
+    script.followUp = followUp;
+    await say(page, "Do you have it?");
+    await expect(lastBubble(page), followUp).toHaveText(followUp);
+  }
 });
 
 test("a product name does not hide a price or a date next to it", async ({ page }) => {
