@@ -38,6 +38,8 @@
 // One visitor can send only some promises and some answers in a minute and in a day
 // (shared/write-limit.js). Over a limit the POST gets 429 { error: "too_many_requests" } with
 // Retry-After. The count comes before the key request below, so it also limits these requests.
+// The two routes for the server of a shop have no count, because all shops can share one address.
+// They send a key request only for a promise in the ledger or for a demo item.
 //
 // POST /ledger/deliveries { report } takes the shop's signed report of a delivery (signDelivery
 // in shared/offer.js): the day when the item arrived. It changes no stock outcome. The first
@@ -196,14 +198,18 @@ async function fetchKeys(url) {
  *
  * :param shop: The shop origin that the caller gave.
  * :param env: The Worker environment with SHOP_KEYS and ALLOW_LOCAL_HTTP_SHOPS.
- * :returns: { allowed, pinned, keys }. allowed is false when the Worker must not call this
- *   address. keys is the JWK Set, or null when it is not available.
+ * :param countRequest: Optional. It runs before a key request and returns null, or the number of
+ *   seconds to wait when the caller is over a limit. Then the Worker sends no request.
+ * :returns: { allowed, pinned, keys, wait }. allowed is false when the Worker must not call this
+ *   address. keys is the JWK Set, or null when it is not available. wait is the result of
+ *   countRequest.
  */
-export async function shopKeys(shop, env) {
+export async function shopKeys(shop, env, countRequest = async () => null) {
   const pinned = pinnedKeys(shop, env);
-  if (pinned) return { allowed: true, pinned: true, keys: pinned };
+  if (pinned) return { allowed: true, pinned: true, keys: pinned, wait: null };
   const url = keyUrl(shop, env);
-  return { allowed: url !== null, pinned: false, keys: url ? await fetchKeys(url) : null };
+  const wait = url ? await countRequest() : null;
+  return { allowed: url !== null, pinned: false, keys: url && wait === null ? await fetchKeys(url) : null, wait };
 }
 
 /**
@@ -238,12 +244,17 @@ async function readEnvelope(request, cors, name) {
 /**
  * Check the parts of a signed envelope that need no key, then get the key of the shop that
  * the statement names. Return { keys, shop } or { refusal: Response }.
+ *
+ * beforeRequest gets the statement, which nobody checked yet. It can return a refusal, and then
+ * the Worker sends no key request.
  */
-async function shopKeysFor(envelope, env, cors) {
+async function shopKeysFor(envelope, env, cors, beforeRequest = async () => null) {
   const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
   if (typeof shop !== "string" || typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) {
     return { refusal: json(422, { error: "bad_signature" }, cors) };
   }
+  const refusal = await beforeRequest(envelope.statement);
+  if (refusal) return { refusal };
   const { keys } = await shopKeys(shop, env);
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
@@ -390,12 +401,13 @@ async function recordAnswer(request, env) {
 async function recordStockChange(request, env) {
   const read = await readEnvelope(request, {}, "change");
   if (read.refusal) return read.refusal;
-  const found = await shopKeysFor(read.value, env, {});
+  const found = await shopKeysFor(read.value, env, {}, async ({ shop, item_id }) =>
+    demoItems(env).has(`${shop}#${item_id}`) ? null : json(422, { error: "not_a_demo_item" }),
+  );
   if (found.refusal) return found.refusal;
   const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "changed") return json(422, { error: result.reason });
   const { statement } = result;
-  if (!demoItems(env).has(`${statement.shop}#${statement.item_id}`)) return json(422, { error: "not_a_demo_item" });
   if (Math.abs(Date.parse(statement.changed_at) - Date.now()) > ANSWER_CLOCK_SKEW_MS) return json(422, { error: "bad_change_time" });
   // Keep only the signed envelope, without other fields of the request, as for an answer.
   const { seq, duplicate } = await appendStockChange(env, { statement, signature: read.value.signature, kid: read.value.kid });
@@ -424,16 +436,18 @@ function deliveryRefusal(report, promise, now) {
 async function recordDelivery(request, env) {
   const read = await readEnvelope(request, {}, "report");
   if (read.refusal) return read.refusal;
-  const found = await shopKeysFor(read.value, env, {});
+  let row = null;
+  const found = await shopKeysFor(read.value, env, {}, async ({ shop, ref }) => {
+    if (typeof ref === "string") {
+      row = await env.DB.prepare("SELECT id, statement, signature, demo FROM promises WHERE shop = ?1 AND ref = ?2").bind(shop, ref).first();
+    }
+    return row ? null : json(404, { error: "promise_not_found" });
+  });
   if (found.refusal) return found.refusal;
   const result = await verifyDelivery(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "reported") return json(422, { error: result.reason });
   const { statement } = result;
 
-  const row = await env.DB.prepare("SELECT id, statement, signature, demo FROM promises WHERE shop = ?1 AND ref = ?2")
-    .bind(statement.shop, statement.ref)
-    .first();
-  if (!row) return json(404, { error: "promise_not_found" });
   const promise = { signature: row.signature, demo: row.demo === 1, statement: JSON.parse(row.statement) };
   const refusal = deliveryRefusal(statement, promise, Date.now());
   if (refusal) return json(422, { error: refusal });

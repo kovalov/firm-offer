@@ -4,7 +4,9 @@
 // - get_shop_promises gives the same record as GET /ledger/promises?shop=.
 // - verify_offer checks a signed offer that the client already has, with the steps of
 //   OFFER.md, section 6. It gets the shop's key as the ledger does (shopKeys in ledger.js),
-//   with the same limits, and records nothing. It never reads an offer from an address.
+//   with the same limits, and records nothing. It never reads an offer from an address. One
+//   visitor can cause only some key requests in a minute and in a day (shared/write-limit.js).
+//   A shop with a stored key needs no request, so its offers have no such limit.
 // - list_shops gives the shops that the comparison site asks (shop-list.js).
 // The server uses the Streamable HTTP transport of the MCP revisions 2025-06-18 and
 // 2025-11-25, without sessions:
@@ -22,6 +24,7 @@ import { KEY_PATH, isSignatureText, shopKeys, shopPromises } from "./ledger.js";
 import { contractFields } from "./offer-fields.js";
 import { listedShops } from "./shop-list.js";
 import { verifyEnvelope } from "../../shared/offer.js";
+import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 
 export const MCP_PATH = "/mcp";
 
@@ -297,8 +300,8 @@ function toolText(isError, text, structuredContent) {
   return { content: [{ type: "text", text }], ...(structuredContent ? { structuredContent } : {}), isError };
 }
 
-// Each tool gets the arguments and returns { answer }, or { reason, text } for an argument that
-// is not correct. reason goes to the log, and text goes to the model.
+// Each tool gets the arguments, env and the request. It returns { answer }, or { reason, text } for
+// an argument that is not correct or a visitor over a limit. reason goes to the log, and text goes to the model.
 
 async function getShopPromises(args, env) {
   const answer = typeof args.shop === "string" ? await shopPromises(env, args.shop) : null;
@@ -325,7 +328,7 @@ function isOrigin(value) {
   return typeof value === "string" && URL.canParse(value) && new URL(value).origin === value;
 }
 
-async function verifyOffer(args, env) {
+async function verifyOffer(args, env, request) {
   const envelope = envelopeIn(args.offer);
   if (!envelope) return BAD_OFFER;
   if (args.shop !== undefined && !isOrigin(args.shop)) return BAD_SHOP;
@@ -353,7 +356,10 @@ async function verifyOffer(args, env) {
   if (envelope.found === false) return result("unconfirmed", "offer_not_found", null);
   // These checks need no key, so an envelope without a signature sends no request.
   if (typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) return result("unconfirmed", "bad_signature", null);
-  const found = shop === null ? { allowed: false } : await shopKeys(shop, env);
+  const found = shop === null ? { allowed: false } : await shopKeys(shop, env, () => countWrite(env, request, "verify-keys", now));
+  if (typeof found.wait === "number") {
+    return { reason: TOO_MANY_REQUESTS, text: `Too many offers to check from your network. Try again in ${found.wait} seconds.` };
+  }
   if (!found.allowed) return result("unconfirmed", "wrong_shop", null);
   if (!found.keys) return result("unconfirmed", "key_unavailable", null);
   keySource = found.pinned ? "stored_copy" : "shop_site";
@@ -380,14 +386,14 @@ const TOOL_CALLS = new Map([
   [SHOPS_TOOL.name, listShops],
 ]);
 
-async function callTool(id, params, env, seen) {
+async function callTool(id, params, env, seen, request) {
   if (!isPlainObject(params) || typeof params.name !== "string") {
     return rpcError(id, -32602, "tools/call needs params.name.");
   }
   const call = TOOL_CALLS.get(params.name);
   if (!call) return rpcError(id, -32602, `Unknown tool: ${params.name}.`);
-  const { answer, reason, text } = await call(isPlainObject(params.arguments) ? params.arguments : {}, env);
-  // An argument error goes back as a tool result with isError: true, so that the model can correct the call.
+  const { answer, reason, text } = await call(isPlainObject(params.arguments) ? params.arguments : {}, env, request);
+  // An argument error or a limit goes back as a tool result with isError: true, so that the model can correct or repeat the call.
   if (!answer) {
     seen.reason = reason;
     return rpcResult(id, toolText(true, text));
@@ -395,7 +401,7 @@ async function callTool(id, params, env, seen) {
   return rpcResult(id, toolText(false, JSON.stringify(answer), answer));
 }
 
-async function handleMessage(message, env, seen) {
+async function handleMessage(message, env, seen, request) {
   const { id, method, params } = message;
   switch (method) {
     case "initialize": {
@@ -413,7 +419,7 @@ async function handleMessage(message, env, seen) {
     case "tools/list":
       return rpcResult(id, { tools: TOOLS });
     case "tools/call":
-      return callTool(id, params, env, seen);
+      return callTool(id, params, env, seen, request);
     default:
       return rpcError(id, -32601, `Method not found: ${method}.`);
   }
@@ -456,7 +462,7 @@ async function handlePost(request, env, seen) {
     }
     return rpcError(null, -32600, "Invalid request.", 400);
   }
-  return handleMessage(message, env, seen);
+  return handleMessage(message, env, seen, request);
 }
 
 /**
