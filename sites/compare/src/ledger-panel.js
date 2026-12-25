@@ -33,6 +33,7 @@ const REFUSALS = {
   promise_not_found: "the ledger has no record of this offer",
   bad_signature: "the signature did not pass the check of the ledger",
   expired: "the offer expired",
+  bad_offer_time: "the offer has a time in the future, so the ledger cannot count the shop's answers",
   key_unavailable: "the ledger could not get the key of the shop",
   wrong_shop: "the offer is signed for another shop",
   out_of_stock: "the offer is not a promise of stock",

@@ -241,7 +241,7 @@ describe("signed outcomes and the ledger chain", () => {
       ["too old", (await lateRecord({ expiredMinutes: 24 * 60 + 1 })).body],
     ];
     const at = (time) => ({ kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(time).toISOString() });
-    for (const [name, offset] of [["at the expiry", 0], ["after the expiry", MINUTE_MS], ["before the offer", -31 * MINUTE_MS]]) {
+    for (const [name, offset] of [["at the expiry", 0], ["after the expiry", MINUTE_MS], ["before the offer", -36 * MINUTE_MS]]) {
       const { statement, body } = await lateRecord();
       refused.push([name, { ...body, answer: await answer(statement, at(Date.parse(statement.expires_at) + offset)) }]);
     }
@@ -331,7 +331,7 @@ describe("signed outcomes and the ledger chain", () => {
     assert.deepEqual(await missing.json(), { error: "promise_not_found" });
 
     const future = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.now() + 10 * MINUTE_MS).toISOString() });
-    const early = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.parse(statement.issued_at) - MINUTE_MS).toISOString() });
+    const early = await answer(statement, { kind: "reservation", reservation_id: "RSV-X", answered_at: new Date(Date.parse(statement.issued_at) - 6 * MINUTE_MS).toISOString() });
     for (const bad of [future, early]) {
       const response = await post(worker, "/ledger/answers", { answer: bad });
       assert.equal(response.status, 422);
@@ -341,6 +341,22 @@ describe("signed outcomes and the ledger chain", () => {
     for (const body of [{}, { answer: "text" }, { envelope: {} }]) {
       assert.equal((await post(worker, "/ledger/answers", body)).status, 400, JSON.stringify(body));
     }
+  });
+
+  test("an offer from the future is refused, and the ledger takes an answer from the shop's clock error", async () => {
+    const at = (minutes) => ({
+      issued_at: new Date(Date.now() + minutes * MINUTE_MS).toISOString(),
+      expires_at: new Date(Date.now() + (minutes + 30) * MINUTE_MS).toISOString(),
+    });
+    for (const minutes of [6, 24 * 60]) {
+      const envelope = await signStatement(offerFor(shop.origin, at(minutes)), shop.jwk, "k1");
+      const response = await post(worker, "/ledger/promises", { envelope });
+      assert.equal(response.status, 422, `${minutes} minutes`);
+      assert.deepEqual(await response.json(), { error: "bad_offer_time" });
+    }
+    const { id, statement } = await recorded(at(4));
+    const refusal = await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" });
+    assert.deepEqual(await (await post(worker, "/ledger/answers", { answer: refusal })).json(), { id, outcome: "broken", changed: true });
   });
 
   test("an answer of another shop for this ref finds no promise", async () => {

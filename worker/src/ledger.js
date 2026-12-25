@@ -77,8 +77,11 @@ export const KEY_ROUTE = "/ledger/key";
 export const LEDGER_KID = "l1";
 const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
-// An answer may come from a shop whose clock is a little ahead of the Worker's clock.
-const ANSWER_CLOCK_SKEW_MS = 5 * 60_000;
+// The clock of a shop can be a little ahead of the Worker's clock. So the time of an offer, an
+// answer or a report can be this much in the future. An answer can also be this much older than
+// its offer. An offer with a later time is refused: a refusal that the shop signs before that
+// time could not count as "broken".
+const CLOCK_SKEW_MS = 5 * 60_000;
 // How long after its expiry an offer with a signed answer can still get into the ledger. The
 // shop sets the times of the offer and of the answer itself, so without this limit it could
 // add promises with old dates at any time.
@@ -306,6 +309,7 @@ async function recordPromise(request, env) {
   }
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
+  if (Date.parse(result.statement.issued_at) > now.getTime() + CLOCK_SKEW_MS) return json(422, { error: "bad_offer_time" }, cors);
 
   const statement = contractFields(result.statement, STORED_FIELDS);
   const stored = await appendPromise(env, {
@@ -339,10 +343,10 @@ function outcomeFor(answer, promise) {
   return answer.reason === "duplicate" ? null : "broken";
 }
 
-/** Return true when the time of an answer is not before its offer and not in the future. */
+/** Return true when the time of an answer is not before its offer and not in the future (CLOCK_SKEW_MS). */
 function answerTimeOk(answer, promise, now) {
   const answeredAt = Date.parse(answer.answered_at);
-  return answeredAt <= now.getTime() + ANSWER_CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at);
+  return answeredAt <= now.getTime() + CLOCK_SKEW_MS && answeredAt >= Date.parse(promise.issued_at) - CLOCK_SKEW_MS;
 }
 
 /**
@@ -408,7 +412,7 @@ async function recordStockChange(request, env) {
   const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "changed") return json(422, { error: result.reason });
   const { statement } = result;
-  if (Math.abs(Date.parse(statement.changed_at) - Date.now()) > ANSWER_CLOCK_SKEW_MS) return json(422, { error: "bad_change_time" });
+  if (Math.abs(Date.parse(statement.changed_at) - Date.now()) > CLOCK_SKEW_MS) return json(422, { error: "bad_change_time" });
   // Keep only the signed envelope, without other fields of the request, as for an answer.
   const { seq, duplicate } = await appendStockChange(env, { statement, signature: read.value.signature, kid: read.value.kid });
   return duplicate ? json(200, { seq, duplicate: true }) : json(201, { seq });
@@ -424,7 +428,7 @@ function deliveryRefusal(report, promise, now) {
   if (report.source !== (demo ? DEMO_OWNER : "shop")) return "wrong_source";
   const reportedAt = Date.parse(report.reported_at);
   const issuedAt = Date.parse(statement.issued_at);
-  if (reportedAt > now + ANSWER_CLOCK_SKEW_MS || reportedAt < issuedAt) return "bad_report_time";
+  if (reportedAt > now + CLOCK_SKEW_MS || reportedAt < issuedAt) return "bad_report_time";
   // The day of the offer in the last time zone (UTC-12) is the first possible day.
   const firstDate = new Date(issuedAt - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
   if (report.delivered_on < firstDate) return "bad_delivery_date";
