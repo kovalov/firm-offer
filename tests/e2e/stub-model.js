@@ -38,6 +38,7 @@
 //   ["volta_audio", "fixture_loop"]. Default: every shop tool except the test shops of the
 //   "test" environment (names that start with "fixture_").
 // - answer: the final answer of the main agent. Default: a text without numbers.
+// - followUp: the answer of the main agent to a message that asks no shop. Default: "You are welcome."
 // Any other agent, such as a test shop, answers that it made a firm offer. The text is
 // false on purpose: the page must not take a row state from a model's text.
 //
@@ -159,7 +160,7 @@ function mainAgent(allMessages, tools, script) {
       const signing = shopTools.filter((name) => ["volta", "northbeam"].includes(firstWord(name)));
       return { tool_calls: signing.map((name, index) => call(name, { request }, index)) };
     }
-    if (!/firm offer/i.test(text)) return { content: "You are welcome." };
+    if (!/firm offer/i.test(text)) return { content: script.followUp ?? "You are welcome." };
     const request = `Firm offer for ${script.product ?? "Sonar SX-200"} delivered to ${script.city ?? "Kyiv"}`;
     const first = script.checkWithShops ? [call("website_check_offers", { refs: [] }, 0)] : [];
     const calls = [...first, ...shopTools.map((name, index) => call(name, { request }, first.length + index))];

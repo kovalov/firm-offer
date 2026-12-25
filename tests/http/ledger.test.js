@@ -282,6 +282,27 @@ describe("promise ledger", () => {
     ]);
   });
 
+  test("signed fields inside item, price and alternative outside the contract are not stored or published", async () => {
+    const statement = statementFor(keyServer.origin, {
+      item: { deliver_to: "SECRET-ADDRESS", title: "Sonar SX-200", id: "sx-200" },
+      price: { quoted_for: "SECRET-CUSTOMER", currency: "EUR", amount_minor: 20919 },
+      alternative: { id: "sx-100", title: "Sonar SX-100", note: "SECRET-NOTE" },
+    });
+    const envelope = await signStatement(statement, keyServer.jwk, "k1");
+    assert.equal((await postPromise(worker, { envelope })).status, 201);
+    const [row] = (await rowsFor(worker, keyServer.origin)).filter((entry) => entry.ref === statement.ref);
+    const stored = JSON.parse(row.statement);
+    assert.deepEqual(stored.item, { id: "sx-200", title: "Sonar SX-200" });
+    assert.deepEqual(stored.price, { amount_minor: 20919, currency: "EUR" });
+    assert.deepEqual(stored.alternative, { id: "sx-100", title: "Sonar SX-100" });
+    const entries = await (await fetch(`${worker.origin}/ledger/entries`)).text();
+    const promises = await (await getPromises(worker, keyServer.origin)).text();
+    for (const text of [entries, promises]) {
+      assert.match(text, /20919/);
+      assert.doesNotMatch(text, /SECRET/);
+    }
+  });
+
   test("POST /ledger/promises accepts an offer with set and terms", async () => {
     // A unique price finds the record in GET, because GET does not show the ref.
     const statement = statementFor(keyServer.origin, { price: { amount_minor: 20917, currency: "EUR" }, set: newRef(), terms: "express" });

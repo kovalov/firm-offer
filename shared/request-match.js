@@ -24,11 +24,19 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const LETTERS_OR_DIGITS = /\p{L}+|\p{N}+/gu;
 
 /**
- * Return letters and digits only, in lower case, so "SX-200" and "sx200" match. The catalog
- * search of the shops uses the same rule (shop-server/handlers.js).
+ * Return the text in lower case. A plus sign at the end of a word names another model, so it
+ * becomes the word "plus": "H3+" is not "H3". In "H3+case" and "H3 + case" the plus sign only
+ * joins two things.
+ */
+function plain(text) {
+  return String(text).replaceAll("\uFF0B", "+").toLowerCase().replace(/(?<=[\p{L}\p{N}])\++(?![\p{L}\p{N}+])/gu, " plus ");
+}
+
+/**
+ * Return letters and digits only, in lower case, so "SX-200" and "sx200" match.
  */
 function fold(text) {
-  return String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return plain(text).replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 /**
@@ -36,7 +44,7 @@ function fold(text) {
  * is the pattern of one word.
  */
 function nameParts(name, word) {
-  const words = name.toLowerCase().match(word) ?? [];
+  const words = plain(name).match(word) ?? [];
   const parts = new Set();
   for (let start = 0; start < words.length; start += 1) {
     for (let end = start + 1; end <= words.length; end += 1) parts.add(words.slice(start, end).join(""));
@@ -66,7 +74,9 @@ export function cityInText(text, cities) {
  * The city must be the same. The item matches when one of these is true:
  * 1. Each word of the product is in the title or the id of the item, except GENERAL_WORDS.
  *    Letters and digits are separate words here, so "SX-200", "sx200" and "SX 200" match
- *    "Sonar SX-200", but "SX-20" does not.
+ *    "Sonar SX-200", but "SX-20" does not. When the product has a word of MODEL_WORDS, the
+ *    title (without a part in parentheses) must have no other word of MODEL_WORDS: "Nova Pro"
+ *    does not match "Nova Pro Max", but "Echo" matches "Echo Mini".
  * 2. The product holds the full id or the full title (without a part in parentheses), with
  *    more words around it, such as "Sonar SX-200 black". None of these words is one of
  *    MODEL_WORDS that the item does not have.
@@ -82,12 +92,17 @@ export function requestMismatch(statement, { product, city }) {
   if (product === null) return null;
   const [id, title] = [statement.item.id, statement.item.title].map((name) => name.slice(0, MAX_NAME_LENGTH));
   const asked = product.slice(0, MAX_NAME_LENGTH);
-  const words = asked.toLowerCase().match(WORD) ?? [];
+  const words = plain(asked).match(WORD) ?? [];
   const signed = new Set([title, id].flatMap((name) => [...nameParts(name, LETTERS_OR_DIGITS)]));
-  if (words.every((word) => GENERAL_WORDS.has(word) || signed.has(word))) return null;
+  const name = title.replace(/\([^()]*\)/g, "");
+  if (words.every((word) => GENERAL_WORDS.has(word) || signed.has(word))) {
+    const asksModel = words.some((word) => MODEL_WORDS.has(word));
+    const otherModel = (plain(name).match(WORD) ?? []).some((word) => MODEL_WORDS.has(word) && !words.includes(word));
+    return asksModel && otherModel ? "item_mismatch" : null;
+  }
   if (words.some((word) => MODEL_WORDS.has(word) && !signed.has(word))) return "item_mismatch";
   const askedNames = nameParts(asked, WORD);
-  return [id, title.replace(/\([^()]*\)/g, "")].some((name) => askedNames.has(fold(name))) ? null : "item_mismatch";
+  return [id, name].some((text) => askedNames.has(fold(text))) ? null : "item_mismatch";
 }
 
 /**
@@ -101,7 +116,7 @@ export function requestMismatch(statement, { product, city }) {
 export function catalogLacks(items, product) {
   if (typeof product !== "string" || !Array.isArray(items)) return false;
   if (!items.every((item) => typeof item?.id === "string" && typeof item.title === "string")) return false;
-  const words = product.slice(0, MAX_NAME_LENGTH).toLowerCase().match(WORD) ?? [];
+  const words = plain(product.slice(0, MAX_NAME_LENGTH)).match(WORD) ?? [];
   if (!words.some((word) => word.length >= 2 && !GENERAL_WORDS.has(word))) return false;
   return items.every((item) => requestMismatch({ item }, { product, city: null }) !== null);
 }

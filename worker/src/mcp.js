@@ -19,6 +19,7 @@
 import { readLimited } from "./body.js";
 import { log, logRpc, shortName } from "./call-log.js";
 import { KEY_PATH, isSignatureText, shopKeys, shopPromises } from "./ledger.js";
+import { contractFields } from "./offer-fields.js";
 import { listedShops } from "./shop-list.js";
 import { verifyEnvelope } from "../../shared/offer.js";
 
@@ -345,7 +346,7 @@ async function verifyOffer(args, env) {
       listed_shop: listedShops(env).some((listed) => listed.origin === shop),
       key_source: keySource,
       checked_at: now.toISOString(),
-      offer: statement && Object.fromEntries(OFFER_FIELDS.filter((field) => Object.hasOwn(statement, field)).map((field) => [field, statement[field]])),
+      offer: statement && contractFields(statement, OFFER_FIELDS),
     },
   });
 

@@ -19,7 +19,7 @@ import { installModelNotice } from "./model-notice.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installOptionsNetworks } from "./options-networks.js";
-import { addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
+import { NOT_ASKED, addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
 import { fillFromAddress, fillQuickRequest, limitDeadline } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
@@ -70,6 +70,27 @@ function replaceAnswerBubble(text) {
   observer.observe(send, { childList: true, characterData: true, subtree: true });
   return () => observer.disconnect();
 }
+// The text in the place of an answer that asked no shop and did not pass the guard.
+const REMOVED_ANSWER = "The page removed this answer, because it has a number, a date or a shop state that the page did not check.";
+// The products that the form suggests. Longer names first, so a short name does not cut a long one.
+const PRODUCTS = [...document.querySelectorAll("#demo-products option")].map((option) => option.value).sort((a, b) => b.length - a.length);
+
+// With one of these in the answer, the last number of a product name can be a price or a date:
+// "Ember ANC 700 €", "Drift Buds 2 January". Then the names stay, and the guard reads each number.
+const MONEY_OR_DATE = /\p{Sc}|\b(?:eur|euros?|usd|dollars?|gbp|pounds?|cents?|bucks|quid|uah|hryvnias?|pln|zloty|chf|jpy|yen|k|grand|hundred|thousand|million|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu;
+
+// What can follow a product name: marks, then the end of the text, a space after a punctuation
+// mark, or a known word. After anything else the name stays: "Ember ANC 700 kr".
+const NAME_END = "(?=[*_`\"\u201D\u2019')]*(?:[?!.,:;]?$|[?!.,:;]\\s|\\s(?:to|in|for|from|and|or|is|are|at|by|on|with|be|delivered|headphones|earbuds|speaker|costs|now|please)\\b))";
+
+/** Put the word "item" in the place of each suggested product that the text names in full. */
+function withoutProducts(text) {
+  // MONEY_OR_DATE has only English words.
+  if (/[^\p{Script=Latin}\P{L}]/u.test(text) || MONEY_OR_DATE.test(text.normalize("NFKC").replace(/[\p{Cf}\p{M}*_`~]/gu, ""))) return text;
+  // A number right after the name can belong to its last number: "Drift Buds 2.50".
+  return PRODUCTS.reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![^\\p{L}\\p{N}]{1,3}\\p{N})${NAME_END}`, "giu"), "item"), text);
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
 const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
@@ -316,7 +337,29 @@ async function start() {
     showExplanation(results, limited ? null : guarded);
     // The chat must not show numbers that the table does not show. The limit message has no
     // numbers, and the buyer must see it.
-    if (guarded.replaced && !isAllowanceMessage(text)) stopBubbleWait = replaceAnswerBubble(guarded.text);
+    if (guarded.replaced && !isAllowanceMessage(text)) replaceAnswer(text, guarded.text);
+  }
+
+  // Check the answer to a message that asked no shop, with the rows of the table that the page
+  // shows. Before the first table, no shop has an offer. The table stays.
+  // The model can ask for the city of "Drift Buds 2" before a shop signed an item with this
+  // name. So the products that the form suggests are names here, not numbers.
+  function checkFollowUp(text) {
+    if (isAllowanceMessage(text)) return;
+    const table = shownRanked.length > 0;
+    const unasked = shops.filter((shop) => shop.expected !== false).map((shop) => [shop.origin, { shop, state: "unconfirmed", reason: NOT_ASKED }]);
+    const rows = table ? shownRanked : rankResults(new Map(unasked), { deadline: null, maxPriceMinor: null });
+    const shown = linkParts(text, rows.map((row) => row.shop)).map((part) => part.text).join("");
+    if ([shown, text].every((value) => !guardExplanation(withoutProducts(value), rows).replaced)) return;
+    replaceAnswer(text, `${REMOVED_ANSWER} ${table ? "The table shows the checked offers." : "Use the form to ask the shops for offers."}`);
+  }
+
+  // Put the checked text in the place of the answer: in the chat, and in the history that the
+  // model reads with the next message. The runtime wrote the raw answer into the history.
+  function replaceAnswer(text, checked) {
+    const last = engine.history.at(-1);
+    if (last?.role === "assistant" && last.content.startsWith(text)) last.content = checked;
+    stopBubbleWait = replaceAnswerBubble(checked);
   }
 
   // The offer of a confirmed row expired: the row becomes "unconfirmed" with the reason
@@ -411,6 +454,7 @@ async function start() {
           if (ended !== message) return;
           // A message without rows keeps the shown table, and the table comes first again.
           if (rows.size === 0) {
+            if (answer) checkFollowUp(answer);
             if (!results.hidden) layout.answered({ scroll: false });
             return;
           }

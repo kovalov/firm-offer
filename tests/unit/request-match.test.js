@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as fc from "fast-check";
-import { catalogLacks, cityInText, requestMismatch } from "../../shared/request-match.js";
+import { catalogLacks, cityInText, requestMismatch, sameName } from "../../shared/request-match.js";
 
 const catalog = (site) => JSON.parse(readFileSync(new URL(`../../sites/shop-${site}/data/catalog.json`, import.meta.url), "utf8"));
 const ITEMS = [...catalog("volta"), ...catalog("northbeam")].map(({ id, title }) => ({ id, title }));
@@ -49,6 +49,36 @@ test("an offer for another item is an item_mismatch", () => {
   for (const [product, item] of cases) assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
 });
 
+test("a plus sign right after a name is the word plus, so H3+ is another model than H3", () => {
+  const plus = { id: "halo-h3-plus", title: "Halo H3+" };
+  for (const product of ["Halo H3+", "halo h3+ headphones", "H3+"]) {
+    assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+    assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
+  }
+  assert.equal(requestMismatch({ item: plus, city: "Kyiv" }, { product: "Halo H3 Plus", city: "Kyiv" }), null);
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3\uFF0B", city: "Kyiv" }), "item_mismatch");
+  // A trade mark sign is no part of a name.
+  assert.equal(requestMismatch({ item: { id: "item-7", title: "Halo\u2122 H3" }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), null);
+  // A plus sign with a space before it, or a letter after it, joins two things.
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3+case", city: "Kyiv" }), null);
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "wireless+bluetooth headphones", city: "Kyiv" }), null);
+  assert.equal(requestMismatch({ item: HALO, city: "Kyiv" }, { product: "Halo H3 + case", city: "Kyiv" }), null);
+  assert.equal(sameName("Halo H3", "Halo H3+"), false);
+  assert.equal(sameName("Halo H3 Plus", "halo-h3+"), true);
+  assert.equal(catalogLacks([HALO], "Halo H3+"), true);
+});
+
+test("a title with one more model word is another model when the request already has a model word", () => {
+  const max = { id: "nova-pro-max", title: "Nova Pro Max" };
+  for (const product of ["Nova Pro", "Nova Pro headphones"]) {
+    assert.equal(requestMismatch({ item: max, city: "Kyiv" }, { product, city: "Kyiv" }), "item_mismatch", product);
+  }
+  // A request without a model word, or with the full id, still finds the item.
+  for (const [product, item] of [["Echo", ECHO], ["wireless headphones", ECHO], ["Nova", max], ["Nova Pro Max", max], ["nova-pro-max", max], ["Nova Pro", { id: "nova-pro", title: "Nova (Pro Max sound)" }]]) {
+    assert.equal(requestMismatch({ item, city: "Kyiv" }, { product, city: "Kyiv" }), null, product);
+  }
+});
+
 test("a part of the request that the page does not know is not compared", () => {
   assert.equal(requestMismatch({ item: SONAR, city: "Warsaw" }, { product: null, city: null }), null);
   assert.equal(requestMismatch({ item: SONAR, city: "Warsaw" }, { product: null, city: "Kyiv" }), "city_mismatch");
@@ -63,7 +93,8 @@ test("cityInText finds the one city that a chat message names", () => {
 
 test("a very long title from a shop does not slow the page", () => {
   const words = Array.from({ length: 200_000 }, (_, n) => `w${n}`).join(" ");
-  for (const title of [words, "(".repeat(200_000), "a ".repeat(500_000)]) {
+  // NFKC makes 18 characters with spaces from one U+FDFA.
+  for (const title of [words, "(".repeat(200_000), "a ".repeat(500_000), "\uFDFA".repeat(200)]) {
     const started = performance.now();
     assert.equal(requestMismatch({ item: { id: title, title }, city: "Kyiv" }, { product: "Halo H3", city: "Kyiv" }), "item_mismatch");
     assert.ok(performance.now() - started < 100);
