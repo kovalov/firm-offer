@@ -1,8 +1,9 @@
 // The limit of writes for one visitor. The signing shops (shop-server/handlers.js) use it for
 // new offers, and the ledger (worker/src/ledger.js) for promises and signed answers. Each of
 // these requests adds rows to a D1 database, and anybody can send them without a sign-in. The
-// Worker also counts the requests for the key of a shop that a delivery report, a stock change or
-// the MCP tool verify_offer (worker/src/mcp.js) causes: they go to an address that the caller chose.
+// Worker also counts the requests for the key of a shop that the MCP tool verify_offer
+// (worker/src/mcp.js) causes: they go to an address that the caller chose. Delivery reports and
+// stock changes have a limit for each shop instead (worker/src/shop-key-store.js).
 //
 // Each action has its own count for each visitor: DEFAULT_PER_MINUTE in one minute and
 // DEFAULT_PER_DAY in one UTC day. The environment can change the two numbers:

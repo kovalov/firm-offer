@@ -112,7 +112,7 @@ The response MUST have the header `Access-Control-Allow-Origin: *`, so a page on
 
 The address MUST give the key file itself, not a redirect (section 6, step 3).
 
-To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8). An answer or a report that the old key signed needs the old key until the ledger has it.
+To change a key, add the new key with a new `kid`. Keep the old key in the file until 24 hours after the last offer that it signed expired. The ledger takes late records in that time (section 8). An answer or a report that the old key signed needs the old key until the ledger has it. For reports the ledger can use the key file that it read up to one minute ago.
 
 A shop that moves to a new origin signs its new offers with the new origin in `shop`. Its old offers, and the answers and delivery reports for them, still name the old origin. So keep the key file at the old origin, without a redirect, for the same time. Keep it also until you sent the last delivery report for these offers.
 
@@ -254,7 +254,7 @@ The statement MUST have exactly these fields. The server of the shop sends it to
 - A report does not change the stock outcome. A promise with a report is not overdue.
 - `source` is `"shop"`. The value `"demo-owner"` is only for the demo items of the ledger: a visitor of the demo shop chose the day, and the day can be in the future.
 
-The answer is `201` for a new report and `200` when the ledger already has one: `{ "id", "seq", "delivered_on", "result", "changed" }`. The errors are `promise_not_found` (404), `too_many_requests` (429, with `Retry-After`: at most 30 reports a minute and 300 in one UTC day from one address for one shop, when the ledger must get the key from the shop), and with status 422 `bad_signature`, `key_unavailable`, `not_a_signed_promise`, `wrong_source`, `bad_report_time` and `bad_delivery_date`. `verifyDelivery` in `shared/offer.js` checks a report envelope.
+The answer is `201` for a new report and `200` when the ledger already has one: `{ "id", "seq", "delivered_on", "result", "changed" }`. The errors are `promise_not_found` (404), `too_many_requests` (429, with `Retry-After`: the ledger reads the key file of a shop at most once a minute for reports, and the last answer did not have the key of this report, so send the report again after that time), and with status 422 `bad_signature`, `key_unavailable`, `not_a_signed_promise`, `wrong_source`, `bad_report_time` and `bad_delivery_date`. `verifyDelivery` in `shared/offer.js` checks a report envelope.
 
 Limits: the delivery date is the word of the shop. No buyer and no carrier confirms it. A shop can report a false day, or report only the deliveries that were on time.
 
