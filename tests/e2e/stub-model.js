@@ -39,6 +39,7 @@
 //   "test" environment (names that start with "fixture_").
 // - answer: the final answer of the main agent. Default: a text without numbers.
 // - followUp: the answer of the main agent to a message that asks no shop. Default: "You are welcome."
+// - assistantOpen: false keeps the window of the assistant closed at the start.
 // Any other agent, such as a test shop, answers that it made a firm offer. The text is
 // false on purpose: the page must not take a row state from a model's text.
 //
@@ -194,6 +195,11 @@ function reply(body, script) {
 
 export async function installStubModel(page, script = {}) {
   page.stubPrompts = [];
+  // The visitor opened the window of the assistant (assistant-window.js), so a test can write in
+  // the chat at once. On a phone the page ignores this. assistant.spec.js tests the closed window.
+  if (script.assistantOpen !== false) await page.addInitScript(() => {
+    if (window === top) sessionStorage.setItem("firm-offer:assistant", "open");
+  });
   await page.route("**/v1/chat/completions", async (route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") {
@@ -207,4 +213,11 @@ export async function installStubModel(page, script = {}) {
   await page.route("**/v1/models", (route) =>
     route.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify({ data: [{ id: "alibaba/qwen3.8-flash" }] }) }),
   );
+}
+
+/** Open the window of the assistant, as a visitor does who wants to write in the chat. */
+export async function openAssistant(page) {
+  const button = page.locator("#assistant-open");
+  if (await button.isVisible()) await button.click();
+  await page.locator("#ns-input").waitFor();
 }

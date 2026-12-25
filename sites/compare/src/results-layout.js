@@ -1,36 +1,44 @@
 // The order of the comparison page around one message.
 //
-// While the assistant works, the form and the chat come first: the buyer answers each
-// consent card in the chat, so the page does not move them. When a message ends with rows,
-// the results come first, the page scrolls to them and the list of agents folds
-// (compare.css, .layout[data-phase="answered"]). A message that adds no rows, such as
-// "Thanks", puts the shown table first again, without a scroll. The chat stays visible in
-// both phases: the conformance check needs its input.
+// A request from the form starts the cards of the shops (asking-shops.js) and opens the window of
+// the assistant (assistant-window.js), where the buyer answers each consent card. When a message
+// ends with rows, the page scrolls to the results, and the window closes unless the buyer opened
+// it. A message that adds no rows, such as "Thanks", keeps the shown table and the window with
+// its answer.
 
 /**
- * layout: the .layout element. results, assistant: the results and assistant sections.
- * agentsPanel: the <details> around the runtime's list of agents.
- * Return { working, answered }. Call working() when a message starts. Call answered() when a
- * message ends and the table shows rows: answered({ scroll: false }) when the message added
- * no rows.
+ * layout: the main element. results, asking: the sections. assistant: the window of
+ * installAssistantWindow. askingShops: the cards of installAskingShops.
+ * Return { working, answered }. Call working({ request }) when a message starts: request is true
+ * for a request from the form. Call answered() when a message ends and the table shows rows:
+ * answered({ scroll: false }) when the message added no rows. Call ended() when a message ends
+ * without a table.
  */
-export function installResultsLayout({ layout, results, assistant, agentsPanel }) {
-  const behavior = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+export function installResultsLayout({ layout, results, asking, assistant, askingShops }) {
+  const scrollTo = (section) => section.scrollIntoView({
+    block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
 
-  function working() {
-    const moved = layout.dataset.phase === "answered";
+  function working({ request = false } = {}) {
     layout.dataset.phase = "working";
-    agentsPanel.open = true;
-    // The results went back under the chat: keep the chat, with its consent cards, in view.
-    if (moved) assistant.scrollIntoView({ block: "nearest", behavior: behavior() });
+    if (!request) return;
+    askingShops.start();
+    assistant.show();
+    scrollTo(asking);
+  }
+
+  function ended() {
+    askingShops.stop();
+    layout.dataset.phase = "ended";
   }
 
   function answered({ scroll = true } = {}) {
+    askingShops.stop();
     layout.dataset.phase = "answered";
-    // In developer mode the same panel holds the execution log: keep it open.
-    if (agentsPanel.querySelector("[data-ns-slot]")?.closest("#agent-app")?.dataset.dev !== "true") agentsPanel.open = false;
-    if (scroll) results.scrollIntoView({ block: "start", behavior: behavior() });
+    if (!scroll) return;
+    assistant.settle();
+    scrollTo(results);
   }
 
-  return { working, answered };
+  return { working, ended, answered };
 }

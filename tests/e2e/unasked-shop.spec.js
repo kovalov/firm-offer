@@ -30,7 +30,7 @@ async function askFromForm(page, script, cards) {
   await open(page, script);
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await allowCards(page, cards);
 }
 
@@ -125,7 +125,7 @@ test("a shop that the buyer declined keeps its own reason", async ({ page }) => 
   await open(page, { shops: ["volta_audio", "northbeam_electronics"] });
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   const card = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") }).first();
   await card.getByRole("button", { name: "Decline", exact: true }).click();
   await allowCards(page, 1);
@@ -144,6 +144,6 @@ test("a message typed in the chat can ask one shop only", async ({ page }) => {
   await page.locator("#ns-input").fill("Find a firm offer for Halo H3 delivered to Kyiv at Volta Audio.");
   await page.locator("#ns-send").click();
   await allowCards(page, 1);
-  await expect(page.locator('.layout[data-phase="answered"]')).toBeVisible();
+  await expect(page.locator('main[data-phase="answered"]')).toBeVisible();
   await expect(page.locator("#results-rows tr")).toHaveCount(1);
 });

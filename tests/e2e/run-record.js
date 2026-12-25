@@ -19,7 +19,7 @@ export async function sendForm(page, { product, city }) {
   await page.getByLabel("Delivery city").selectOption(city);
   const sent = page.locator("#ns-msgs .ns-msg.user");
   const before = await sent.count();
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await sent.nth(before).waitFor();
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
@@ -31,7 +31,7 @@ export async function sendForm(page, { product, city }) {
       // After the turn, the page reads the offers again and then draws the rows and the
       // explanation in one step. A message that asked no shop draws no table: then the wait ends
       // without a result, and the audit counts the run in runs_without_table.
-      await page.locator('.layout[data-phase="answered"]').waitFor({ timeout: TABLE_TIMEOUT_MS }).catch(() => {});
+      await page.locator('main[data-phase="answered"]').waitFor({ timeout: TABLE_TIMEOUT_MS }).catch(() => {});
       return;
     } else if (Date.now() > end) {
       throw new Error("The turn did not end in time.");

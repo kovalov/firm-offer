@@ -40,7 +40,7 @@ async function confirmedRow(page) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Sonar SX-200");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" })
     .getByRole("button", { name: "Allow", exact: true }).click();
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);

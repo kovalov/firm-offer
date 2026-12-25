@@ -16,7 +16,7 @@ async function ask(page, { product, city }, script) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill(product);
   await page.getByLabel("Delivery city").selectOption(city);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
   for (let shop = 0; shop < 2; shop += 1) await open.first().getByRole("button", { name: "Allow", exact: true }).click();
   // The two asked shops, and Corner Gadget as "not asked" (unasked-shop.spec.js).

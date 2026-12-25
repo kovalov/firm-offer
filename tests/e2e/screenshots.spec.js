@@ -49,7 +49,7 @@ async function askSonar(page, { cardShot, product = "Sonar SX-200", deadline } =
   await page.getByLabel("Product").fill(product);
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   if (deadline) await page.getByLabel("Needed by", { exact: true }).fill(deadline);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
   await expect(send).not.toHaveText("Send");
@@ -89,7 +89,7 @@ for (const width of WIDTHS) {
     await expect(expiry).toHaveText(/^Valid for (\d+ min )?\d+ s, until \d{2}:\d{2}\.$/);
     const first = await expiry.textContent();
     await expect(expiry).not.toHaveText(first, { timeout: 3_000 });
-    await expect(page.locator("#ledger-demo-note")).toBeVisible();
+    await expect(page.locator(".results-demo")).toBeVisible();
 
     await expectNoHorizontalScroll(page);
     // The table must fit in its card: a cut column does not make the page scroll.

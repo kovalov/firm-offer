@@ -34,7 +34,7 @@ async function sendForm(page, maxPrice) {
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   if (maxPrice) await page.getByLabel("Maximum price, EUR").fill(maxPrice);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await allowCards(page, 3);
 }
 

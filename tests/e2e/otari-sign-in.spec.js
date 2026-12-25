@@ -4,6 +4,7 @@
 // request itself, so no request leaves the browser.
 
 import { test, expect } from "@playwright/test";
+import { openAssistant } from "./stub-model.js";
 
 const REGIONS = [
   { button: "Connect with Otari (US)", host: "api.otari.ai" },
@@ -15,6 +16,7 @@ for (const { button, host } of REGIONS) {
     await context.route(/^https:\/\/([a-z0-9-]+\.)*otari\.ai\//, (route) => route.fulfill({ contentType: "text/html", body: "<title>Sign-in stub</title>" }));
     await page.goto("/");
     await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+    await openAssistant(page);
     const settings = page.locator("#agent-app details.ns-settings");
     if (!(await settings.evaluate((element) => element.open))) await settings.locator("summary").first().click();
     await page.getByRole("button", { name: button, exact: true }).click();

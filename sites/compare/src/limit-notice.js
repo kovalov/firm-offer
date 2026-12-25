@@ -24,7 +24,7 @@ const NAME = { price: "a maximum price", date: "a date", both: "a maximum price 
 function formText(limit) {
   return `The product text seems to have ${NAME[limit]}. This text goes to the AI model, and the shops can get it too. `
     + `Use the private ${limit === "both" ? "fields" : "field"} ${FIELD[limit]} and remove the ${limit === "both" ? "limits" : "limit"} from the product. `
-    + 'To send the text as it is, click "Find firm offers" again.';
+    + 'To send the text as it is, click "Search" again.';
 }
 
 function chatText(limit) {

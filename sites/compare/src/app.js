@@ -10,6 +10,8 @@
 // state of a shop that the table does not show. When the guard replaced the answer, the chat
 // bubble of the answer gets the same checked text.
 
+import { installAskingShops } from "./asking-shops.js";
+import { installAssistantWindow } from "./assistant-window.js";
 import { asksForOptions, namesShop, sameOffers } from "./chat-request.js";
 import { installConsentGate } from "./consent-gate.js";
 import { deliveryLink } from "./delivery-link.js";
@@ -21,14 +23,14 @@ import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installOptionsNetworks } from "./options-networks.js";
 import { NOT_ASKED, addUnaskedShops, askedRows, withAskedLater } from "./unasked-shops.js";
-import { fillFromAddress, fillQuickRequest, limitDeadline } from "./request-link.js";
+import { fillFromAddress, limitDeadline } from "./request-link.js";
 import { installResultsLayout } from "./results-layout.js";
 import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows, refusalKey, usableLimits, withRefusals } from "./shared/compare.js";
 import { reservationState } from "./shared/reservation-result.js";
-import { showLedgerCounts } from "./story-live.js";
+import { showLedger } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
@@ -103,7 +105,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // The shops that sign offers, so they can sign a set of delivery options (shops.js ids).
 const SIGNING_SHOPS = new Set(["volta", "northbeam"]);
 
-const GREETING = "Fill in the form, or name a product and a delivery city here. I ask each shop for a firm offer after you agree.";
+const GREETING = "What are you looking for? Name a product and a delivery city. I ask each shop only after you agree.";
 
 function readForm(form) {
   const data = new FormData(form);
@@ -122,6 +124,11 @@ async function start() {
   const form = document.querySelector("#request-form");
   const results = document.querySelector("#results");
   const siteBase = new URL("./", import.meta.url).href;
+  const assistantWindow = installAssistantWindow({
+    panel: document.querySelector("#assistant"),
+    button: document.querySelector("#assistant-open"),
+    closeButton: document.querySelector("#assistant-close"),
+  });
   fillFromAddress(form, location.search);
   limitDeadline(form);
 
@@ -134,6 +141,10 @@ async function start() {
     });
   } catch (error) {
     status.textContent = "The assistant could not load. Reload the page to try again.";
+    // The window of the assistant can be closed, so the form says it too.
+    const notice = document.querySelector("#model-notice");
+    notice.hidden = false;
+    notice.textContent = status.textContent;
     console.error("Assistant startup failed", error);
     return;
   }
@@ -209,12 +220,16 @@ async function start() {
   const redrawReserve = () => updateReserveCells(resultRows, reservations, reserving);
   // The "In ledger" column and the button that records the confirmed promises.
   const ledger = installLedgerPanel(results, { currentRows: () => shownRows });
-  // The results come first after the answer (results-layout.js).
+  const messages = document.querySelector("#ns-msgs");
+  assistantWindow.watch(messages);
+  // The cards of the shops, then the results (results-layout.js).
+  const asking = document.querySelector("#asking");
   const layout = installResultsLayout({
-    layout: document.querySelector(".layout"),
+    layout: document.querySelector("main"),
     results,
-    assistant: document.querySelector("#assistant"),
-    agentsPanel: document.querySelector("#agents-panel"),
+    asking,
+    assistant: assistantWindow,
+    askingShops: installAskingShops({ section: asking, shops, gate, messages }),
   });
 
   function stateKey(refs) {
@@ -445,7 +460,6 @@ async function start() {
       message += 1;
       shownKey = null;
       ledger.newMessage();
-      layout.working();
       answer = null;
       limited = false;
       stopBubbleWait();
@@ -462,6 +476,7 @@ async function start() {
         : { product: null, city: cityInText(detail.input, [...form.elements.city.options].map((option) => option.value)) };
       // The runtime sends this event before it reads the tools of the front agent.
       setAgentRound(round);
+      layout.working({ request: request !== null && round === 1 });
       roundBase = round === 2 ? shownRows : null;
       updateOptionsButton();
       if (!request) {
@@ -482,7 +497,8 @@ async function start() {
           // A message without rows keeps the shown table, and the table comes first again.
           if (rows.size === 0) {
             if (answer) checkFollowUp(answer);
-            if (!results.hidden) layout.answered({ scroll: false });
+            if (results.hidden) layout.ended();
+            else layout.answered({ scroll: false });
             return;
           }
           // Wait for the end of the message, because a model can ask the shops one at a time. The
@@ -497,7 +513,10 @@ async function start() {
           if (answer) explain(answer);
           rogue?.showReplies(gate);
         })
-        .catch((error) => console.warn("The offer check failed", error));
+        .catch((error) => {
+          console.warn("The offer check failed", error);
+          if (ended === message) layout.ended();
+        });
     }
   });
 
@@ -566,6 +585,8 @@ async function start() {
     const send = document.querySelector("#ns-send");
     if (input && send?.textContent === "Send") return { input, send };
     status.textContent = "Wait until the assistant finishes the current request.";
+    delete status.dataset.ready;
+    assistantWindow.show();
     return null;
   }
 
@@ -592,26 +613,13 @@ async function start() {
     send.click();
   });
 
-  const quick = form.querySelector("#try-demo");
-  quick.addEventListener("click", () => {
-    // Check first: the demo request replaces the text of the buyer.
-    if (!readyChat()) return;
-    fillQuickRequest(form);
-    form.requestSubmit();
-  });
-
-  // The button of the first screen sends the same request, and shows the chat with its cards.
-  const hero = document.querySelector("#hero-try");
-  hero.addEventListener("click", () => {
-    document.querySelector("#assistant").scrollIntoView({ block: "start" });
-    quick.click();
-  });
-
   status.textContent = "Assistant connected to this page.";
-  for (const button of [form.querySelector("button[type=submit]"), quick, hero]) button.disabled = false;
+  // The stylesheet shows the line again only when it says something else.
+  status.dataset.ready = "true";
+  form.querySelector("button[type=submit]").disabled = false;
   const first = document.querySelector("#ns-msgs .ns-msg.bot");
   if (first) first.textContent = GREETING;
 }
 
 start();
-showLedgerCounts(document.querySelector("#story-live"));
+showLedger(document.querySelector("#story-live"), document.querySelector("#record-shops"));

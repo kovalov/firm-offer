@@ -85,6 +85,7 @@ const LABELS = {
 function cell(text, attributes = {}) {
   const td = document.createElement("td");
   td.textContent = text;
+  td.setAttribute("role", "cell");
   for (const [name, value] of Object.entries(attributes)) td.setAttribute(name, value);
   const label = LABELS[attributes["data-cell"]];
   if (label) td.dataset.label = label;
@@ -193,8 +194,32 @@ function signedFor(statement, request) {
   return span;
 }
 
-// A price or delivery cell of a row without an offer. The wide table shows "—". A row card on a
-// phone hides the cell (data-empty), so the card has no empty line.
+// How long before the date of the buyer the item arrives, such as "2 days early".
+function daysEarly(date, deadline) {
+  const days = Math.round((Date.parse(deadline) - Date.parse(date)) / 86_400_000);
+  if (!(days > 0)) return null;
+  const span = document.createElement("span");
+  span.className = "days-early";
+  span.textContent = `${countText(days, "day")} early`;
+  return span;
+}
+
+/**
+ * The answer to the question of the buyer, above the table. A shop counts when its checked offer is
+ * inside the limits of the buyer and the shop did not refuse it later (group 1 of rankRows).
+ */
+export function answerText(rows, deadline) {
+  const good = rows.filter((row) => row.group === 1);
+  const until = deadline ? ` by ${formatDate(deadline)}` : "";
+  if (good.length === 0) return `No signed offer${until || " for this request"}`;
+  // "1 of 3" is true only when the assistant asked all three.
+  const everyShop = rows.every((row) => row.reason !== NOT_ASKED && row.reason !== "consent_declined");
+  const shops = everyShop ? `${good.length} of ${countText(rows.length, "shop")}` : countText(good.length, "shop");
+  return deadline ? `${shops} can deliver${until}` : `${shops} signed an offer`;
+}
+
+// A price or delivery cell of a row without an offer. It holds "—" for screen readers
+// that read the table by column. The card hides it (data-empty), so the card has no empty line.
 function emptyCell(name) {
   return cell("—", { "data-cell": name, "data-empty": "true" });
 }
@@ -203,12 +228,15 @@ function emptyCell(name) {
 // request: the request of the heading, for signedFor.
 function rowElement(row, request, openBadges = new Set()) {
   const tr = document.createElement("tr");
+  // The stylesheet draws each row as a card, so the roles say what the table elements are.
+  tr.setAttribute("role", "row");
   tr.dataset.shop = row.shop;
   tr.dataset.state = row.state;
   tr.dataset.group = String(row.group);
   if (row.filterReason) tr.dataset.filter = row.filterReason;
   const name = document.createElement("th");
   name.scope = "row";
+  name.setAttribute("role", "rowheader");
   name.textContent = row.shopName;
   name.dataset.label = "Shop";
   // The word goes in its own span, so the stylesheet can put the state mark before it.
@@ -235,6 +263,8 @@ function rowElement(row, request, openBadges = new Set()) {
     }
     const signed = signedFor(statement, request);
     if (signed) note.prepend(signed);
+    const early = row.group === 1 ? daysEarly(statement.delivery_date, request.deadline) : null;
+    if (early) note.prepend(early);
     tr.append(
       cell(formatPrice(statement.price), { "data-cell": "price", "data-amount-minor": String(statement.price.amount_minor) }),
       cell(formatDate(statement.delivery_date), { "data-cell": "delivery", "data-date": statement.delivery_date }),
@@ -349,6 +379,10 @@ export function renderResults(section, rows, request, { onExpire } = {}) {
   // A new table keeps each "Signature verified" disclosure open that was open before.
   const openBadges = new Set([...body.querySelectorAll("details.trust-badge[open]")].map((details) => details.dataset.ref));
   body.replaceChildren(...rows.map((row) => rowElement(row, request, openBadges)));
+  // The first row is the best one when it is inside the limits of the buyer (rankRows).
+  if (rows[0]?.group === 1) body.firstElementChild.dataset.best = "true";
+  const answer = section.querySelector("#results-answer");
+  if (answer) answer.textContent = rows.length === 0 ? "No shop was asked" : answerText(rows, request.deadline);
   startCountdowns(body, onExpire);
   table.hidden = rows.length === 0;
   const checked = askedRows(rows).length;

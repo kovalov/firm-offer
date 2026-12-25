@@ -1,7 +1,7 @@
 /* The two-minute tour. It uses the tokens of compare.css and the cards of verify.css. */
 .tour { display: grid; gap: 20px; margin: 0; padding: 0; list-style: none; counter-reset: tour; }
 .tour li { position: relative; padding-left: 48px; counter-increment: tour; }
-.tour li::before { content: counter(tour); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; background: var(--accent); font-weight: 600; }
+.tour li::before { content: counter(tour); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #fff; background: var(--accent); font-weight: 700; }
 .tour h3 { margin: 0; font-size: 16px; line-height: 32px; }
 .tour p, .verify-card > p { margin: 0; color: var(--text-2); }
 .verify-card > p + .steps { margin-top: 12px; }

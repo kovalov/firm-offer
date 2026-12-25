@@ -8,7 +8,7 @@
 #records:empty { display: none; }
 
 .record h2 { margin: 0; }
-.record-origin { margin: 0 0 16px; color: var(--muted); font: 12px/16px var(--mono); overflow-wrap: anywhere; }
+.record-origin { margin: 0 0 16px; color: var(--muted); font: 14px/20px var(--mono); overflow-wrap: anywhere; }
 .record-line { margin: 16px 0 0; }
 .record-line p { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
 .record-line strong[data-outcome="broken"] { color: var(--unconfirmed); }
@@ -33,9 +33,9 @@
 .record summary { color: var(--accent); font-size: 14px; line-height: 20px; cursor: pointer; }
 .record table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .record th, .record td { padding: 8px 8px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-.record thead th { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; }
+.record thead th { color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; }
 .record tbody th { font-weight: 500; }
-.record td small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
+.record td small { display: block; color: var(--muted); font-size: 14px; line-height: 20px; }
 
 .record-legend { display: grid; gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
 .record-legend li { display: flex; align-items: center; gap: 12px; }

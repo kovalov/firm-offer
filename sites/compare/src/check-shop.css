@@ -5,11 +5,11 @@
 #shop-form input {
   box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px;
   font: inherit; font-size: 16px; line-height: 24px; color: var(--text);
-  background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px;
 }
 #shop-form button {
-  justify-self: start; height: 44px; margin-top: 8px; padding: 0 20px;
-  font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; cursor: pointer;
+  justify-self: start; height: 48px; margin-top: 8px; padding: 0 24px;
+  font: inherit; font-weight: 700; color: #fff; background: var(--accent); border: 0; border-radius: var(--radius); cursor: pointer;
 }
 #shop-form button:hover { background: var(--accent-hover); }
 #shop-form button:disabled { opacity: 0.6; cursor: progress; }
@@ -26,11 +26,11 @@
 
 #shop-steps { margin: 16px 0 0; padding: 0; list-style: none; }
 #shop-steps li { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
-#shop-steps .step-state { font-size: 14px; line-height: 24px; font-weight: 600; color: var(--muted); }
+#shop-steps .step-state { font-size: 14px; line-height: 24px; font-weight: 700; color: var(--muted); }
 #shop-steps [data-state="pass"] .step-state { color: var(--confirmed); }
 #shop-steps [data-state="warn"] .step-state { color: var(--stock); }
 #shop-steps [data-state="fail"] .step-state { color: var(--unconfirmed); }
-#shop-steps .step-name { font-weight: 600; }
+#shop-steps .step-name { font-weight: 700; }
 #shop-steps .step-text { grid-column: 2; margin: 0; font-size: 14px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
 #shop-offer:not([hidden]) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 16px 0 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 20px; }
 #shop-offer dt { color: var(--muted); }

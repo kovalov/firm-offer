@@ -17,14 +17,14 @@ async function recordPromise(page) {
   expect(recorded.status()).toBe(201);
 }
 
-test("the first screen shows the example with its result, and its button starts the request", async ({ page }) => {
+test("the first screen shows the search with an example, and one click starts the request", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await recordPromise(page);
   await installStubModel(page);
   await page.goto("/");
-  await expect(page.locator('.story li[data-step="broken"]')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Product")).toHaveValue("Sonar SX-200");
   await expect(page.locator("#story-live")).toContainText(/In the ledger now: \d+ promises?, \d+ kept, \d+ broken\. The shops on this site are demo shops\./);
-  const button = page.getByRole("button", { name: "Ask three shops now" });
+  const button = page.getByRole("button", { name: "Search" });
   await expect(button).toBeInViewport({ ratio: 1 });
   await expect(button).toBeEnabled();
   await page.screenshot({ path: "tests/e2e/screenshots/first-screen-1280.png" });
@@ -34,10 +34,10 @@ test("the first screen shows the example with its result, and its button starts 
   await expect(page.locator("#agent-app .ns-consent").first()).toBeInViewport();
 });
 
-test("without the ledger, the first screen keeps its example", async ({ page }) => {
+test("without the ledger, the promise record keeps its text and names no counts", async ({ page }) => {
   await page.route("**/ledger/**", (route) => route.abort());
   await page.goto("/");
-  await expect(page.locator("#story-live")).toHaveText("The shops on this site are demo shops. Try this story yourself");
+  await expect(page.locator("#story-live")).toHaveText("The shops on this site are demo shops.");
 });
 
 test("the promise record checks the chain and shows the promises of a shop", async ({ page }) => {

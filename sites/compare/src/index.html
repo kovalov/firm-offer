@@ -16,45 +16,31 @@
   <meta property="og:image:alt" content="Firm Offer: each shop is Confirmed, Out of stock or Not confirmed">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:,">
+  <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assistant.css">
   <link rel="stylesheet" href="compare.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="site-header hero">
+    <nav class="hero-nav" aria-label="Main">
+      <p class="brand"><img src="seals/brand.svg" alt="" width="32" height="32">Firm Offer</p>
+      <ul>
+        <li><a href="promises.html">Promise record</a></li>
+        <li><a href="verify.html">Check an offer</a></li>
+        <li><a href="#shops">For shops</a></li>
+      </ul>
+    </nav>
     <div class="hero-text">
-      <p class="brand"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</p>
-      <h1>Will the gift really arrive by Friday?</h1>
-      <p>"In stock" on a shop page is not a promise. Ask the shops before you pay: each shop signs its stock, price and delivery date. If it breaks the promise, its public record shows it.</p>
-      <div class="hero-actions">
-        <button type="button" id="hero-try" disabled>Ask three shops now</button>
-        <a href="promises.html">See who kept their promises</a>
-      </div>
-    </div>
-    <section class="story" aria-labelledby="story-heading">
-      <h2 id="story-heading">Example: two buyers, one last unit</h2>
-      <ol>
-        <li data-step="signed"><strong>The shop signs a promise to you</strong><span>Echo Mini, €79, in Kyiv on Friday. The page checks the signature.</span></li>
-        <li data-step="taken"><strong>Another buyer reserves the last unit</strong><span>Your promise is still valid for 26 minutes.</span></li>
-        <li data-step="broken"><strong>The shop refuses you: promise broken</strong><span>It signs the refusal too, so it cannot deny it. You did not pay, and the next buyer sees the record.</span></li>
-      </ol>
-      <p id="story-live" class="story-live">The shops on this site are demo shops. <a href="judges.html#break">Try this story yourself</a></p>
-    </section>
-  </header>
-
-  <main>
-    <section id="ledger-waiting" class="ledger-waiting" aria-label="Signed answer that waits" hidden>
-      <p id="ledger-waiting-note">A shop signed its answer to your reservation, but the answer is not in the public ledger yet.</p>
-      <button type="button" id="ledger-waiting-record">Record it in the ledger</button>
-      <p id="ledger-waiting-status" role="status"></p>
-    </section>
-    <div class="layout">
-      <section aria-labelledby="request-heading">
-        <h2 id="request-heading">Your request</h2>
-        <form id="request-form">
-          <label>Product
-            <input name="product" required maxlength="80" placeholder="Sonar SX-200" list="demo-products">
+      <h1>Will the gift arrive in time?</h1>
+      <p>Three shops sign their stock, price and delivery date before you pay.</p>
+      <form id="request-form" aria-label="Your request">
+        <div class="search">
+          <label class="search-product"><span class="visually-hidden">Product</span>
+            <input name="product" required maxlength="80" value="Sonar SX-200" placeholder="Sonar SX-200" list="demo-products">
           </label>
+          <button type="submit" disabled>Search</button>
+        </div>
           <datalist id="demo-products">
             <option value="Sonar SX-200"></option>
             <option value="Halo H3"></option>
@@ -66,7 +52,8 @@
             <option value="Pulse Max Speaker"></option>
             <option value="Echo Mini"></option>
           </datalist>
-          <label>Delivery city
+        <div class="chips">
+          <label><span class="visually-hidden">Delivery </span>city
             <select name="city">
               <option>Kyiv</option>
               <option>Lviv</option>
@@ -79,77 +66,102 @@
             <input name="deadline" type="date">
           </label>
           <label>Maximum price, EUR
-            <input name="max_price_eur" type="number" min="1" max="10000000" step="1">
+            <input name="max_price_eur" type="number" min="1" max="10000000" step="1" placeholder="any">
           </label>
-          <p class="private-note" id="demo-products-note">The demo shops sell headphones and speakers, such as Sonar SX-200, Halo H3, Nova Pro and Pulse Mini Speaker. The product field lists all models.</p>
-          <p class="private-note">The date and the maximum price stay on this page. The shops and the AI model do not get them. Do not write them in the product field or in the chat: that text goes to the AI model.</p>
-          <div class="request-actions">
-            <button type="submit" disabled>Find firm offers</button>
-            <button type="button" id="try-demo" disabled>Try it in 60 seconds</button>
-          </div>
-          <p class="private-note">"Try it in 60 seconds" asks the demo shops for Sonar SX-200 to Kyiv. You still allow each shop.</p>
-          <p id="limit-notice" class="notice" role="alert" hidden></p>
-          <p id="model-notice" class="notice" role="alert" hidden></p>
-        </form>
-        <div class="state-legend">
-          <h3 id="state-legend-heading">Each shop gets one of three states</h3>
-          <ul id="state-legend" aria-labelledby="state-legend-heading">
+        </div>
+        <p class="private-note">The date and the maximum price stay on this page. The AI model and the shops get the product and the city.</p>
+        <p id="limit-notice" class="notice" role="alert" hidden></p>
+        <p id="model-notice" class="notice" role="alert" hidden></p>
+      </form>
+    </div>
+  </header>
+
+  <main>
+    <section id="ledger-waiting" class="ledger-waiting" aria-label="Signed answer that waits" hidden>
+      <p id="ledger-waiting-note">A shop signed its answer to your reservation, but the answer is not in the public ledger yet.</p>
+      <button type="button" id="ledger-waiting-record">Record it in the ledger</button>
+      <p id="ledger-waiting-status" role="status"></p>
+    </section>
+    <p id="shop-line" class="shop-line">We ask three demo shops: Volta Audio, Northbeam Electronics and Corner Gadget.</p>
+
+    <section id="asking" class="asking" aria-labelledby="asking-heading" hidden>
+      <h2 id="asking-heading">Asking the shops</h2>
+      <ul id="asking-shops"></ul>
+    </section>
+
+    <section id="results" aria-labelledby="results-answer results-heading" hidden>
+      <div class="results-head">
+        <p id="results-answer" class="results-answer"></p>
+        <p class="results-demo">Demo shops, real signatures</p>
+      </div>
+      <h2 id="results-heading">Results</h2>
+      <p id="results-status" role="status"></p>
+        <table id="results-table" role="table" hidden>
+          <thead role="rowgroup">
+            <tr role="row"><th scope="col" role="columnheader">Shop</th><th scope="col" role="columnheader">State</th><th scope="col" role="columnheader">Price</th><th scope="col" role="columnheader">Delivery</th><th scope="col" role="columnheader">Note</th><th scope="col" role="columnheader">In ledger</th><th scope="col" role="columnheader">Reserve</th></tr>
+          </thead>
+          <tbody id="results-rows" role="rowgroup"></tbody>
+        </table>
+      <p id="results-explanation" hidden></p>
+      <div id="options-panel">
+        <button type="button" id="options-button" hidden>Ask for delivery options</button>
+        <p class="options-note">Volta Audio and Northbeam Electronics sign up to three offers each. The page picks the one that fits your limits. The shops do not get your limits.</p>
+      </div>
+      <div id="ledger-panel">
+        <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
+        <p id="ledger-status" role="status"></p>
+        <details id="ledger-why" class="ledger-why">
+          <summary>How outcomes are set</summary>
+          <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. "Kept" and "broken" come from each shop's signed answer to a reservation, not from the operator; they are about the stock. "On time" and "late" compare the promised date with the delivery date that the shop reported. The shop signs this date, and nobody else confirms it. "Overdue" means that the delivery date passed and nobody reported the outcome. It is not a broken promise. Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added. None of this is the history of real shops.</p>
+          <ul>
+            <li>Kept and broken: the code sets them from the shop's signed answer to a reservation, before the offer expires. The operator cannot set them.</li>
+            <li>On time and late: the shop signs the day of the delivery, and the code compares it with the promised date. The day is the word of the shop: no buyer and no carrier confirms it. It does not change kept or broken.</li>
+            <li>Open: the promise has no stock outcome yet.</li>
+            <li>Overdue (no reported outcome): the delivery date passed, and nobody reported the outcome. It is not a broken promise.</li>
+            <li>Demo data: promises for a demo item, or records that the operator added. They have a line of their own and are not in the counts above it. For a demo item, a visitor chooses the day of the delivery, so this day can be in the future.</li>
+            <li>The counts of a shop link to its promise record.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <section id="how" aria-labelledby="how-heading">
+      <h2 id="how-heading">How it works</h2>
+      <ol class="how-steps">
+        <li><h3>You allow</h3><p>No shop is asked without you.</p></li>
+        <li><h3>The shop signs</h3><p>Stock, price and delivery date.</p></li>
+        <li><h3>The page checks</h3><p>Code checks the signature, not AI.</p></li>
+      </ol>
+      <details class="how-more">
+        <summary>What each answer means</summary>
+          <ul id="state-legend" aria-label="The three states">
             <li data-legend-state="confirmed"><span class="state-word">Confirmed</span> The shop signed its stock, price and delivery date, and the page checked the signature.</li>
             <li data-legend-state="out_of_stock"><span class="state-word">Out of stock</span> The shop signed that it does not have the item.</li>
             <li data-legend-state="unconfirmed"><span class="state-word">Not confirmed</span> The page has no signed offer that passed the check, so there is no promise to count on. The note gives the reason, for example that the shop does not sell this product.</li>
           </ul>
-        </div>
-        <p id="rogue-switch" class="rogue-switch">Demo: what happens when a shop lies to the AI model? <a href="?rogue=1">Turn on the rogue shop demo</a></p>
-      </section>
+      </details>
+      <p id="rogue-switch" class="rogue-switch">What if a shop lies to the AI model? <a href="?rogue=1">Turn on the rogue shop demo</a></p>
+    </section>
 
-      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
-        <h2 id="assistant-heading">Assistant</h2>
-        <p class="assistant-note">Your request goes to the AI model provider. Firm Offer pays for the default model. You can choose your own provider in the settings below.</p>
-        <p id="assistant-status" role="status">Connecting the assistant…</p>
-        <div id="agent-app">
-          <div data-ns-slot="header"></div>
-          <div data-ns-slot="chat"></div>
-          <p id="chat-limit-notice" class="notice" role="alert" hidden></p>
-          <details id="agents-panel" open>
-            <summary>Agents working for you</summary>
-            <div data-ns-slot="agents"></div>
-          </details>
-          <div data-ns-slot="settings"></div>
+    <section id="record" aria-labelledby="record-heading">
+      <div class="section-head">
+        <h2 id="record-heading">Promise record</h2>
+        <a class="button" href="promises.html">Open the record</a>
+      </div>
+      <div class="record-card">
+        <ul id="record-shops" hidden></ul>
+        <div class="story">
+          <img src="seals/broken.svg" alt="" width="48" height="48">
+          <div>
+            <h3>What if a shop breaks its promise?</h3>
+            <p>Another buyer takes the last one, and the shop refuses you. It signs the refusal, and the refusal stays in the public record.</p>
+          </div>
+          <a class="button" href="judges.html#break">Try this story</a>
         </div>
-      </section>
+      </div>
+      <p id="story-live" class="story-live">The shops on this site are demo shops.</p>
+    </section>
 
-      <section id="results" aria-labelledby="results-heading" hidden>
-        <h2 id="results-heading">Results</h2>
-        <p id="results-status" role="status"></p>
-        <table id="results-table" hidden>
-          <thead>
-            <tr><th scope="col">Shop</th><th scope="col">State</th><th scope="col">Price</th><th scope="col">Delivery</th><th scope="col">Note</th><th scope="col">In ledger</th><th scope="col">Reserve</th></tr>
-          </thead>
-          <tbody id="results-rows"></tbody>
-        </table>
-        <p id="results-explanation" hidden></p>
-        <div id="options-panel">
-          <button type="button" id="options-button" hidden>Ask for delivery options</button>
-          <p class="options-note">Volta Audio and Northbeam Electronics sign up to three offers each, with different delivery dates and prices. The page picks the offer that fits your deadline and maximum price. The shops do not get your deadline or your maximum price.</p>
-        </div>
-        <div id="ledger-panel">
-          <button type="button" id="ledger-record" disabled>Record promises in the ledger</button>
-          <p id="ledger-status" role="status"></p>
-          <p id="ledger-demo-note" class="ledger-note">All shops on this site are demo shops. "Kept" and "broken" come from each shop's signed answer to a reservation, not from the operator; they are about the stock. "On time" and "late" compare the promised date with the delivery date that the shop reported. The shop signs this date, and nobody else confirms it. "Overdue" means that the delivery date passed and nobody reported the outcome. It is not a broken promise. Records marked "demo data" are promises for a demo item, such as "Echo Mini (demo: last unit)", or records that the operator added. None of this is the history of real shops.</p>
-          <details id="ledger-why" class="ledger-why">
-            <summary>How outcomes are set</summary>
-            <ul>
-              <li>Kept and broken: the code sets them from the shop's signed answer to a reservation, before the offer expires. The operator cannot set them.</li>
-              <li>On time and late: the shop signs the day of the delivery, and the code compares it with the promised date. The day is the word of the shop: no buyer and no carrier confirms it. It does not change kept or broken.</li>
-              <li>Open: the promise has no stock outcome yet.</li>
-              <li>Overdue (no reported outcome): the delivery date passed, and nobody reported the outcome. It is not a broken promise.</li>
-              <li>Demo data: promises for a demo item, or records that the operator added. They have a line of their own and are not in the counts above it. For a demo item, a visitor chooses the day of the delivery, so this day can be in the future.</li>
-              <li>The counts of a shop link to its promise record.</li>
-            </ul>
-          </details>
-        </div>
-      </section>
-    </div>
     <!-- Outside the results: after a reload the results are hidden, and an answer can still wait. -->
     <dialog id="ledger-dialog" aria-labelledby="ledger-dialog-heading">
       <h2 id="ledger-dialog-heading">Record these promises in the public ledger?</h2>
@@ -165,17 +177,53 @@
 
   <footer class="site-footer">
     <nav aria-label="About Firm Offer">
-      <ul>
-        <li><a href="promises.html">Promise record</a></li>
-        <li><a href="verify.html">Check a signed offer</a></li>
-        <li><a href="check-shop.html">Check your shop</a></li>
-        <li><a href="judges.html">Two-minute tour</a></li>
-        <li><a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">Offer format</a></li>
-        <li><a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">Add signed offers to your shop</a></li>
-        <li><a href="https://github.com/kovalov/firm-offer">Source code</a></li>
-        <li><a href="/agent-manifest.json">Agent network</a></li>
-      </ul>
+      <div id="shops">
+        <h2>Have a shop?</h2>
+        <p>Signed offers show buyers that your stock is real.</p>
+        <ul>
+          <li><a href="https://github.com/kovalov/firm-offer/blob/main/SHOP-KIT.md">Add signed offers to your shop</a></li>
+          <li><a href="check-shop.html">Check your shop</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Buyers</h2>
+        <ul>
+          <li><a href="promises.html">Promise record</a></li>
+          <li><a href="verify.html">Check a signed offer</a></li>
+          <li><a href="judges.html">Two-minute tour</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/kovalov/firm-offer">Source code</a></li>
+          <li><a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">Offer format</a></li>
+          <li><a href="/agent-manifest.json">Agent network</a></li>
+        </ul>
+      </div>
     </nav>
   </footer>
+
+  <button type="button" id="assistant-open" class="assistant-open" aria-controls="assistant" aria-expanded="false"><img src="seals/assistant.svg" alt="" width="40" height="40"><span>Ask</span></button>
+
+  <section id="assistant" class="assistant" aria-labelledby="assistant-heading" tabindex="-1" hidden>
+    <div class="assistant-head">
+      <img src="seals/brand.svg" alt="" width="32" height="32">
+      <h2 id="assistant-heading">Assistant</h2>
+      <button type="button" id="assistant-close" aria-label="Close the assistant"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <p id="assistant-status" role="status">Connecting the assistant…</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div data-ns-slot="chat"></div>
+      <p id="chat-limit-notice" class="notice" role="alert" hidden></p>
+      <details id="agents-panel">
+        <summary>Agents working for you</summary>
+        <div data-ns-slot="agents"></div>
+      </details>
+      <div data-ns-slot="settings"></div>
+    </div>
+    <p class="assistant-note">Your request goes to the AI model provider. Firm Offer pays for the default model.</p>
+  </section>
 </body>
 </html>

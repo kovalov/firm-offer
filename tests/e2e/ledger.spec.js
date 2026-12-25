@@ -61,7 +61,7 @@ async function askHalo(page) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
@@ -230,6 +230,7 @@ test("a chat message that asks no shop keeps the ledger counts of the table", as
 
 test("page shows the notice that ledger outcomes are demo data", async ({ page }) => {
   await askHalo(page);
+  await page.locator("#ledger-why > summary").click();
   const notice = page.locator("#ledger-demo-note");
   await expect(notice).toBeVisible();
   await expect(notice).toContainText("demo data");

@@ -1,12 +1,11 @@
-// The comparison page after the answer, at 375 and 1280 pixels wide.
-// - Before the first request, a short legend explains the three states of a row.
-// - While the assistant works, the chat with its consent cards stays first, so the layout
-//   does not move under an open consent card.
-// - After the answer, the results come before the form and the chat, the page scrolls to
-//   them, the list of agents folds and each answered consent card becomes one line. The
-//   chat input stays visible: the conformance check (P1) needs it.
-// - On a phone each row is a compact card: the state, the price and the delivery date on
-//   one line, and no empty "—" line.
+// The comparison page around one request, at 375 and 1280 pixels wide.
+// - Before the first request, a closed legend explains the three states of a row.
+// - A request opens the window of the assistant with its consent cards, and the page shows a
+//   card for each shop that says what happens there.
+// - After the answer, the window closes, the page scrolls to the results, and each answered
+//   consent card in the window becomes one line.
+// - Each row is a card at each width: the shop, the state, the date and the price. A card has no
+//   empty "—" line.
 // - Counts use the correct word form ("1 shop", "3 shops"), and the countdown uses the
 //   text font with numbers of one width, not a code font.
 // Each test saves viewport screenshots in tests/e2e/screenshots/ (not in git) before it
@@ -14,7 +13,7 @@
 // Run "npm run build -- --env test" and "npm run dev -- --env test" first.
 
 import { test, expect } from "@playwright/test";
-import { installStubModel } from "./stub-model.js";
+import { installStubModel, openAssistant } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
 const NORTHBEAM = "http://127.0.0.1:8792";
@@ -37,7 +36,7 @@ async function top(locator) {
 async function askFromForm(page, { product = "Sonar SX-200", duringRun } = {}) {
   await page.getByLabel("Product").fill(product);
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   const send = page.locator("#ns-send");
   await expect(send).not.toHaveText("Send");
   for (;;) {
@@ -52,14 +51,13 @@ async function askFromForm(page, { product = "Sonar SX-200", duringRun } = {}) {
   await expect(send).toHaveText("Send");
 }
 
-/** While a consent card is open: the chat comes first and the list of agents is open. */
+/** While a consent card is open: the window of the assistant and the cards of the shops are there. */
 async function expectWorkingLayout(page) {
   await expect.soft(page.locator("#ns-input")).toBeVisible();
-  await expect.soft(page.locator("#agents-panel")).toHaveAttribute("open", "");
-  const results = page.locator("#results");
-  if (await results.isVisible()) {
-    expect.soft(await top(page.locator("#assistant")), "the chat stays above the results while a consent card is open").toBeLessThan(await top(results));
-  }
+  await expect.soft(openCards(page).first().getByRole("button", { name: "Allow", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect.soft(page.locator("#asking-shops li")).toHaveCount(3);
+  await expect.soft(page.locator('#asking-shops li[data-asking="card"]')).toContainText("Waiting for you");
+  await expect.soft(page.locator("#results")).toBeHidden();
 }
 
 for (const width of WIDTHS) {
@@ -70,6 +68,7 @@ for (const width of WIDTHS) {
     await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
     await page.screenshot({ path: `${SHOTS}/results-layout-start-${width}.png` });
 
+    await page.getByText("What each answer means").click();
     const legend = page.locator("#state-legend");
     await expect(legend).toBeVisible();
     const items = legend.locator("[data-legend-state]");
@@ -83,9 +82,9 @@ for (const width of WIDTHS) {
     }
   });
 
-  test(`comparison page at ${width} px: after the answer the results come first, and the agents and the consent cards fold`, async ({ page }) => {
+  test(`comparison page at ${width} px: the window opens for the consent cards, and closes when the results are there`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await installStubModel(page, { product: "Sonar SX-200" });
+    await installStubModel(page, { product: "Sonar SX-200", assistantOpen: false });
     await page.goto("/");
     await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
 
@@ -102,10 +101,9 @@ for (const width of WIDTHS) {
     await expect.poll(() => page.evaluate(() => Math.round(document.querySelector("#results").getBoundingClientRect().top)), { timeout: 5_000 }).toBe(16);
     await page.screenshot({ path: `${SHOTS}/results-layout-answered-${width}.png` });
 
-    expect(await top(page.locator("#results")), "the results are above the chat").toBeLessThan(await top(page.locator("#assistant")));
-    expect(await top(page.locator("#results")), "the results are above the form").toBeLessThan(await top(page.locator("#request-form")));
-    await expect(page.locator("#agents-panel")).not.toHaveAttribute("open", "");
-    await expect(page.locator("#ns-input")).toBeVisible();
+    await expect(page.locator("#assistant")).toBeHidden();
+    await expect(page.locator("#asking")).toBeHidden();
+    await openAssistant(page);
     // Each answered consent card stays, as one line with its decision.
     const cards = page.locator("#agent-app .ns-consent:not(.ns-action-window)");
     await expect(cards).toHaveCount(3);
@@ -123,11 +121,10 @@ for (const width of WIDTHS) {
     await expect(page.locator("#ns-msgs .ns-msg.bot").last()).toHaveText("You are welcome.");
     await expect(page.locator("#ns-send")).toHaveText("Send");
     await expect(page.locator("#results-rows tr")).toHaveCount(3);
-    await expect.poll(async () => (await top(page.locator("#results"))) < (await top(page.locator("#assistant"))), { timeout: 5_000 }).toBe(true);
-    await expect(page.locator("#agents-panel")).not.toHaveAttribute("open", "");
 
-    // A new request: the chat comes first again while the assistant works. The consent cards
-    // of the first request stay folded.
+    // A new request: the cards of the shops take the place of the old results. The consent
+    // cards of the first request stay folded.
+    if (width <= 720) await page.locator("#assistant-close").click();
     await page.locator("#request-form").scrollIntoViewIfNeeded();
     await askFromForm(page, {
       product: "Halo H3",
@@ -137,47 +134,52 @@ for (const width of WIDTHS) {
       },
     });
     await expect(page.locator("#results-heading")).toContainText("Halo H3");
-    expect(await top(page.locator("#results"))).toBeLessThan(await top(page.locator("#assistant")));
+    // The visitor opened the window, so it stays open. The sheet of a phone covers the results, so
+    // it closes.
+    if (width <= 720) await expect(page.locator("#assistant")).toBeHidden();
+    else await expect(page.locator("#assistant")).toBeVisible();
   });
 }
 
-test("comparison page at 375 px: each row is a compact card with the state, the price and the date on one line", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 900 });
-  await installStubModel(page, { product: "Sonar SX-200" });
-  await page.goto("/");
-  await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
-  await askFromForm(page);
-  await expect(page.locator("#results-rows tr")).toHaveCount(3);
-  await page.locator("#results").screenshot({ path: `${SHOTS}/results-layout-cards-375.png` });
+for (const width of WIDTHS) {
+  test(`comparison page at ${width} px: each row is a card with the best match first`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installStubModel(page, { product: "Sonar SX-200", assistantOpen: false });
+    await page.goto("/");
+    await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
+    await askFromForm(page);
+    await expect(page.locator("#results-rows tr")).toHaveCount(3);
+    await page.locator("#results").screenshot({ path: `${SHOTS}/results-layout-cards-${width}.png` });
+    await expect(page.locator("#results-answer")).toHaveText("1 of 3 shops signed an offer");
 
-  const middle = async (locator) => {
-    const box = await locator.boundingBox();
-    return box.y + box.height / 2;
-  };
-  const volta = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
-  const stateMiddle = await middle(volta.locator('[data-cell="state"] .state-word'));
-  for (const name of ["price", "delivery"]) {
-    const cell = volta.locator(`[data-cell="${name}"]`);
-    await expect(cell).toBeVisible();
-    expect(Math.abs((await middle(cell)) - stateMiddle), `the ${name} is on the line of the state`).toBeLessThanOrEqual(2);
-  }
-  // The rows without an offer keep "—" in the cell text for the wide table, but the card
-  // does not show an empty line.
-  for (const origin of [NORTHBEAM, CORNER]) {
-    const row = page.locator(`#results-rows tr[data-shop="${origin}"]`);
-    await expect(row.locator('[data-cell="price"]')).toHaveText("—");
-    await expect(row.locator('[data-cell="price"]')).toBeHidden();
-    await expect(row.locator('[data-cell="delivery"]')).toBeHidden();
-  }
-  const dashes = await page.locator("#results-rows").evaluate((body) =>
-    [...body.querySelectorAll("td, th")].filter((el) => el.textContent.trim() === "—" && el.getClientRects().length > 0).length);
-  expect(dashes, "no visible cell holds only a dash").toBe(0);
-  // The card is shorter than the card with one line for each cell: the state, the price and
-  // the date take one line, not three.
-  const priceLeft = (await volta.locator('[data-cell="price"]').boundingBox()).x;
-  const stateLeft = (await volta.locator('[data-cell="state"]').boundingBox()).x;
-  expect(priceLeft, "the price is next to the state, not under it").toBeGreaterThan(stateLeft);
-});
+    const volta = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
+    await expect(page.locator("#results-rows tr").first()).toHaveAttribute("data-shop", VOLTA);
+    await expect(page.locator("#results-rows tr[data-best]")).toHaveCount(1);
+    await expect(volta).toHaveAttribute("data-best", "true");
+    // In the card, one fact is under the other.
+    let last = await top(volta.locator("th"));
+    for (const name of ["state", "delivery", "price", "reserve"]) {
+      const next = await top(volta.locator(`[data-cell="${name}"]`));
+      expect(next, `the place of ${name}`).toBeGreaterThan(last);
+      last = next;
+    }
+    // On a wide screen the cards are side by side, on a phone one under the other.
+    const [first, second] = await page.locator("#results-rows tr").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().x));
+    if (width > 720) expect(second).toBeGreaterThan(first);
+    else expect(second).toBe(first);
+
+    // The rows without an offer keep "—" in the text of the cell, but the card shows no empty line.
+    for (const origin of [NORTHBEAM, CORNER]) {
+      const row = page.locator(`#results-rows tr[data-shop="${origin}"]`);
+      await expect(row.locator('[data-cell="price"]')).toHaveText("—");
+      await expect(row.locator('[data-cell="price"]')).toBeHidden();
+      await expect(row.locator('[data-cell="delivery"]')).toBeHidden();
+    }
+    // Screen readers still get a table.
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
+    await expect(page.getByRole("rowheader", { name: "Volta Audio" })).toBeVisible();
+  });
+}
 
 test("the countdown uses the text font with numbers of one width", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

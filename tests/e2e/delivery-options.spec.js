@@ -68,7 +68,7 @@ async function roundOne(page, { script = {}, limits = {} } = {}) {
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   if (limits.deadline) await page.getByLabel("Needed by", { exact: true }).fill(limits.deadline);
   if (limits.maxPrice) await page.getByLabel("Maximum price, EUR").fill(limits.maxPrice);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await answerCards(page);
   await expect(page.locator("#results-rows tr")).toHaveCount(3);
   await expect(page.locator("#ns-send")).toHaveText("Send");
@@ -295,7 +295,7 @@ test("the round 2 button is hidden before the first table and disabled while a m
   await expect(button).toBeHidden();
   await page.getByLabel("Product").fill(PRODUCT);
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await answerCards(page);
   await expect(button).toBeVisible();
   // A double click sends one message only.
@@ -367,7 +367,7 @@ test("each round asks its own network of the signing shops", async ({ page }) =>
   }
 
   // The next request from the form is round 1 again.
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await answerCards(page);
   await expect(page.locator("#ns-send")).toHaveText("Send");
   expect((await shopTools(page)).slice(5).sort()).toEqual(["corner_gadget", "northbeam_electronics", "volta_audio"]);

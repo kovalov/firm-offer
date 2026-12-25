@@ -1,186 +1,207 @@
-/* The look of the Firm Offer page (Task 19).
-   One neutral ramp, one ink accent, a 4px grid. Each margin, padding, gap, line-height and
-   control height is a multiple of 4px. The type scale (size/line-height): 12/16, 14/20,
-   16/24, 20/28 (section headings, the lead text), 24/32 and 32/40 (the page heading).
-   The shop pages use the same scale. The three states of the table differ in
-   their words and in their mark, not only in color. System fonts only: the page loads
-   nothing from another origin. */
+/* The look of the Firm Offer pages.
+   A 4px grid: each margin, padding, gap, line-height and control height is a multiple of 4px.
+   The type scale (size/line-height): 14/20, 16/24, 20/28, 32/40 and 56/60 (the first heading).
+   Boxes have a radius of 24px, and controls are pills. Yellow is only for Search, blue for the
+   next step of the buyer, and the light tint for each other button.
+   The states of a shop differ in their words, in their mark and in the face of the seal, not only
+   in color. The font is on this origin: the page loads nothing from another one. */
+@font-face {
+  font-family: "DM Sans";
+  src: url("fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
 :root {
-  --bg: #f5f6f8;
+  --bg: #eef1f8;
   --card: #ffffff;
-  --raised: #eef0f4;
-  --line: rgba(17, 24, 39, 0.1);
-  --text: #111827;
-  --text-2: #4b5565;
-  --muted: #646d7e;
-  --accent: #1f47b8;
-  --accent-hover: #193a96;
-  --confirmed: #12703a;
-  --confirmed-bg: #eef8f1;
+  --raised: #e8ebfb;
+  --line: #d5dbea;
+  --line-strong: #7b86a0;
+  --text: #0d1b3e;
+  --text-2: #4a5570;
+  --muted: #4a5570;
+  --accent: #1f36d6;
+  --accent-hover: #1a2eb8;
+  --call: #ffd23f;
+  --confirmed: #0f6b37;
   --stock: #8a4b00;
-  --unconfirmed: #9b2c1f;
+  --unconfirmed: #a3210f;
+  --radius: 24px;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-body {
-  margin: 0;
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: var(--text);
-  background: var(--bg);
-  text-wrap: pretty;
-}
-h1, h2 { text-wrap: balance; }
-.site-header, main, .site-footer { max-width: 1280px; margin: 0 auto; padding: 0 32px; box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; font: 16px/24px "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
+button, input, select, textarea { font: inherit; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+:where(input, select, textarea, button, a, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.site-header, main, .site-footer { box-sizing: border-box; max-width: 1280px; margin: 0 auto; padding: 0 16px; }
+main h2, .site-footer h2 { margin: 0 0 16px; font-size: 20px; line-height: 28px; font-weight: 700; }
 
-/* Header: the name with its seal, and one sentence about the product. */
+/* The other pages: the name of the site or the seal, and one sentence about the page. */
 .site-header { padding-top: 40px; padding-bottom: 32px; }
-.site-header h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.01em; }
-.site-header h1 svg { flex: none; width: 32px; height: 32px; color: var(--accent); }
-.site-header p { max-width: 720px; margin: 12px 0 0; color: var(--text-2); font-size: 20px; line-height: 28px; }
-
-/* The other pages have the name of the site above their own heading. */
-.site-header .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; color: var(--text); font-size: 16px; line-height: 24px; font-weight: 600; }
-.brand svg { flex: none; width: 24px; height: 24px; color: var(--accent); }
+.site-header h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em; }
+.site-header p { max-width: 720px; margin: 12px 0 0; font-size: 20px; line-height: 28px; }
+.site-header .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 20px; line-height: 28px; font-weight: 700; }
 .brand a { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.site-header img { flex: none; display: block; }
 
-/* The first screen: the question of the buyer, and one example with its result. The visitor
-   sees what the product does before any click. */
-.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 48px; align-items: center; }
-.hero .hero-text > p:not(.brand) { font-size: 16px; line-height: 24px; }
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; }
-.hero-actions a, .story-live a { color: var(--accent); }
-#hero-try { height: 44px; padding: 0 20px; font-size: 16px; font-weight: 600; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; }
-#hero-try:hover:not(:disabled) { background: var(--accent-hover); }
-#hero-try:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
-.story { padding: 20px 24px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
-.story h2 { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; }
-.story ol { display: grid; margin: 0; padding: 0; list-style: none; }
-.story li { position: relative; display: grid; gap: 0 16px; padding: 0 0 16px 44px; }
-.story li::before { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 16px; line-height: 24px; font-weight: 700; }
-.story li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; border-left: 2px solid var(--line); }
-.story li[data-step="signed"]::before { content: "✓" / ""; background: var(--confirmed); }
-.story li[data-step="taken"]::before { content: "!" / ""; box-sizing: border-box; color: var(--stock); background: var(--card); border: 2px solid currentColor; font-size: 14px; line-height: 20px; }
-.story li[data-step="broken"]::before { content: "✕" / ""; background: var(--unconfirmed); }
-.story li[data-step="broken"] strong { color: var(--unconfirmed); }
-.story li strong { font-weight: 600; }
-.story li span { color: var(--text-2); font-size: 14px; line-height: 20px; }
-.site-header .story-live { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; line-height: 20px; }
-
-.layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
-/* The results take the full width under the form and the chat, so all seven columns fit. */
-#results { grid-column: 1 / -1; }
-main h2 { margin: 0 0 16px; font-size: 20px; line-height: 28px; font-weight: 600; }
-
-/* The request form. */
-section[aria-labelledby="request-heading"],
-#results,
-.assistant { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
-#request-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-#request-form label { display: grid; gap: 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-2); }
-#request-form label:first-of-type { grid-column: 1 / -1; }
-#request-form input, #request-form select {
-  line-height: 24px;
-  box-sizing: border-box; width: 100%; height: 44px; padding: 0 12px;
-  font: inherit; font-size: 16px; font-weight: 400; color: var(--text);
-  background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px;
-  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+/* The buttons. */
+.button, #results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #ledger-confirm, #ledger-cancel, #options-button {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 48px; padding: 8px 24px;
+  font-size: 16px; line-height: 24px; font-weight: 700; text-align: center; text-decoration: none; color: var(--accent);
+  background: var(--raised); border: 0; border-radius: var(--radius); cursor: pointer; transition: background-color 160ms var(--ease);
 }
-/* The native select draws its own arrow and moves its text to the right. A drawn arrow keeps
-   the text on the same edge as the text of the other fields. */
-#request-form select {
-  appearance: none; padding-right: 40px;
-  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%234b5565' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
-}
-/* Chrome adds 1px around the parts of a date. Without it the date starts on the same edge. */
-#request-form input::-webkit-datetime-edit, #request-form input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
-#request-form input:hover, #request-form select:hover { border-color: rgba(17, 24, 39, 0.35); }
-.private-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
+:is(.button, #ledger-record, #ledger-waiting-record, #ledger-cancel, #options-button):hover:not(:disabled) { background: #d9defa; }
+#results-table [data-action="reserve"], #ledger-confirm { color: #ffffff; background: var(--accent); }
+:is(#results-table [data-action="reserve"], #ledger-confirm):hover:not(:disabled) { background: var(--accent-hover); }
+:is(#results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #options-button):disabled { color: var(--muted); background: #dfe4ef; cursor: not-allowed; }
 
-button { font: inherit; }
-#request-form button, #ledger-confirm {
-  height: 44px; padding: 0 20px; font-size: 16px; font-weight: 600; color: #ffffff;
-  background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer;
-  transition: background-color 160ms var(--ease), transform 120ms var(--ease);
-}
-.request-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-#request-form #try-demo { color: var(--text); background: var(--card); border-color: rgba(17, 24, 39, 0.2); }
-#request-form #try-demo:hover:not(:disabled) { background: var(--raised); }
-#request-form #try-demo:disabled { color: var(--muted); }
-#request-form button:hover:not(:disabled), #ledger-confirm:hover { background: var(--accent-hover); }
-#request-form button:active:not(:disabled), #ledger-confirm:active { transform: scale(0.98); }
-#request-form button:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
-.notice { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--stock); font-size: 14px; line-height: 20px; }
-#chat-limit-notice { margin-top: 12px; }
-:where(input, select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The first screen of the comparison page: the question of the buyer and one search. */
+.site-header.hero { width: calc(100% - 32px); max-width: 1248px; margin-top: 16px; padding: 16px 32px 40px; color: #ffffff; background: var(--accent); border-radius: var(--radius); }
+.hero :focus-visible { outline-color: var(--call); }
+.hero-nav { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.hero-nav .brand { margin: 0; }
+.hero-nav ul { display: flex; gap: 0 24px; margin: 0; padding: 0; list-style: none; }
+.hero-nav a { display: block; padding: 12px 0; color: #ffffff; text-decoration: none; }
+.hero-nav a:hover { text-decoration: underline; }
+.hero-text { max-width: 720px; margin: 0 auto; padding-top: 32px; text-align: center; }
+.hero h1 { display: block; font-size: 56px; line-height: 60px; }
+.hero .hero-text > p { margin-top: 8px; }
+.search { display: flex; gap: 8px; margin: 24px 0 16px; padding: 8px; background: var(--card); border-radius: 32px; }
+.search-product { flex: 1; min-width: 0; }
+.search input { box-sizing: border-box; width: 100%; height: 48px; padding: 0 16px; font-size: 20px; line-height: 28px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius); }
+.search :focus-visible { outline-color: var(--accent); outline-offset: 0; }
+.search button { min-height: 48px; padding: 0 24px; font-weight: 700; color: var(--text); background: var(--call); border: 0; border-radius: var(--radius); cursor: pointer; }
+.search button:hover:not(:disabled) { background: #ffdc66; }
+.search button:disabled { color: var(--muted); background: #dfe4ef; cursor: progress; }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.chips label { display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 14px; line-height: 20px; background: var(--accent-hover); border-radius: var(--radius); }
+.chips label:first-child { text-transform: capitalize; }
+.chips :is(input, select) { box-sizing: border-box; height: 44px; padding: 0; font-size: 14px; line-height: 20px; font-weight: 700; color: #ffffff; color-scheme: dark; background: transparent; border: 0; border-radius: 8px; }
+.chips option { color: var(--text); background: var(--card); }
+.chips input[type="number"] { width: 60px; }
+.chips input::placeholder { color: #ffffff; opacity: 1; }
+.site-header .private-note { max-width: none; margin: 16px 0 0; font-size: 14px; line-height: 20px; }
+.notice, .site-header .notice { max-width: none; margin: 16px 0 0; padding: 12px 16px; font-size: 14px; line-height: 20px; text-align: left; color: var(--stock); background: #fff8e6; border: 1px solid #f0c36d; border-radius: 16px; }
 
-/* The results: one card under the form. */
-#results-heading { margin-bottom: 4px; }
-#results-status { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 20px; }
-/* The table and the explanation reach 12px into the padding of the card, and their cells
-   have 12px of padding. So the text of the cells starts on the same edge as the heading,
-   and the background of a confirmed row has room around its text. */
-#results-table { width: calc(100% + 24px); margin: 0 -12px; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
-#results-table th, #results-table td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-#results-table thead th { padding-top: 0; color: var(--muted); font-weight: 500; font-size: 12px; line-height: 16px; }
-#results-table tbody th { font-weight: 600; }
-#results-table tbody tr:last-child > * { border-bottom: 0; }
-#results-table tr[data-state="confirmed"] { background: var(--confirmed-bg); }
-#results-table [data-cell="price"] { font-weight: 600; white-space: nowrap; }
-#results-table [data-cell="delivery"] { white-space: nowrap; }
-#results-table [data-cell="note"] { color: var(--text-2); min-width: 160px; }
-#results-table [data-cell="ledger"] { color: var(--text-2); }
+/* The sections under the search. */
+.shop-line { margin: 24px 0 0; text-align: center; }
+main[data-phase] .shop-line { display: none; }
+#how, #record { margin-top: 64px; }
+#asking, #results { margin-top: 32px; scroll-margin-top: 16px; }
+:is(#asking, #how, #record) h2 { margin: 0 0 24px; font-size: 32px; line-height: 40px; letter-spacing: -0.02em; }
+main h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-bottom: 24px; }
+.section-head h2 { margin: 0 !important; }
+.section-head .button { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.how-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.how-steps li { position: relative; padding-left: 32px; counter-increment: step; }
+.how-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; font-size: 20px; line-height: 28px; font-weight: 700; color: var(--accent); }
+.how-steps p { margin: 0; }
+.how-more { margin-top: 16px; }
+:is(.how-more, .ledger-why) > summary { display: inline-block; padding: 12px 0; color: var(--accent); cursor: pointer; }
+.how-more > summary { list-style: none; }
+.how-more > summary::-webkit-details-marker { display: none; }
+.how-more > summary::after { content: " ▸" / ""; }
+.how-more[open] > summary::after { content: " ▾" / ""; }
+#state-legend { display: grid; gap: 8px; max-width: 880px; margin: 4px 0 0; padding: 0; list-style: none; }
+#state-legend .state-word { margin-right: 4px; font-weight: 700; }
+.rogue-switch { margin: 4px 0 0; }
+.record-card { padding: 8px 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+#record-shops { margin: 0; padding: 0; list-style: none; }
+#record-shops li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.story { display: flex; align-items: center; gap: 16px; padding: 16px 0; }
+.story img { flex: none; }
+.story > div { flex: 1; }
+.story h3 { font-size: 16px; line-height: 24px; }
+.story p { margin: 0; }
+.story-live { margin: 16px 0 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
+
+/* One card for each shop: first while the assistant asks (#asking), then with its answer. The table
+   of the answers keeps its roles, and each row is a card at each width. */
+#asking-shops, #results-table tbody { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; }
+#asking-shops { margin: 0; padding: 0; list-style: none; }
+#asking-shops li, #results-table tbody tr { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+#asking-shops h3, #results-table tbody th { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 16px; font-size: 20px; line-height: 28px; font-weight: 700; text-align: left; }
+:is(#asking-shops h3, #results-table tbody th)::before { content: ""; flex: none; width: 48px; height: 48px; background: url("seals/sleep.svg") center / contain no-repeat; }
+#asking-shops [data-seal="wait"] h3::before { background-image: url("seals/wait.svg"); }
+#asking-shops strong { font-size: 20px; line-height: 28px; }
+#asking-shops [data-seal="sleep"] strong { color: var(--text-2); }
+#asking-shops p { margin: 4px 0 0; }
+/* The old answers do not stay under the cards of a new request. */
+#asking:not([hidden]) ~ #results { display: none; }
+
+.results-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 4px 24px; }
+.results-answer { margin: 0; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em; }
+.results-demo, #results-status { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
+#results-heading { margin: 4px 0 0; font-size: 16px; line-height: 24px; font-weight: 400; }
+#results-status { margin-bottom: 24px; }
+#results-table, #results-table :is(tbody th, td) { display: block; }
+#results-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#results-table :is(tbody th, td) { padding: 0; overflow-wrap: anywhere; }
+#results-table tbody th { display: flex; }
+#results-table tr[data-best] th { display: grid; grid-template-columns: auto 1fr auto; }
+#results-table tr[data-best] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#results-table tr[data-best] th::after { content: "Best match"; padding: 4px 12px; font-size: 14px; line-height: 20px; white-space: nowrap; color: #ffffff; background: var(--accent); border-radius: var(--radius); }
+#results-table tr[data-state="confirmed"] th::before { background-image: url("seals/happy.svg"); }
+#results-table :is(tr[data-state="out_of_stock"], tr[data-filter]) th::before { background-image: url("seals/sorry.svg"); }
+#results-table tr[data-state="unconfirmed"] th::before { background-image: url("seals/none.svg"); }
+#results-table :is([data-reason="expired"], [data-reason="not_asked"], [data-reason="consent_declined"]) th::before { background-image: url("seals/sleep.svg"); }
+#results-table tr[data-refused] th::before { background-image: url("seals/broken.svg"); }
+#results-table td[data-empty] { display: none; }
+#results-table [data-cell="state"] { font-size: 16px; line-height: 24px; font-weight: 700; }
+#results-table tr:not([data-state="confirmed"]) [data-cell="state"] { font-size: 20px; line-height: 28px; }
+#results-table [data-cell="delivery"] { order: 1; margin-top: 4px; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em; }
+#results-table [data-cell="delivery"]::before { content: "Arrives "; }
+#results-table [data-cell="price"] { order: 2; margin-top: 4px; font-size: 20px; line-height: 28px; font-weight: 700; }
+#results-table [data-cell="note"] { order: 3; margin-top: 4px; }
+#results-table [data-cell="ledger"] { order: 4; margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--text-2); }
+#results-table [data-cell="ledger"]:not(:empty)::before { content: "Record: "; }
+#results-table [data-cell="reserve"] { order: 5; margin-top: auto; padding-top: 16px; }
+#results-table [data-cell="reserve"]:empty { display: none; }
+#results-table [data-action="reserve"] { width: 100%; }
+#results-table tr[data-refused] :is([data-cell="delivery"], [data-cell="price"]) { font-size: 16px; line-height: 24px; font-weight: 400; letter-spacing: 0; color: var(--text-2); }
+#results-table tr[data-refused] [data-cell="delivery"]::before { content: "The shop promised "; }
 
 /* The state: a mark and a word. The mark repeats the word, so the state does not depend on
-   color. Screen readers read only the word. */
-#results-table [data-cell="state"] { font-weight: 600; white-space: nowrap; }
+   color. Screen readers read only the word. The legend uses the same marks. */
 :is(#results-table [data-cell="state"], #state-legend) .state-word { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
-:is(#results-table [data-cell="state"], #state-legend) .state-word::before {
-  display: inline-grid; place-items: center; box-sizing: border-box; flex: none;
-  width: 16px; height: 16px;
-  border-radius: 50%; font-size: 12px; line-height: 1; font-weight: 700;
-}
-/* The legend before the first request uses the same marks and colors. */
-:is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"] .state-word) { color: var(--confirmed); }
-:is(#results-table tr[data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"]) .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); }
-/* A signed offer, then a signed refusal of the shop: no green row and no check mark. */
-#results-table tr[data-refused] { background: none; }
-#results-table tr[data-refused] [data-cell="state"] { color: var(--stock); white-space: normal; }
-#results-table tr[data-refused] [data-cell="state"] .state-word::before { content: "✕" / ""; color: inherit; background: none; border: 1.5px solid currentColor; }
-:is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"] .state-word) { color: var(--stock); }
-:is(#results-table tr[data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"]) .state-word::before { content: "✕" / ""; border: 1.5px solid currentColor; }
-:is(#results-table tr[data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"] .state-word) { color: var(--unconfirmed); }
-:is(#results-table tr[data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"]) .state-word::before { content: "?" / ""; border: 1.5px dashed currentColor; }
+:is(#results-table [data-cell="state"], #state-legend) .state-word::before { display: inline-grid; place-items: center; box-sizing: border-box; flex: none; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; font-size: 14px; line-height: 16px; font-weight: 700; }
+:is(#results-table [data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"] .state-word) { color: var(--confirmed); }
+:is(#results-table [data-state="confirmed"] [data-cell="state"], #state-legend [data-legend-state="confirmed"]) .state-word::before { content: "✓" / ""; color: #ffffff; background: var(--confirmed); border-color: var(--confirmed); }
+:is(#results-table [data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"] .state-word) { color: var(--stock); }
+:is(#results-table [data-state="out_of_stock"] [data-cell="state"], #state-legend [data-legend-state="out_of_stock"]) .state-word::before { content: "✕" / ""; }
+:is(#results-table [data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"] .state-word) { color: var(--unconfirmed); }
+:is(#results-table [data-state="unconfirmed"] [data-cell="state"], #state-legend [data-legend-state="unconfirmed"]) .state-word::before { content: "?" / ""; border-style: dashed; }
+/* A signed offer, then a signed refusal of the shop: no green word and no check mark. */
+#results-table tr[data-refused] [data-cell="state"] { color: var(--unconfirmed); }
+#results-table tr[data-refused] [data-cell="state"] .state-word::before { content: "✕" / ""; color: inherit; background: none; border-color: currentColor; }
 
-/* The legend of the three states, under the form. */
-.state-legend { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.state-legend h3 { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; }
-#state-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 14px; line-height: 20px; }
-#state-legend .state-word { margin-right: 4px; font-weight: 600; }
-
-/* The rogue shop demo (rogue-demo.js): the switch under the legend, the notice above the page
-   and the text that the shop sent, under the explanation. */
-.rogue-switch { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; line-height: 20px; }
-.rogue-switch a, #rogue-demo a { color: var(--accent); }
-#rogue-demo { margin: 0 0 24px; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 8px; background: #fff8e6; color: var(--text); font-size: 14px; line-height: 20px; }
+/* The rogue shop demo (rogue-demo.js): the notice above the page and the text that the shop sent. */
+#rogue-demo { margin: 16px 0 24px; padding: 12px 16px; border: 1px solid #f0c36d; border-radius: 16px; background: #fff8e6; color: var(--text); font-size: 14px; line-height: 20px; }
 #rogue-demo p { margin: 0; }
 #rogue-sent { margin: 16px 0 0; font-size: 14px; line-height: 20px; }
 #rogue-sent > summary { color: var(--text-2); cursor: pointer; }
-#rogue-sent pre { margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 12px/16px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#rogue-sent pre { margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 14px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* "Signature verified" in the note of a confirmed row, under the countdown: plain text
    with a check mark, no container. It opens to the terms that the shop signed and the key that passed the
    check. The details text wraps; a long fingerprint breaks anywhere, so a 375px card does
    not grow wider than the screen. */
 .trust-badge { margin-top: 4px; font-weight: 400; color: var(--text-2); }
-.trust-badge > summary { display: inline-flex; vertical-align: top; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--confirmed); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.trust-badge > summary { display: inline-flex; vertical-align: top; align-items: center; gap: 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--confirmed); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
 .trust-badge > summary::-webkit-details-marker { display: none; }
 .trust-badge > summary::before { content: "✓" / ""; font-weight: 700; }
 .trust-badge > summary::after { content: "▸" / ""; color: var(--muted); }
 .trust-badge[open] > summary::after { content: "▾" / ""; }
 .trust-badge > summary:hover { text-decoration-color: currentColor; }
 .trust-badge > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.trust-badge dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-size: 12px; line-height: 16px; }
+.trust-badge dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; font-size: 14px; line-height: 20px; }
 .trust-badge dt { color: var(--muted); }
 .trust-badge dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .trust-badge [data-field="thumbprint"], .trust-badge [data-field="kid"] { font-family: var(--mono); }
@@ -190,47 +211,33 @@ button { font: inherit; }
 /* The ledger cell: the counts link to the promise record of the shop. Under the table, one
    "How outcomes are set" opens to the rules of the counts. */
 .ledger-count { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
-.ledger-demo { display: block; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; line-height: 16px; }
+.ledger-demo { display: block; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 14px; line-height: 20px; }
 .ledger-count:hover { text-decoration-color: currentColor; }
-.ledger-why > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
+.ledger-why > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--accent); cursor: pointer; list-style: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
 .ledger-why > summary::-webkit-details-marker { display: none; }
 .ledger-why > summary::after { content: "▸" / ""; color: var(--muted); }
 .ledger-why[open] > summary::after { content: "▾" / ""; }
 .ledger-why > summary:hover { text-decoration-color: currentColor; }
 .ledger-why > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.ledger-why ul { display: grid; gap: 4px; max-width: 640px; margin: 8px 0 0; padding: 0 0 0 16px; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.ledger-why ul { display: grid; gap: 4px; max-width: 640px; margin: 8px 0 0; padding: 0 0 0 16px; color: var(--text-2); font-size: 14px; line-height: 20px; }
 
-/* The signed item or city, when the heading does not say it. */
-.signed-for { display: block; }
+/* The signed item or city, when the heading does not say it, and the days before the date. */
+.signed-for, .days-early { display: block; }
 
-/* The time left on a confirmed offer. */
-/* 20px, as the other cells of the row, so the countdown sits on the row's text line. The
-   text font with numbers of one width: the seconds change without a jump of the text. */
-.expiry { display: block; color: var(--text-2); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+/* The time left on a confirmed offer: numbers of one width, so the text does not jump. */
+.expiry { display: block; color: var(--text-2); font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .expiry[data-expired="true"] { color: var(--unconfirmed); }
+.delivery-link { display: block; margin-top: 4px; font-size: 14px; line-height: 20px; }
+.reserve-note { display: block; margin-top: 8px; color: var(--text-2); font-size: 14px; line-height: 20px; }
 
-#results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #ledger-cancel, #options-button {
-  height: 36px; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text);
-  background: var(--card); border: 1px solid rgba(17, 24, 39, 0.2); border-radius: 8px; cursor: pointer;
-  transition: background-color 160ms var(--ease), transform 120ms var(--ease);
-}
-#results-table [data-action="reserve"]:hover:not(:disabled), #ledger-record:hover:not(:disabled), #ledger-waiting-record:hover:not(:disabled), #ledger-cancel:hover, #options-button:hover:not(:disabled) { background: var(--raised); }
-#results-table [data-action="reserve"]:active:not(:disabled), #ledger-record:active:not(:disabled), #ledger-waiting-record:active:not(:disabled), #options-button:active:not(:disabled) { transform: scale(0.98); }
-:is(#results-table [data-action="reserve"], #ledger-record, #ledger-waiting-record, #options-button):disabled { color: var(--muted); cursor: not-allowed; }
-/* The button is 36px high. 4px above and below it give the 44px of a row with one line of
-   text, so the button does not make its row taller and stays centered on the line. */
-#results-table td[data-cell="reserve"] { padding-top: 4px; padding-bottom: 4px; }
-.delivery-link { display: block; margin-top: 4px; color: var(--accent); font-size: 12px; line-height: 16px; }
-.reserve-note { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 16px; }
-
-#results-explanation { margin: 16px -12px 0; padding: 12px; color: var(--text-2); font-size: 14px; line-height: 20px; background: var(--raised); border-radius: 8px; }
+#results-explanation { margin: 16px 0 0; padding: 16px 24px; background: var(--raised); border-radius: var(--radius); }
 
 /* Round 2: the button that asks the signing shops for delivery options, and its note.
    The note shows only with the button. */
 #options-panel { display: grid; gap: 4px; justify-items: start; margin-top: 16px; }
 #options-button[hidden] + .options-note { display: none; }
-.options-note { margin: 0; max-width: 640px; color: var(--text-2); font-size: 12px; line-height: 16px; }
-.option-choice { display: block; color: var(--text-2); font-size: 12px; line-height: 16px; }
+.options-note { margin: 0; max-width: 640px; color: var(--text-2); font-size: 14px; line-height: 20px; }
+.option-choice { display: block; color: var(--text-2); font-size: 14px; line-height: 20px; }
 .option-list { display: inline; }
 .option-list > summary { display: inline; color: var(--accent); cursor: pointer; list-style: none; }
 .option-list > summary::-webkit-details-marker { display: none; }
@@ -239,16 +246,16 @@ button { font: inherit; }
 .option-list > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .option-list ul { margin: 4px 0 0; padding: 0 0 0 16px; }
 
-/* The ledger: a button, its status and the note about demo data. */
-/* The line above the ledger button is as wide as the table rows and the explanation. */
-#ledger-panel { display: grid; gap: 8px; justify-items: start; margin: 24px -12px 0; padding: 16px 12px 0; border-top: 1px solid var(--line); }
-#ledger-status { margin: 0; font-size: 14px; line-height: 20px; }
+/* The ledger: a button, its status and the rules of the outcomes. */
+#ledger-panel { display: grid; gap: 4px; justify-items: start; margin-top: 16px; }
+:is(#options-button, #ledger-record):not(:disabled) { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+#ledger-status { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
 #ledger-status:empty { display: none; }
 /* The answers that wait outside the table, above the form. */
 .ledger-waiting:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 24px; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .ledger-waiting p { margin: 0; font-size: 14px; line-height: 20px; }
 #ledger-waiting-status:empty { display: none; }
-.ledger-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.ledger-note { max-width: 880px; margin: 0; color: var(--text-2); font-size: 14px; line-height: 20px; }
 
 #ledger-dialog {
   box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px);
@@ -260,95 +267,112 @@ button { font: inherit; }
 #ledger-dialog > p { margin: 0 0 12px; color: var(--text-2); font-size: 14px; line-height: 20px; }
 #ledger-dialog-list { margin: 0 0 16px; padding: 0; list-style: none; display: grid; gap: 12px; }
 #ledger-dialog-list > li { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
-#ledger-dialog-list [data-field="shop_origin"] { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+#ledger-dialog-list [data-field="shop_origin"] { color: var(--muted); font-family: var(--mono); font-size: 14px; }
 #ledger-dialog-list dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
 #ledger-dialog-list dt { color: var(--muted); }
 #ledger-dialog-list dd { margin: 0; }
 .ledger-dialog-actions { display: flex; gap: 8px; margin-top: 16px; }
 #ledger-dialog .ledger-dialog-actions button { height: 44px; }
 
-/* The assistant: the chat stays visible next to the form, so the consent cards are in view.
-   The runtime reads these variables. White text on --ns-primary has 7:1 contrast. */
-.assistant { margin-top: 0; }
-.assistant-note { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 20px; }
-#assistant-status { margin: 0 0 12px; color: var(--text-2); font-size: 14px; line-height: 20px; }
+/* The window of the assistant (assistant-window.js). The runtime reads the variables. White text on
+   --ns-primary has 8:1 contrast. */
+.assistant-open {
+  position: fixed; right: 24px; bottom: 24px; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 20px 8px 8px;
+  font-weight: 700; color: var(--text); background: var(--card); border: 0; border-radius: 32px;
+  box-shadow: 0 0 0 1px var(--line), 0 4px 16px rgba(13, 27, 62, 0.16); cursor: pointer; transition: transform 200ms var(--ease);
+}
+.assistant-open:hover { background: #fff5d1; }
+.assistant {
+  position: fixed; right: 24px; bottom: 24px; z-index: 11; display: flex; flex-direction: column; box-sizing: border-box; width: 400px; height: min(640px, calc(100dvh - 48px));
+  margin: 0; padding: 16px; overflow-y: auto; overscroll-behavior: contain; background: var(--raised); border: 1px solid #cdd4ee; border-radius: var(--radius); box-shadow: 0 16px 48px rgba(13, 27, 62, 0.24);
+}
+.assistant:focus-visible { outline: 3px solid var(--accent); }
+.assistant-head { flex: none; display: flex; align-items: center; gap: 8px; }
+.assistant-head h2 { flex: 1; margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+#assistant-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--accent); background: var(--card); border: 0; border-radius: var(--radius); cursor: pointer; }
+.assistant-note, #assistant-status { flex: none; margin: 4px 0 8px; font-size: 14px; line-height: 20px; color: var(--text-2); }
+#assistant-status[data-ready] { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.assistant-note { margin: 4px 0 0; }
 #agent-app {
-  --ns-bg: #ffffff;
+  --ns-font: "DM Sans", system-ui, sans-serif;
+  --ns-bg: var(--raised);
   --ns-fg: var(--text);
   --ns-primary: var(--accent);
   --ns-accent: var(--accent);
-  --ns-border: rgba(17, 24, 39, 0.14);
-  --ns-panelbg: #ffffff;
-  --ns-msgbg: var(--raised);
-  --ns-muted: var(--muted);
+  --ns-border: var(--line);
+  --ns-panelbg: var(--card);
+  --ns-msgbg: var(--card);
+  --ns-muted: var(--text-2);
+  --ns-radius: 16px;
 }
-#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 560px; }
-
-/* The list of agents folds into this disclosure after the answer (results-layout.js). Its
-   summary takes the place of the runtime's own heading. */
-#agents-panel { margin-top: 12px; }
-#agents-panel > summary { padding: 8px 12px; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+#agent-app { flex: 1 0 auto; display: flex; flex-direction: column; }
+/* The chat takes the free height of the window. Under it: what the site can do, the model and the
+   agents. When one of these opens, the window scrolls. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] { flex: 1 0 320px; display: flex; flex-direction: column; min-height: 0; height: 320px; }
+#agent-app .ns-chat { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+#agent-app .ns-msgs { min-height: 0; padding: 8px 0; }
+#agent-app .ns-action-status { order: 1; }
+#agent-app .ns-inputbar { flex-wrap: nowrap; padding: 8px 0; }
+#agent-app .ns-inputbar input { flex: 1 1 0; }
+#agent-app #ns-newchat { position: absolute; top: 16px; right: 68px; padding: 8px 12px; font-weight: 400; border: 0 !important; }
+#agent-app > [data-ns-slot="header"] { order: 1; }
+#agent-app .ns-header { padding: 4px 0; border: 0; }
+#agent-app .ns-title { display: none; }
+#agent-app .ns-llmbadge { margin-left: 0; }
+#agent-app > :is(#agents-panel, [data-ns-slot="settings"]) { order: 2; }
+#agent-app .ns-inputbar input { min-height: 44px; box-sizing: border-box; padding: 8px 16px; font-size: 16px; border-color: var(--line-strong); border-radius: 24px; }
+#agent-app .ns-inputbar button { min-height: 44px; border-radius: 24px; }
+#agent-app .ns-consent { max-width: 100%; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); }
+#agent-app .ns-consent-actions button { min-height: 44px; border-radius: 24px; }
+#agent-app .ns-consent-actions button.ghost { color: var(--accent); background: var(--raised); border-color: transparent; }
+#agents-panel > summary { padding: 8px 0; color: var(--text-2); font-size: 14px; line-height: 20px; cursor: pointer; }
 #agents-panel .ns-agents > h3 { display: none; }
 
-/* After the answer the results come first, above the form and the chat. The page scrolls to
-   them and keeps 16px above the card. */
-.layout[data-phase="answered"] #results { order: -1; }
-#results { scroll-margin-top: 16px; }
 /* Each answered consent card becomes short: the question and the decision. The cards stay in
    the chat as the record of what the buyer allowed. The window card of a reservation keeps
    its look. */
-#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; max-width: 100%; }
+#agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-done { flex: none; }
 #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) :is(.ns-consent-sub, .ns-consent-req) { display: none; }
 #agent-app .ns-consent:not(.ns-action-window):has(.ns-consent-done) .ns-consent-title { margin: 0; }
 
-.site-footer { padding-top: 40px; padding-bottom: 40px; color: var(--muted); font-size: 14px; line-height: 20px; }
-.site-footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
-.site-footer li a { display: inline-block; padding: 4px 0; }
-.site-footer a { color: var(--accent); }
+.site-footer { margin-top: 64px; padding-bottom: 32px; }
+.site-footer nav { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 32px; padding: 32px 160px 0 0; border-top: 1px solid var(--line); }
+.site-footer h2 { margin: 0; }
+.site-footer p { margin: 0; }
+.site-footer ul { margin: 0; padding: 0; list-style: none; }
+.site-footer li a { display: inline-block; padding: 12px 0; }
 
 @media (max-width: 1024px) {
-  .hero { grid-template-columns: minmax(0, 1fr); }
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  #asking-shops, #results-table tbody { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  :is(#asking-shops, #results-table tbody) > :first-child { grid-column: 1 / -1; }
 }
 
-/* On a phone each row of the table becomes a card, and each cell shows its column name. */
 @media (max-width: 720px) {
-  .site-header, main, .site-footer { padding-left: 16px; padding-right: 16px; }
   .site-header { padding-top: 24px; padding-bottom: 24px; }
-  .site-header h1 { font-size: 24px; line-height: 32px; }
-  .site-header p { font-size: 16px; line-height: 24px; }
-  .layout { gap: 24px; }
-  section[aria-labelledby="request-heading"], #results, .assistant { padding: 16px; border-radius: 12px; }
-  #request-form { grid-template-columns: 1fr; }
-  #request-form button { flex: 1 1 100%; }
-  #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 520px; }
-
-  #results-table, #results-table tbody, #results-table tr, #results-table th, #results-table td { display: block; }
-  #results-table { width: 100%; margin: 0; }
-  #results-explanation, #ledger-panel { margin-left: 0; margin-right: 0; }
-  #ledger-panel { padding-left: 0; padding-right: 0; }
-  #results-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  #results-table tbody { display: grid; gap: 12px; }
-  /* A compact card: the shop name, then the state, the price and the delivery date on one
-     line, then the note, the ledger count and the Reserve button. The price and the date
-     of a row without an offer are not shown: the card has no empty line. */
-  #results-table tbody tr {
-    display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 4px 12px;
-    padding: 12px; border: 1px solid var(--line); border-radius: 8px;
-  }
-  #results-table tbody tr > *, #results-table tbody tr:last-child > * { grid-column: 1 / -1; padding: 0; border-bottom: 0; }
-  #results-table tbody th { font-size: 16px; line-height: 24px; }
-  #results-table tbody tr > [data-cell="state"] { grid-column: 1; }
-  #results-table tbody tr > [data-cell="price"] { grid-column: 2; }
-  #results-table tbody tr > [data-cell="delivery"] { grid-column: 3; }
-  #results-table tbody td[data-empty] { display: none; }
-  #results-table tbody td[data-cell="note"] { min-width: 0; }
-  /* The ledger count says what it counts. */
-  #results-table tbody td[data-cell="ledger"]::before { content: attr(data-label) ": "; color: var(--muted); }
-  #results-table tbody td[data-cell="ledger"]:empty::before { content: none; }
-  #results-table tbody td[data-cell="reserve"] { margin-top: 4px; padding: 0; }
-  #results-table tbody td[data-cell="reserve"]:empty { display: none; }
-  #results-table tbody tr:not([data-state="confirmed"]) > [data-cell="ledger"] { border-bottom: 0; }
+  .site-header.hero { padding: 16px 16px 24px; }
+  .hero-nav li + li { display: none; }
+  .hero-text { padding-top: 24px; }
+  .hero h1 { font-size: 32px; line-height: 40px; }
+  .search input { padding: 0 8px; }
+  #how, #record, .site-footer { margin-top: 48px; }
+  .how-steps, #asking-shops, #results-table tbody { grid-template-columns: minmax(0, 1fr); }
+  .how-steps { gap: 16px; }
+  #asking-shops, #results-table tbody { gap: 8px; }
+  #asking-shops li, #results-table tbody tr { padding: 16px; }
+  #asking-shops h3, #results-table tbody th { margin-bottom: 8px; }
+  .record-card { padding: 0 16px; }
+  .story { flex-wrap: wrap; }
+  .story > div { flex: 1 1 200px; }
+  .story .button { margin-left: 64px; }
+  .site-footer { padding-bottom: 96px; }
+  .site-footer nav { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 24px 0 0; }
+  #shops { grid-column: 1 / -1; }
+  .assistant-open { right: 16px; bottom: 16px; }
+  .assistant-open[data-away="true"]:not(:focus-visible) { transform: translateY(96px); }
+  /* A sheet at the bottom: the cards of the shops stay in view above it. */
+  .assistant { left: 0; right: 0; bottom: 0; width: auto; height: min(560px, 72dvh); border-radius: 24px 24px 0 0; }
+  #agent-app.ns-composed-app [data-ns-slot="chat"] { flex-basis: 280px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -39,14 +39,14 @@ Each shop gets one of three states:
 
 Short on time? The [two-minute tour](https://firm-offer.pages.dev/judges) gives the shortest path through the site.
 
-Short way: click "Ask three shops now" at the top of the page, or "Try it in 60 seconds" under the form. The page sends a request for Sonar SX-200 to Kyiv. Continue with step 5. The steps in full:
+Short way: open the page and click "Search". The form already has Sonar SX-200 and Kyiv. Continue with step 5. The steps in full:
 
 1. Open https://firm-offer.pages.dev.
 2. Type a product, for example `Sonar SX-200` or `Halo H3`. Select a delivery city.
 3. Optional: set "Needed by" and "Maximum price, EUR". These two values stay on the page. The shops and the model do not get them. Do not write a limit in the product field or in the chat, because that text goes to the model.
-4. Click "Find firm offers".
-5. The assistant shows one consent card for each shop. Click "Allow" or "Decline" on each card.
-6. Read the table. `Sonar SX-200` usually shows all three states. Volta Audio: Confirmed. Northbeam Electronics: Out of stock, with an alternative. Corner Gadget: Not confirmed.
+4. Click "Search".
+5. The window of the assistant opens at the bottom right, and shows one consent card for each shop. Click "Allow" or "Decline" on each card.
+6. Read the answers: one card for each shop, the best match first. `Sonar SX-200` usually shows all three states. Volta Audio: Confirmed. Northbeam Electronics: Out of stock, with an alternative. Corner Gadget: Not confirmed.
 7. Optional: click "Record promises in the ledger". The page shows what it will record. Click "Record" to write it.
 8. Optional: click "Reserve" on a confirmed row. The shop opens its own window. You confirm or cancel the reservation there.
 
@@ -54,14 +54,16 @@ One request takes about 25 to 30 seconds after the consent cards. The small mode
 
 To see a signature check without the comparison, open https://firm-offer.pages.dev/verify.html and click "Get a new signed offer to try". Then try to forge the offer.
 
-A link can fill the form: `https://firm-offer.pages.dev/?product=Echo+Mini&city=Kyiv`. It sends nothing before you click "Find firm offers".
+A link can fill the form: `https://firm-offer.pages.dev/?product=Echo+Mini&city=Kyiv`. It sends nothing before you click "Search".
+
+To talk to the assistant in your own words, click "Ask" at the bottom right.
 
 ### Try a rogue shop
 
 In this demo, Corner Gadget lies to the AI model. It also forges an offer.
 
-1. Open https://firm-offer.pages.dev/?rogue=1, or click "Turn on the rogue shop demo" under the form. A notice at the top of the page shows that the demo is on.
-2. Click "Try it in 60 seconds" and allow the three shops.
+1. Open https://firm-offer.pages.dev/?rogue=1, or click "Turn on the rogue shop demo" under "How it works". A notice at the top of the page shows that the demo is on.
+2. Click "Search" and allow the three shops.
 3. Read the row of Corner Gadget. It stays "Not confirmed", with the reason "The shop sent a signed offer, but the page found no public key of the shop to check it." Volta Audio stays "Confirmed".
 4. Read "Demo: what Corner Gadget sent to the AI model in this request" under the table.
 
@@ -85,7 +87,7 @@ You can be the shop owner and two buyers, and get a signed "broken" promise. All
 
 1. Open https://voltaudio-shop.pages.dev. In "Shop owner (demo)", click "1 unit". Echo Mini now has one unit that a buyer can reserve.
 2. Open https://firm-offer.pages.dev/?product=Echo+Mini&city=Kyiv in two tabs of the same browser.
-3. In each tab, click "Find firm offers". Click "Allow" for Volta Audio and "Decline" for the two other shops, because only Volta Audio sells this item. Both tabs show "Confirmed", because an offer does not hold the item.
+3. In each tab, click "Search". Click "Allow" for Volta Audio and "Decline" for the two other shops, because only Volta Audio sells this item. Both tabs show "Confirmed", because an offer does not hold the item.
 4. In each tab, click "Record promises in the ledger", then "Record".
 5. In the first tab, click "Reserve" and confirm in the shop's window. The ledger gets `kept`.
 6. In the second tab, do the same. The shop signs a refusal, and the ledger gets `broken`.

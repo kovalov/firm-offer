@@ -26,7 +26,7 @@ async function submitForm(page) {
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   await page.getByLabel("Needed by", { exact: true }).fill(DEADLINE);
   await page.getByLabel("Maximum price, EUR").fill(MAX_PRICE);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 }
 
 // The turn is over when the runtime shows its Send button again.
