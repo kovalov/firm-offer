@@ -16,6 +16,7 @@ import { deliveryLink } from "./delivery-link.js";
 import { installLedgerPanel } from "./ledger-panel.js";
 import { installLimitNotices } from "./limit-notice.js";
 import { installModelNotice } from "./model-notice.js";
+import { installNoModelBadge } from "./no-model-badge.js";
 import { setOfferCheck } from "./offer-check.js";
 import { resolveRefs } from "./offer-resolver.js";
 import { installOptionsNetworks } from "./options-networks.js";
@@ -26,10 +27,11 @@ import { installReserveWindow, reserveOffer } from "./reserve.js";
 import { installRogueDemo, rogueDemoRequested } from "./rogue-demo.js";
 import { rankResults, renderResults, rowsForModel, showExplanation, updateReserveCells } from "./results-table.js";
 import { mergeOptionRows } from "./shared/compare.js";
+import { showLedgerCounts } from "./story-live.js";
 import { guardExplanation } from "./shared/explain-guard.js";
 import { cityInText } from "./shared/request-match.js";
 import { linkParts } from "./shared/explain-links.js";
-import { isAllowanceMessage } from "./shared/model-allowance.js";
+import { SCRIPT_NOTICE, isAllowanceMessage, splitScriptNotice } from "./shared/model-allowance.js";
 import { SHOPS } from "./shops.js";
 
 const FRONT_AGENT = "firm_offer_assistant";
@@ -138,6 +140,7 @@ async function start() {
   const setAgentRound = installOptionsNetworks({ network: engine.top.network, frontAgent: FRONT_AGENT, shops });
   // boot() mounted the runtime chat, so its consent card is in engine.onConsent now.
   const gate = installConsentGate(engine);
+  installNoModelBadge(trace);
   installModelNotice(trace, document.querySelector("#model-notice"), document.querySelector("#ns-newchat"));
   // Mounting the chat set the runtime's window prompt. The Reserve button needs its own.
   installReserveWindow();
@@ -324,7 +327,10 @@ async function start() {
   // runtime chat shows it (the raw answer, with the runtime's own Markdown rules). Else
   // the code's summary of the rows replaces it. The summary replaces it also when an
   // offer of the table expired, because the answer can still call that offer firm.
-  function explain(text) {
+  function explain(answered) {
+    // The notice of the fixed script is not a claim about a shop. It stays under the text.
+    const { text, scripted } = splitScriptNotice(answered);
+    const withNotice = (value) => (scripted ? `${value} ${SCRIPT_NOTICE}` : value);
     const origins = shownRanked.map((row) => row.shop);
     const shown = linkParts(text, origins).map((part) => part.text).join("");
     const expired = shownRanked.some((row) => row.reason === "expired");
@@ -334,18 +340,20 @@ async function start() {
     const passes = !expired && [shown, text].every((value) => !guardExplanation(value, asked, shownRanked).replaced);
     const guarded = passes ? { text, replaced: false } : guardExplanation(null, shownRanked);
     // After the limit message, the answer does not explain the offers: show no explanation.
-    showExplanation(results, limited ? null : guarded);
+    showExplanation(results, limited ? null : { ...guarded, text: withNotice(guarded.text) });
     // The chat must not show numbers that the table does not show. The limit message has no
     // numbers, and the buyer must see it.
-    if (guarded.replaced && !isAllowanceMessage(text)) replaceAnswer(text, guarded.text);
+    if (guarded.replaced && !isAllowanceMessage(text)) replaceAnswer(answered, withNotice(guarded.text));
   }
 
   // Check the answer to a message that asked no shop, with the rows of the table that the page
   // shows. Before the first table, no shop has an offer. The table stays.
   // The model can ask for the city of "Drift Buds 2" before a shop signed an item with this
   // name. So the products that the form suggests are names here, not numbers.
-  function checkFollowUp(text) {
-    if (isAllowanceMessage(text)) return;
+  function checkFollowUp(answered) {
+    const { text, scripted } = splitScriptNotice(answered);
+    // Without rows, the script writes only fixed sentences.
+    if (scripted || isAllowanceMessage(text)) return;
     const table = shownRanked.length > 0;
     const unasked = shops.filter((shop) => shop.expected !== false).map((shop) => [shop.origin, { shop, state: "unconfirmed", reason: NOT_ASKED }]);
     const rows = table ? shownRanked : rankResults(new Map(unasked), { deadline: null, maxPriceMinor: null });
@@ -566,10 +574,18 @@ async function start() {
     form.requestSubmit();
   });
 
+  // The button of the first screen sends the same request, and shows the chat with its cards.
+  const hero = document.querySelector("#hero-try");
+  hero.addEventListener("click", () => {
+    document.querySelector("#assistant").scrollIntoView({ block: "start" });
+    quick.click();
+  });
+
   status.textContent = "Assistant connected to this page.";
-  for (const button of [form.querySelector("button[type=submit]"), quick]) button.disabled = false;
+  for (const button of [form.querySelector("button[type=submit]"), quick, hero]) button.disabled = false;
   const first = document.querySelector("#ns-msgs .ns-msg.bot");
   if (first) first.textContent = GREETING;
 }
 
 start();
+showLedgerCounts(document.querySelector("#story-live"));

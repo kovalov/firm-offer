@@ -22,7 +22,7 @@
 // sends nothing. Text from a shop goes into the page as text, never as HTML.
 
 import { countText } from "./count-text.js";
-import { LEDGER_URL, readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
+import { readShopPromises, recordAnswer, recordEnvelope } from "./ledger-api.js";
 import { reputationLines } from "./reputation.js";
 import { formatDate, formatPrice, formatTime } from "./format.js";
 import { offerKey, openWaitingAnswers } from "./waiting-answers.js";
@@ -96,15 +96,15 @@ function recordItem(record) {
 }
 
 /**
- * Make the count of one shop: a link to the shop's raw ledger data (GET /ledger/promises).
+ * Make the count of one shop: a link to the shop's promise record (promises.html).
  */
 function countLink(shop, text) {
   const link = document.createElement("a");
   link.className = "ledger-count";
-  link.href = `${LEDGER_URL}?shop=${encodeURIComponent(shop)}`;
+  link.href = `promises.html?shop=${encodeURIComponent(shop)}`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.title = "Raw ledger data of this shop";
+  link.title = "Promise record of this shop";
   link.textContent = text;
   return link;
 }

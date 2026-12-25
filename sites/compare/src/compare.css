@@ -39,6 +39,34 @@ h1, h2 { text-wrap: balance; }
 .site-header h1 svg { flex: none; width: 32px; height: 32px; color: var(--accent); }
 .site-header p { max-width: 720px; margin: 12px 0 0; color: var(--text-2); font-size: 20px; line-height: 28px; }
 
+/* The other pages have the name of the site above their own heading. */
+.site-header .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; color: var(--text); font-size: 16px; line-height: 24px; font-weight: 600; }
+.brand svg { flex: none; width: 24px; height: 24px; color: var(--accent); }
+.brand a { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+
+/* The first screen: the question of the buyer, and one example with its result. The visitor
+   sees what the product does before any click. */
+.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px 48px; align-items: center; }
+.hero .hero-text > p:not(.brand) { font-size: 16px; line-height: 24px; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; }
+.hero-actions a, .story-live a { color: var(--accent); }
+#hero-try { height: 44px; padding: 0 20px; font-size: 16px; font-weight: 600; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; cursor: pointer; }
+#hero-try:hover:not(:disabled) { background: var(--accent-hover); }
+#hero-try:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); cursor: not-allowed; }
+.story { padding: 20px 24px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.story h2 { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; }
+.story ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.story li { position: relative; display: grid; gap: 0 16px; padding: 0 0 16px 44px; }
+.story li::before { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: 16px; line-height: 24px; font-weight: 700; }
+.story li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; border-left: 2px solid var(--line); }
+.story li[data-step="signed"]::before { content: "✓" / ""; background: var(--confirmed); }
+.story li[data-step="taken"]::before { content: "!" / ""; box-sizing: border-box; color: var(--stock); background: var(--card); border: 2px solid currentColor; font-size: 14px; line-height: 20px; }
+.story li[data-step="broken"]::before { content: "✕" / ""; background: var(--unconfirmed); }
+.story li[data-step="broken"] strong { color: var(--unconfirmed); }
+.story li strong { font-weight: 600; }
+.story li span { color: var(--text-2); font-size: 14px; line-height: 20px; }
+.site-header .story-live { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; line-height: 20px; }
+
 .layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
 /* The results take the full width under the form and the chat, so all seven columns fit. */
 #results { grid-column: 1 / -1; }
@@ -155,7 +183,7 @@ button { font: inherit; }
 .trust-badge a { color: var(--accent); }
 .trust-badge[data-expired="true"] [data-field="expires_at"] { color: var(--unconfirmed); }
 
-/* The ledger cell: the counts link to the shop's raw ledger data. Under the table, one
+/* The ledger cell: the counts link to the promise record of the shop. Under the table, one
    "How outcomes are set" opens to the rules of the counts. */
 .ledger-count { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 2px; transition: text-decoration-color 160ms var(--ease); }
 .ledger-demo { display: block; margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; line-height: 16px; }
@@ -275,6 +303,7 @@ button { font: inherit; }
 .site-footer a { color: var(--accent); }
 
 @media (max-width: 1024px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
   .layout { grid-template-columns: minmax(0, 1fr); }
 }
 

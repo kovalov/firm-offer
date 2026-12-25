@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promise record · Firm Offer</title>
+  <meta name="description" content="Which shops kept their signed promises, and which broke them. Every promise and its outcome, from the public ledger.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="compare.css">
+  <link rel="stylesheet" href="verify.css">
+  <link rel="stylesheet" href="promises.css">
+  <script type="module" src="promises.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <p class="brand"><a href="./"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M11 16.5l3.5 3.5L21.5 12.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Firm Offer</a></p>
+    <h1>Did the shop keep its promise?</h1>
+    <p>A shop signs its stock, price and delivery date before you pay. The promise goes into a public ledger, and so does what happened next: kept or broken.</p>
+  </header>
+
+  <main>
+    <p id="record-status" class="verify-card" role="status">Reading the ledger…</p>
+    <p id="record-filter" hidden><a href="promises.html">Show all shops</a></p>
+    <div id="records"></div>
+
+    <section class="verify-card" aria-labelledby="outcomes-heading">
+      <h2 id="outcomes-heading">What the marks mean</h2>
+      <ul class="record-legend">
+        <li><span class="mark" data-outcome="kept"></span><span><strong>Kept.</strong> The shop had the item when a buyer reserved it.</span></li>
+        <li><span class="mark" data-outcome="broken"></span><span><strong>Broken.</strong> The shop refused a buyer while its promise was still valid.</span></li>
+        <li><span class="mark" data-outcome="unknown"></span><span><strong>No answer.</strong> The delivery date passed, and nobody reported what happened. This is not a broken promise.</span></li>
+        <li><span class="mark" data-outcome="open"></span><span><strong>Open.</strong> Nobody reserved the item yet.</span></li>
+      </ul>
+      <p>For a signed promise, code sets "kept" and "broken" from the shop's own signed answer to a buyer. The operator of this site cannot set them for a signed promise. A dashed mark is an example that the operator added. No shop signed it.</p>
+      <p class="hint">All shops here are demo shops, and nobody delivers real goods. This is not the history of real shops. Raw data: <a href="/ledger/entries">all entries (JSON)</a>. To check the ledger on your own computer, run <code>node scripts/verify-ledger.mjs</code> from the <a href="https://github.com/kovalov/firm-offer">source code</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

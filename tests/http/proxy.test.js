@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { startFakeUpstream } from "./helpers/fake-upstream.js";
 import { startWorker } from "./helpers/wrangler-dev.js";
 import { estimateMicros } from "../../worker/src/proxy.js";
-import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL } from "../../shared/model-allowance.js";
+import { ALLOWANCE_MESSAGES, ALLOWANCE_MODEL, SCRIPT_MODEL } from "../../shared/model-allowance.js";
 
 const COMPARE = "http://localhost:8788";
 const SHOP = "http://127.0.0.1:8791";
@@ -301,6 +301,21 @@ describe("model proxy", () => {
       const response = await chat(worker, { content: `status:${status}` });
       await assertAllowanceReply(response, ALLOWANCE_MESSAGES.spendCap);
     }
+  });
+
+  test("upstream 402 for an agent of this project gives the next step of the fixed script", async () => {
+    const tools = ["volta_audio", "website_check_offers", "offer_explainer"].map((name) => ({ type: "function", function: { name, parameters: {} } }));
+    // The fake router answers 402 for the text of the last message.
+    const messages = [
+      { role: "user", content: "Find firm offers for Halo H3 delivered to Kyiv." },
+      { role: "tool", name: "volta_audio", tool_call_id: "1", content: "status:402" },
+    ];
+    const response = await chat(worker, { body: JSON.stringify({ model: MODEL, stream: true, messages, tools }) });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Content-Type") ?? "", /^text\/event-stream/);
+    const first = JSON.parse((await response.text()).split("\n\n")[0].slice("data: ".length));
+    assert.equal(first.model, SCRIPT_MODEL);
+    assert.deepEqual(first.choices[0].delta.tool_calls.map((call) => call.function), [{ name: "website_check_offers", arguments: '{"refs":[]}' }]);
   });
 
   test("origin not in ALLOWED_ORIGINS gets no CORS header", async () => {

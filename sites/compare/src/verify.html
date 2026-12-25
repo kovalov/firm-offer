@@ -23,7 +23,11 @@
         <textarea id="offer-input" name="offer" rows="6" spellcheck="false" autocomplete="off" placeholder="https://voltaudio-shop.pages.dev/api/offers/7KQ2MXRA"></textarea>
         <p class="hint">An offer link has the form <code>https://&lt;shop&gt;/api/offers/&lt;code&gt;</code>. To check, this page reads the offer through the shop's action bridge and the public key from the shop's own site. It sends nothing else.</p>
         <p id="verify-pending" role="status" hidden></p>
-        <button type="submit">Check the offer</button>
+        <div class="verify-actions">
+          <button type="submit">Check the offer</button>
+          <button type="button" id="fresh-offer" disabled>Get a new signed offer to try</button>
+        </div>
+        <p class="hint">The second button asks the demo shop Volta Audio to sign an offer for Halo H3 to Kyiv. It reserves nothing, and no AI model takes part. After the check you can try to forge the offer.</p>
       </form>
     </section>
 
@@ -51,7 +55,7 @@
         <li>It reads the signed offer from the shop's site, or takes the offer that you pasted.</li>
         <li>It reads the shop's public key from <code>/.well-known/firm-offer-key.json</code> on the shop's own site.</li>
         <li>It checks the Ed25519 signature over the canonical JSON of the offer.</li>
-        <li>It checks that the offer names this shop and that the offer did not expire.</li>
+        <li>It checks that the offer names this shop, that it did not expire, and that its time is not in the future.</li>
       </ol>
       <p>The format is open: see <a href="https://github.com/kovalov/firm-offer/blob/main/OFFER.md">OFFER.md</a>. Do you own a shop? See what is ready for firm offers on the page <a href="check-shop.html">Check your shop</a>.</p>
     </section>

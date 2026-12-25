@@ -246,6 +246,7 @@ test("each fault of the signature has its own reason", async () => {
     [answer((envelope) => ({ ...envelope, kid: "k9" })), "signature_kid"],
     [shop({ change: { shop: "https://other.example" } }), "signature_shop"],
     [shop({ change: { expires_at: "2026-12-22T10:05:00.000Z", issued_at: "2026-12-22T09:05:00.000Z" } }), "signature_expired"],
+    [shop({ change: { issued_at: "2027-12-22T09:05:00.000Z", expires_at: "2027-12-22T09:35:00.000Z" } }), "signature_future"],
     [shop({ change: { ref: "ZZZZZZZZ" } }), "signature_ref"],
     [shop({ change: { city: "Warsaw" } }), "signature_city"],
     [shop({ change: { item: { id: "x", title: "Halo H3" } } }), "signature_item"],

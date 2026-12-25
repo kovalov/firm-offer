@@ -151,6 +151,7 @@ The checker knows which shop it asked: the expected shop origin. Do these steps 
 5. Check the fields of section 1. If a field is wrong, the reason is `bad_signature`: the shop signed a statement that is not a valid offer.
 6. `statement.shop` MUST be equal to the expected shop origin. If not, the reason is `wrong_shop`.
 7. The current time MUST be before `expires_at`. If not, the reason is `expired`.
+8. `issued_at` MUST NOT be more than 5 minutes after the current time. If it is, the reason is `not_yet_valid`: the shop signed the offer with a time in the future. The 5 minutes allow for a small difference between two clocks.
 
 If every step passes, the state is `confirmed` for `"offer"` and `out_of_stock` for `"out_of_stock"`. Use only the data of the signed text after the check.
 

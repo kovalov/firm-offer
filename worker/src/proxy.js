@@ -18,6 +18,8 @@
 // HTTP 200 with the message as a normal assistant answer, in the stream format of the router
 // and without an "error" object. The contest check counts 402, 408, 429 and 5xx as a router
 // that is down. The page finds the message by its text (shared/model-allowance.js).
+// For the agents of this project a fixed script answers in its place (scripted-reply.js), so
+// the page still works without a model. Each such answer says that no model wrote it.
 // Every other refusal is HTTP 4xx or 5xx with Content-Type: text/plain. The runtime shows
 // that text to the buyer as it is. Limit 4 stays a 413: it is not about the allowance, and
 // the proxy refuses the body before it can read which reply format the client wants.
@@ -29,6 +31,7 @@ import { ALLOWANCE_MESSAGES } from "../../shared/model-allowance.js";
 import { visitorKey } from "../../shared/visitor-key.js";
 import { allowanceStream } from "./allowance-reply.js";
 import { log, shortName } from "./call-log.js";
+import { scriptedReply } from "./scripted-reply.js";
 import { createUsageScanner, parseCostMicros } from "./sse-usage.js";
 
 export const PROXY_PATH = "/v1/chat/completions";
@@ -103,8 +106,14 @@ function textReply(status, message, cors) {
   });
 }
 
-function allowanceReply(message, cors) {
-  return new Response(allowanceStream(message), {
+/**
+ * Answer without a model: the fixed script when it knows the agent of this request
+ * (scripted-reply.js), or else the message about the allowance.
+ */
+function allowanceReply(message, body, cors) {
+  const scripted = scriptedReply(body);
+  if (scripted !== null) log("scripted_reply");
+  return new Response(scripted ?? allowanceStream(message), {
     status: 200,
     headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", ...cors },
   });
@@ -349,12 +358,12 @@ async function proxy(request, env, ctx, cors) {
   const capMicros = parseCostMicros(String(env.SPEND_CAP_USD));
   if (capMicros === null || (await spendMicros(env)) >= capMicros) {
     log("refused_spend_cap");
-    return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
+    return allowanceReply(ALLOWANCE_MESSAGES.spendCap, body, cors);
   }
   const calls = await countCall(env, request);
   if (calls > Number(env.DAILY_CALLS_PER_VISITOR)) {
     log("refused_daily_limit", { calls });
-    return allowanceReply(ALLOWANCE_MESSAGES.dailyLimit, cors);
+    return allowanceReply(ALLOWANCE_MESSAGES.dailyLimit, body, cors);
   }
 
   const forwarded = { stream_options: { include_usage: true } };
@@ -391,7 +400,7 @@ async function proxy(request, env, ctx, cors) {
     idle.stop();
     log("upstream_error", { status: upstream.status, detail: detail.slice(0, 500) });
     await settle(0);
-    if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return allowanceReply(ALLOWANCE_MESSAGES.spendCap, cors);
+    if (UPSTREAM_ALLOWANCE_STATUSES.has(upstream.status)) return allowanceReply(ALLOWANCE_MESSAGES.spendCap, body, cors);
     return textReply(502, MESSAGES.upstreamDown, cors);
   }
 

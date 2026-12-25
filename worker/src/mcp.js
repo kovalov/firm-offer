@@ -156,6 +156,7 @@ const REASON_TEXTS = {
   bad_signature: "The signature does not match the offer, or the signed text is not a valid offer. Do not use its data.",
   key_unavailable: "The public key of the shop is not available, so nobody can check the signature now.",
   wrong_shop: "The offer does not name the expected shop, or it names no https shop origin.",
+  not_yet_valid: "The signature is correct, but the shop signed the offer with a time in the future. It is not a promise yet.",
   expired: "The signature is correct, but the offer time ended. Ask the shop for a new offer.",
 };
 
@@ -203,7 +204,7 @@ const VERIFY_TOOL = {
       state: { type: "string", enum: ["confirmed", "out_of_stock", "unconfirmed"] },
       reason: { type: ["string", "null"], enum: [...Object.keys(REASON_TEXTS), null] },
       reason_text: { type: ["string", "null"] },
-      signature_valid: { type: "boolean", description: "True when the shop signed this offer. Also true for an expired offer." },
+      signature_valid: { type: "boolean", description: "True when the shop signed this offer. Also true for an expired offer and for an offer with a time in the future." },
       shop: { type: ["string", "null"], description: "The shop origin whose key the check needs." },
       listed_shop: { type: "boolean", description: "True when the Firm Offer comparison site asks this shop." },
       key_source: {
@@ -370,8 +371,9 @@ async function verifyOffer(args, env, request) {
   keySource = found.pinned ? "stored_copy" : "shop_site";
 
   const checked = await verifyEnvelope(envelope, { keys: found.keys, expectedShop: shop, now });
-  // verifyEnvelope checks the time last, so an expired offer passed every other check.
-  if (checked.state === "unconfirmed") return result("unconfirmed", checked.reason, checked.reason === "expired" ? envelope.statement : null);
+  // verifyEnvelope checks the times last, so such an offer passed every other check.
+  const timeOnly = checked.reason === "expired" || checked.reason === "not_yet_valid";
+  if (checked.state === "unconfirmed") return result("unconfirmed", checked.reason, timeOnly ? envelope.statement : null);
   return result(checked.state, null, checked.statement);
 }
 

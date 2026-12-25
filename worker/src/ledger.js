@@ -59,7 +59,7 @@
 // redirect, stops after KEY_TIMEOUT_MS and reads at most MAX_KEY_BYTES.
 
 import { signCheckpoint } from "../../shared/ledger-chain.js";
-import { DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
+import { CLOCK_SKEW_MS, DEMO_OWNER, deliveryResult, latestStartedDate, verifyAnswer, verifyDelivery, verifyEnvelope, verifyStockChange } from "../../shared/offer.js";
 import { TOO_MANY_REQUESTS, countWrite } from "../../shared/write-limit.js";
 import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
@@ -78,10 +78,6 @@ export const KEY_ROUTE = "/ledger/key";
 export const LEDGER_KID = "l1";
 const CHECKPOINT_LOG = "firm-offer-ledger";
 const MAX_ENTRIES = 500;
-// The clock of a shop can be a little ahead of the Worker's clock. So the time of an offer, an
-// answer or a report can be this much in the future. A reservation can also be this much older
-// than its offer.
-const CLOCK_SKEW_MS = 5 * 60_000;
 // How long after its expiry an offer with a signed answer can still get into the ledger. The
 // shop sets the times of the offer and of the answer itself, so without this limit it could
 // add promises with old dates at any time.
@@ -317,12 +313,14 @@ async function recordPromise(request, env) {
   const expired = result.state === "unconfirmed" && result.reason === "expired";
   const answer = result.state === "confirmed" || expired ? await answerFor(read.body.answer, envelope.statement, { keys, shop, now }) : null;
   if (expired && answer && now.getTime() < Date.parse(envelope.statement.expires_at) + LATE_RECORD_MS) {
-    // Check the offer at the time of the shop's answer, when it was still valid.
-    result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now: new Date(answer.answered_at) });
+    // Check the offer at the time of the shop's answer, when it was still valid. A refusal can
+    // be from before the time in the offer (answerTimeOk). Then use the time in the offer.
+    const validAt = Math.max(Date.parse(answer.answered_at), Date.parse(envelope.statement.issued_at));
+    result = await verifyEnvelope(envelope, { keys, expectedShop: shop, now: new Date(validAt) });
   }
+  if (result.reason === "not_yet_valid") return json(422, { error: "bad_offer_time" }, cors);
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
-  if (Date.parse(result.statement.issued_at) > now.getTime() + CLOCK_SKEW_MS) return json(422, { error: "bad_offer_time" }, cors);
   // Without an outcome, the watchdog would have to mark a new promise at once.
   if (!answer && isOverdue(result.statement.delivery_date, now.getTime())) {
     const known = await env.DB.prepare("SELECT id FROM promises WHERE shop = ?1 AND ref = ?2").bind(shop, result.statement.ref).first();

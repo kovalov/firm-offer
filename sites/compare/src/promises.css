@@ -1,0 +1,48 @@
+/* The promise record. It uses the tokens of compare.css and the cards of verify.css. */
+#record-status { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+#record-status[data-ok="true"] { color: var(--confirmed); }
+#record-status[data-ok="false"] { color: var(--unconfirmed); }
+#record-filter { margin: 0; }
+#record-filter a { color: var(--accent); }
+#records { display: grid; gap: 24px; }
+#records:empty { display: none; }
+
+.record h2 { margin: 0; }
+.record-origin { margin: 0 0 16px; color: var(--muted); font: 12px/16px var(--mono); overflow-wrap: anywhere; }
+.record-line { margin: 16px 0 0; }
+.record-line p { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
+.record-line strong[data-outcome="broken"] { color: var(--unconfirmed); }
+.record-line strong[data-outcome="kept"] { color: var(--confirmed); }
+
+/* One mark for each promise, the oldest first. The sign repeats the color. */
+.marks { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.mark { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 2px solid; border-radius: 8px; font-size: 14px; line-height: 1; font-weight: 700; }
+.mark[data-outcome="kept"] { color: #fff; background: var(--confirmed); border-color: var(--confirmed); }
+.mark[data-outcome="kept"]::before { content: "✓" / ""; }
+.mark[data-outcome="broken"] { color: #fff; background: var(--unconfirmed); border-color: var(--unconfirmed); }
+.mark[data-outcome="broken"]::before { content: "✕" / ""; }
+.mark[data-outcome="unknown"] { color: var(--stock); border-color: currentColor; }
+.mark[data-outcome="unknown"]::before { content: "?" / ""; }
+.mark[data-outcome="open"] { color: var(--muted); border-color: currentColor; }
+.mark[data-outcome="open"]::before { content: "·" / ""; }
+.mark[data-origin="example"] { border-style: dashed; background: var(--card); }
+.mark[data-origin="example"][data-outcome="kept"] { color: var(--confirmed); }
+.mark[data-origin="example"][data-outcome="broken"] { color: var(--unconfirmed); }
+
+.record details { margin-top: 16px; }
+.record summary { color: var(--accent); font-size: 14px; line-height: 20px; cursor: pointer; }
+.record table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.record th, .record td { padding: 8px 8px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.record thead th { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; }
+.record tbody th { font-weight: 500; }
+.record td small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
+
+.record-legend { display: grid; gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
+.record-legend li { display: flex; align-items: center; gap: 12px; }
+
+@media (max-width: 600px) {
+  .record thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .record table, .record tbody, .record tr, .record th, .record td { display: block; }
+  .record tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .record th, .record td { padding: 0; border: 0; }
+}

@@ -75,6 +75,28 @@ export async function readOffers(shop, refs) {
 }
 
 /**
+ * Ask the shop for a new signed offer with the read action request_offer of its bridge. It
+ * reserves nothing. Return { ref, kind }. Throw Unreachable when the shop gave no offer code.
+ */
+export async function requestOffer(shop, { product, city }) {
+  const client = new ActionBridgeClient(new URL(BRIDGE_PATH, shop.origin).href, shop.name);
+  const ask = async () => {
+    await client.connect(false);
+    return client.request("execute", { name: "request_offer", args: { product, city }, requestId: crypto.randomUUID() });
+  };
+  try {
+    const answer = await withTimeout(ask(), READ_TIMEOUT_MS, `${shop.name} did not answer.`);
+    const ref = normalizeRef(`OFFER: ${answer?.ref}`);
+    if (!ref) throw new Error(`${shop.name} gave no offer code.`);
+    return { ref, kind: answer.kind };
+  } catch (error) {
+    throw new Unreachable(String(error?.message ?? error));
+  } finally {
+    client.dispose();
+  }
+}
+
+/**
  * Read the option set of a standard offer with the read action get_offer_options of the
  * shop's own bridge. Return the list of envelopes. Return null when the shop has no set
  * for this ref, gives a wrong answer or does not answer.

@@ -2,5 +2,9 @@
   Content-Security-Policy: frame-ancestors 'none'
 /verify
   Content-Security-Policy: frame-ancestors 'none'
+/promises
+  Content-Security-Policy: frame-ancestors 'none'
+/judges
+  Content-Security-Policy: frame-ancestors 'none'
 /check-shop
   Content-Security-Policy: frame-ancestors 'none'

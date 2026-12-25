@@ -27,7 +27,7 @@ Each shop gets one of three states:
 
 | State | When |
 |---|---|
-| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, and the offer did not expire. The offer is also for the city and the product in your form. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item or the shop's reservation window is open. |
+| **Confirmed** | The page got the shop's signed offer from the shop's own domain. The signature is correct, the offer is for this shop, the offer did not expire, and the time of the signature is not in the future. The offer is also for the city and the product in your form. The row shows the price, the delivery date and a countdown to the expiry time. When the offer expires, the row changes to "Not confirmed" with the reason, unless you reserved the item or the shop's reservation window is open. |
 | **Not confirmed** | Any check failed, the shop gave no signed offer, or the assistant did not ask the shop. The row gives the reason in one line, for example "The shop gave no signed offer." or "You declined to contact this shop." When the shop gave no offer code, the page asks the shop's own catalog for the product of your form. If the catalog has no such item, the row says "The shop does not sell this product." This comes from the answer of the shop's code, not from a model's text, and the shop does not sign it. |
 | **Out of stock** | The shop's server said that it has no stock. The row can show an alternative item from the shop. |
 
@@ -37,7 +37,9 @@ Each shop gets one of three states:
 
 ## Try it
 
-Short way: click "Try it in 60 seconds". The page sends a request for Sonar SX-200 to Kyiv. Continue with step 5. The steps in full:
+Short on time? The [two-minute tour](https://firm-offer.pages.dev/judges) gives the shortest path through the site.
+
+Short way: click "Ask three shops now" at the top of the page, or "Try it in 60 seconds" under the form. The page sends a request for Sonar SX-200 to Kyiv. Continue with step 5. The steps in full:
 
 1. Open https://firm-offer.pages.dev.
 2. Type a product, for example `Sonar SX-200` or `Halo H3`. Select a delivery city.
@@ -49,6 +51,8 @@ Short way: click "Try it in 60 seconds". The page sends a request for Sonar SX-2
 8. Optional: click "Reserve" on a confirmed row. The shop opens its own window. You confirm or cancel the reservation there.
 
 One request takes about 25 to 30 seconds after the consent cards. The small model sometimes gives no offer code. Then the row is "Not confirmed", never a false "Confirmed".
+
+To see a signature check without the comparison, open https://firm-offer.pages.dev/verify.html and click "Get a new signed offer to try". Then try to forge the offer.
 
 A link can fill the form: `https://firm-offer.pages.dev/?product=Echo+Mini&city=Kyiv`. It sends nothing before you click "Find firm offers".
 
@@ -150,6 +154,7 @@ The runtime asks the buyer before each call to a shop network. The runtime does 
 - One visitor can send 30 promises and 30 signed answers a minute, and 300 of each in one UTC day. The signing shops have the same limits for new offers and for sets of delivery options. Over a limit the answer is 429 with `Retry-After`, and the page says when to try again. The count uses a hash of the day and the network address, as the model proxy does. The address is not stored (`shared/write-limit.js`). The ledger has the same limits for delivery reports and stock changes, with one count for each shop, when it must get the key from the shop.
 - The ledger keeps the shop, the item, the price and the dates of the promise. It keeps no buyer data and no city field. The delivery date can still hint at the city. We accept this, because without the date the promise loses its main content.
 - Any site can read the ledger: `GET https://firm-offer.pages.dev/ledger/promises?shop=<shop origin>`. `count`, `kept`, `broken` and `overdue` count the signed promises that are not demo data. `demo` counts the demo records, and each such promise has `demo: true`. A demo record is a promise for a demo item (`DEMO_ITEMS` of the Worker) or a record that the operator added.
+- The page `https://firm-offer.pages.dev/promises` shows the promises of each shop with their outcomes. The browser gets all entries, checks the hash chain and the ledger's signature, and only then shows the marks. The page counts signed promises, signed promises for demo items and the operator's examples apart. `promises?shop=<shop origin>` shows one shop.
 - A ledger watchdog runs on a Cron Trigger in the Worker. It finds signed promises that have no outcome and no reported delivery after their delivery date ended in every time zone (36 hours after 00:00 UTC of the date). It marks each one `overdue_unknown`: the delivery date passed and nobody reported the outcome. This is not a broken promise. Each mark is a new entry in the hash chain, and a later signed answer of the shop replaces it. `watchdog.last_run_at` in the GET answer is the time of the last run that ended without an error. A run marks at most 3 promises: the oldest one, and then the shops in turn. So a shop with many promises does not delay the marks of another shop. Many shops together can still make a queue. `watchdog.waiting` is the number of promises of the shop whose delivery date is over and that wait for the mark.
 - Agents can read the ledger over MCP: `https://firm-offer.pages.dev/mcp` (Streamable HTTP, no session). No tool changes data. `get_shop_promises` takes a shop origin and returns the same record as the GET route. `verify_offer` takes a signed offer, checks it with the steps of [OFFER.md](OFFER.md) and returns the state, the reason and the signed data. It gets the shop's key with the same limits as the ledger, and it does not open offer links. One visitor can check 30 offers a minute and 300 in one UTC day from shops whose key the ledger does not store. `list_shops` returns the shops that the comparison site asks, and tells which of them sign offers.
 - The comparison site publishes an A2A Agent Card at `https://firm-offer.pages.dev/.well-known/agent-card.json`. Its JSON-RPC interface (A2A 1.0) is `https://firm-offer.pages.dev/a2a`. Send a message with a shop origin, and the agent answers with the shop's promises. No model takes part.
@@ -260,7 +265,8 @@ None of these faults was in the signature check.
 
 ### Model
 
-- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. A call that the buyer stops before its end counts with an estimate that is not lower than the likely cost. When a limit stops a call, the proxy answers with a normal assistant message that asks the buyer for an own key. The page shows it in the chat and under the form.
+- By default the site pays. The Worker proxy accepts only the allowed model (`alibaba/qwen3.8-flash`), counts calls for each visitor and stops at a total spending cap. A call that the buyer stops before its end counts with an estimate that is not lower than the likely cost.
+- When a limit or the provider's quota stops a call, a fixed script answers in place of the model (`worker/src/scripted-reply.js`). It gives the agents of this site and of the demo shops the same steps, so the consent cards, the signed offers and the checks still work. The page says that no AI model answered. The script reads only the product and the city of the request, and it cannot confirm an offer, because code does that. For a request that the script does not know, the proxy answers with a message that asks the buyer for an own key.
 - The buyer can add an own key in the assistant panel. Then model calls go to the key router of the runtime, not to the proxy. The shop networks run on the buyer's router too. No request to a shop contains the key.
 
 ## Interoperability checks (section 6 of the profile)
