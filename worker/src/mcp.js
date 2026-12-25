@@ -110,6 +110,7 @@ const PROMISES_TOOL = {
     "and they had no outcome and no reported delivery (delivery date passed, outcome not reported). The watchdog marks them when it runs, " +
     "so a promise can wait for its mark. It is not a broken promise, and a later signed answer of the shop replaces it. " +
     "watchdog.last_run_at is the time of the last watchdog run that ended without an error, or null. " +
+    "watchdog.waiting counts the signed promises of this shop whose delivery date passed and that wait for the mark. " +
     "demo counts the demo records (promises for a demo item, and records that the operator added), apart from the others.",
   inputSchema: {
     type: "object",
@@ -134,8 +135,11 @@ const PROMISES_TOOL = {
       delivery: DELIVERY_SCHEMA,
       watchdog: {
         type: "object",
-        properties: { last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run that ended without an error, or null." } },
-        required: ["last_run_at"],
+        properties: {
+          last_run_at: { type: ["string", "null"], description: "The time of the last watchdog run that ended without an error, or null." },
+          waiting: { type: "integer", description: "The number of signed promises of this shop whose delivery date passed in every time zone, without an outcome, a reported delivery or a mark of the watchdog." },
+        },
+        required: ["last_run_at", "waiting"],
       },
       promises: { type: "array", items: PROMISE_SCHEMA },
     },

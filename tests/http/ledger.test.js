@@ -72,7 +72,7 @@ function statementFor(shop, overrides = {}) {
     item: { id: "sx-200", title: "Sonar SX-200" },
     price: { amount_minor: 18900, currency: "EUR" },
     city: "Kyiv",
-    delivery_date: "2026-12-20",
+    delivery_date: "2036-12-20",
     issued_at: new Date(now).toISOString(),
     expires_at: new Date(now + 30 * MINUTE_MS).toISOString(),
     alternative: null,

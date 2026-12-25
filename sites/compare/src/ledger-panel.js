@@ -33,6 +33,7 @@ const REFUSALS = {
   promise_not_found: "the ledger has no record of this offer",
   bad_signature: "the signature did not pass the check of the ledger",
   expired: "the offer expired",
+  delivery_date_passed: "the delivery date of the offer is over",
   bad_offer_time: "the offer has a time in the future, so the ledger cannot count the shop's answers",
   key_unavailable: "the ledger could not get the key of the shop",
   wrong_shop: "the offer is signed for another shop",
@@ -51,7 +52,7 @@ const OUTCOMES = {
 // The refusals that do not change when the page sends the same data again. After any other
 // one, such as no connection or a limit, the page keeps the signed answer for another try.
 const FINAL_REFUSALS = new Set([
-  "bad_signature", "wrong_shop", "out_of_stock", "expired", "promise_not_found", "bad_answer_time", "bad_request", "payload_too_large",
+  "bad_signature", "wrong_shop", "out_of_stock", "expired", "delivery_date_passed", "promise_not_found", "bad_answer_time", "bad_request", "payload_too_large",
 ]);
 const TRY_AGAIN = "The page keeps the shop's signed answer. Try again later.";
 
@@ -133,7 +134,7 @@ export function installLedgerPanel(section, { currentRows }) {
   const noticeButton = notice.querySelector("#ledger-waiting-record");
   const noticeStatus = notice.querySelector("#ledger-waiting-status");
 
-  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo, delivery }.
+  // shopOrigin -> { status: "loading" | "error" } or { status: "ok", count, kept, broken, overdue, demo, delivery, waiting }.
   const summaries = new Map();
   // The promises that this page recorded, by offerKey(shop, ref).
   const recorded = new Set();
@@ -208,8 +209,8 @@ export function installLedgerPanel(section, { currentRows }) {
     summaries.set(shop, { status: "loading" });
     redraw();
     try {
-      const { count, kept, broken, overdue, demo, delivery } = await readShopPromises(shop);
-      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo, delivery });
+      const { count, kept, broken, overdue, demo, delivery, watchdog } = await readShopPromises(shop);
+      summaries.set(shop, { status: "ok", count, kept, broken, overdue, demo, delivery, waiting: watchdog?.waiting });
     } catch (error) {
       console.warn("The ledger did not answer for", shop, error);
       summaries.set(shop, { status: "error" });

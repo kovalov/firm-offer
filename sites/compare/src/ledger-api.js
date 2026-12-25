@@ -4,7 +4,7 @@
 //
 // GET /ledger/promises?shop=<origin> is open to every origin. It gives
 // { shop, count, kept, broken, overdue, demo: { count, kept, broken },
-// delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at }, promises }. count, kept, broken and overdue count the signed promises that are not demo
+// delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at, waiting }, promises }. count, kept, broken and overdue count the signed promises that are not demo
 // data; demo counts the demo records (promises for a demo item, and records that the operator
 // added). overdue counts the promises that the ledger watchdog marked (the delivery date
 // passed and nobody reported the outcome): it is not broken. delivery counts the deliveries that

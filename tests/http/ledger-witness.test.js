@@ -47,7 +47,7 @@ describe("scripts/ledger-witness.mjs", () => {
     const now = Date.now();
     const statement = {
       v: 1, kind: "offer", ref: newRef(), shop: SHOP, item: { id: "sx-200", title: "Sonar SX-200" },
-      price: { amount_minor: 18900, currency: "EUR" }, city: "Kyiv", delivery_date: "2026-12-22",
+      price: { amount_minor: 18900, currency: "EUR" }, city: "Kyiv", delivery_date: "2036-12-22",
       issued_at: new Date(now - MINUTE_MS).toISOString(), expires_at: new Date(now + 29 * MINUTE_MS).toISOString(), alternative: null,
     };
     const envelope = await signStatement(statement, shopJwk, "k1");

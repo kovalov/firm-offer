@@ -47,7 +47,7 @@ function offerFor(shop, overrides = {}) {
     item: { id: "sx-200", title: "Sonar SX-200" },
     price: { amount_minor: 18900, currency: "EUR" },
     city: "Lviv",
-    delivery_date: "2026-12-22",
+    delivery_date: "2036-12-22",
     issued_at: new Date(now - MINUTE_MS).toISOString(),
     expires_at: new Date(now + 29 * MINUTE_MS).toISOString(),
     alternative: null,
@@ -280,7 +280,7 @@ describe("signed outcomes and the ledger chain", () => {
     };
     const size = (await allEntries(worker)).length;
     assert.deepEqual(await again({ price: { amount_minor: 19900, currency: "EUR" } }), { id, duplicate: true, other_terms: true });
-    assert.deepEqual(await again({ delivery_date: "2026-12-23" }), { id, duplicate: true, other_terms: true });
+    assert.deepEqual(await again({ delivery_date: "2036-12-23" }), { id, duplicate: true, other_terms: true });
     assert.deepEqual(await again({ item: { id: "halo-h3", title: "Halo H3" } }), { id, duplicate: true, other_terms: true });
     // The same terms again are a normal repeat, also with a later issued_at, with the same end
     // in the other time form, with a new title, or with a field that a shop adds.
@@ -357,6 +357,21 @@ describe("signed outcomes and the ledger chain", () => {
     const { id, statement } = await recorded(at(4));
     const refusal = await answer(statement, { kind: "reservation_refused", reason: "out_of_stock" });
     assert.deepEqual(await (await post(worker, "/ledger/answers", { answer: refusal })).json(), { id, outcome: "broken", changed: true });
+  });
+
+  test("a promise whose delivery date is over everywhere needs an answer that gives an outcome", async () => {
+    const day = (hours) => new Date(Date.now() - hours * 60 * MINUTE_MS).toISOString().slice(0, 10);
+    const over = offerFor(shop.origin, { delivery_date: day(36) });
+    const envelope = await signStatement(over, shop.jwk, "k1");
+    const refused = await post(worker, "/ledger/promises", { envelope });
+    assert.equal(refused.status, 422);
+    assert.deepEqual(await refused.json(), { error: "delivery_date_passed" });
+    const reservation = await answer(over, { kind: "reservation", reservation_id: "RSV-OVER" });
+    const taken = await post(worker, "/ledger/promises", { envelope, answer: reservation });
+    assert.equal(taken.status, 201);
+    assert.equal((await taken.json()).outcome, "kept");
+    // In UTC-12 this date did not end yet.
+    await recorded({ delivery_date: day(12) });
   });
 
   test("an answer of another shop for this ref finds no promise", async () => {

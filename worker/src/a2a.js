@@ -99,6 +99,8 @@ function summary(record) {
     record.overdue > 0
       ? ` ${record.overdue} overdue: the delivery date passed and nobody reported the outcome. This is not a broken promise.`
       : "";
+  const waiting =
+    record.watchdog?.waiting > 0 ? ` ${record.watchdog.waiting} more passed the delivery date without a reported outcome, and wait for the overdue mark.` : "";
   const lastRun = record.watchdog?.last_run_at;
   const checked = lastRun ? ` The watchdog last checked the ledger at ${lastRun}.` : "";
   const { demo, delivery } = record;
@@ -106,7 +108,7 @@ function summary(record) {
     onTime + late > 0 ? ` Deliveries that the shop reported, and nobody else confirmed: ${onTime} on time, ${late} late.` : "";
   return (
     `${record.shop}: ${record.count} signed promises in the Firm Offer ledger, demo data apart: ${record.kept} kept and ${record.broken} broken ` +
-    `by the shop's signed answer to a reservation.${reported(delivery)}${overdue} ` +
+    `by the shop's signed answer to a reservation.${reported(delivery)}${overdue}${waiting} ` +
     `Demo data (promises for a demo item, and records that the operator added): ${demo.count} promises, ${demo.kept} kept, ${demo.broken} broken.${reported(delivery.demo)}` +
     checked
   );

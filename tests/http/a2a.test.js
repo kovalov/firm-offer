@@ -239,13 +239,17 @@ describe("ledger A2A endpoint", () => {
     await worker.query(
       `INSERT INTO promises (shop, ref, statement, signature, recorded_at, outcome, outcome_source) VALUES ('${shop}', 'OVERDUE2', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z', 'overdue_unknown', 'watchdog')`,
     );
+    await worker.query(
+      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop}', 'OVERDUE3', '${JSON.stringify({ ...statement, ref: "OVERDUE3" })}', 'sig', '2026-12-08T10:01:00.000Z')`,
+    );
     await worker.query("INSERT OR REPLACE INTO watchdog_runs (id, last_run_at, last_marked) VALUES (1, '2026-12-11T12:17:00.000Z', 1)");
     const { answer } = await rpc("SendMessage", userMessage([{ text: `Is ${shop} reliable?` }]));
     const text = answer.result.message.parts.find((part) => "text" in part);
     assert.equal(
       text.text,
-      `${shop}: 1 signed promises in the Firm Offer ledger, demo data apart: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
+      `${shop}: 2 signed promises in the Firm Offer ledger, demo data apart: 0 kept and 0 broken by the shop's signed answer to a reservation. ` +
         "1 overdue: the delivery date passed and nobody reported the outcome. This is not a broken promise. " +
+        "1 more passed the delivery date without a reported outcome, and wait for the overdue mark. " +
         "Demo data (promises for a demo item, and records that the operator added): 0 promises, 0 kept, 0 broken. " +
         "The watchdog last checked the ledger at 2026-12-11T12:17:00.000Z.",
     );

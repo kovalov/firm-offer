@@ -65,6 +65,7 @@ import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
 import { appendDelivery, appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 import { contractFields } from "./offer-fields.js";
+import { isOverdue, overdueCutoffDate } from "./watchdog-rule.js";
 
 export const LEDGER_PATH = "/ledger/promises";
 export const LEDGER_PREFIX = "/ledger/";
@@ -310,6 +311,8 @@ async function recordPromise(request, env) {
   if (result.state === "unconfirmed") return json(422, { error: result.reason }, cors);
   if (result.state !== "confirmed") return json(422, { error: "out_of_stock" }, cors);
   if (Date.parse(result.statement.issued_at) > now.getTime() + CLOCK_SKEW_MS) return json(422, { error: "bad_offer_time" }, cors);
+  // Without an outcome, the watchdog would have to mark this promise at once.
+  if (!answer && isOverdue(result.statement.delivery_date, now.getTime())) return json(422, { error: "delivery_date_passed" }, cors);
 
   const statement = contractFields(result.statement, STORED_FIELDS);
   const stored = await appendPromise(env, {
@@ -550,12 +553,14 @@ async function lastWatchdogRun(env) {
  * :param env: The Worker environment with DB.
  * :param shop: The shop origin, such as https://voltaudio-shop.pages.dev.
  * :returns: { shop, count, kept, broken, overdue, demo: { count, kept, broken },
- *   delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at }, promises }, or null
- *   when shop is not a bare origin. Each promise has demo, outcome_source and delivery:
+ *   delivery: { on_time, late, demo: { on_time, late } }, watchdog: { last_run_at, waiting },
+ *   promises }, or null when shop is not a bare origin. Each promise has demo, outcome_source and delivery:
  *   { delivered_on, result, source, reported_at }, or null when the shop reported no delivery.
  *   overdue does not count a promise with a delivery.
  *   watchdog.last_run_at is the time of the last watchdog run that ended without an error (watchdog.js),
- *   or null.
+ *   or null. watchdog.waiting counts the signed promises of this shop whose delivery date is over
+ *   now, without an outcome, a reported delivery or a mark. So a full queue of the watchdog
+ *   does not hide them.
  */
 export async function shopPromises(env, shop) {
   if (!bareOrigin(shop)) return null;
@@ -571,14 +576,15 @@ export async function shopPromises(env, shop) {
               COALESCE(SUM(demo = 0 AND delivered_on <= json_extract(statement, '$.delivery_date')), 0) AS on_time,
               COALESCE(SUM(demo = 0 AND delivered_on > json_extract(statement, '$.delivery_date')), 0) AS late,
               COALESCE(SUM(demo = 1 AND delivered_on <= json_extract(statement, '$.delivery_date')), 0) AS demo_on_time,
-              COALESCE(SUM(demo = 1 AND delivered_on > json_extract(statement, '$.delivery_date')), 0) AS demo_late
+              COALESCE(SUM(demo = 1 AND delivered_on > json_extract(statement, '$.delivery_date')), 0) AS demo_late,
+              COALESCE(SUM(demo = 0 AND outcome IS NULL AND delivered_on IS NULL AND json_extract(statement, '$.delivery_date') <= ?2), 0) AS waiting
        FROM promises WHERE shop = ?1`,
-    ).bind(shop),
+    ).bind(shop, overdueCutoffDate(Date.now())),
     env.DB.prepare(
       `SELECT id, statement, recorded_at, demo, outcome, outcome_source, delivered_on, delivery_source, delivery_reported_at FROM promises WHERE shop = ?1 ORDER BY id DESC LIMIT ${MAX_PROMISES}`,
     ).bind(shop),
   ]);
-  const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken, on_time, late, demo_on_time, demo_late } = counts.results[0];
+  const { count, kept, broken, overdue, demo_count, demo_kept, demo_broken, on_time, late, demo_on_time, demo_late, waiting } = counts.results[0];
   const promises = latest.results.map((row) => {
     const statement = JSON.parse(row.statement);
     return {
@@ -603,7 +609,7 @@ export async function shopPromises(env, shop) {
             },
     };
   });
-  const watchdog = { last_run_at: await lastWatchdogRun(env) };
+  const watchdog = { last_run_at: await lastWatchdogRun(env), waiting };
   return {
     shop,
     count,

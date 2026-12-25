@@ -69,3 +69,8 @@ test("reported deliveries say that the shop reported them, apart for demo data",
   const none = { ...summary, delivery: { on_time: 0, late: 0, demo: { on_time: 0, late: 0 } } };
   assert.doesNotMatch(JSON.stringify(reputationLines(ok(none))), /delivery/);
 });
+
+test("the line names the open promises whose delivery date is over", () => {
+  const summary = { status: "ok", count: 5, kept: 1, broken: 0, overdue: 1, waiting: 2, demo: { count: 0, kept: 0, broken: 0 } };
+  assert.equal(reputationLines(summary).signed, "5 promises: 1 kept, 0 broken, 3 open, 1 overdue (no reported outcome), 2 of the open ones past the delivery date");
+});
