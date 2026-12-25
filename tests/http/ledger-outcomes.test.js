@@ -374,7 +374,10 @@ describe("signed outcomes and the ledger chain", () => {
     const reservation = await answer(over, { kind: "reservation", reservation_id: "RSV-OVER" });
     const taken = await post(worker, "/ledger/promises", { envelope, answer: reservation });
     assert.equal(taken.status, 201);
-    assert.equal((await taken.json()).outcome, "kept");
+    const { id, outcome } = await taken.json();
+    assert.equal(outcome, "kept");
+    // The ledger knows this promise, so a repeat is a duplicate.
+    assert.deepEqual(await (await post(worker, "/ledger/promises", { envelope })).json(), { id, duplicate: true });
     // In UTC-12 this date did not end yet.
     await recorded({ delivery_date: day(12) });
   });

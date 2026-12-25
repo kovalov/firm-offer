@@ -247,7 +247,7 @@ The statement MUST have exactly these fields. The server of the shop sends it to
 - A report does not change the stock outcome. A promise with a report is not overdue.
 - `source` is `"shop"`. The value `"demo-owner"` is only for the demo items of the ledger: a visitor of the demo shop chose the day, and the day can be in the future.
 
-The answer is `201` for a new report and `200` when the ledger already has one: `{ "id", "seq", "delivered_on", "result", "changed" }`. The errors are `promise_not_found` (404), and with status 422 `bad_signature`, `key_unavailable`, `not_a_signed_promise`, `wrong_source`, `bad_report_time` and `bad_delivery_date`. `verifyDelivery` in `shared/offer.js` checks a report envelope.
+The answer is `201` for a new report and `200` when the ledger already has one: `{ "id", "seq", "delivered_on", "result", "changed" }`. The errors are `promise_not_found` (404), `too_many_requests` (429, with `Retry-After`: at most 30 reports a minute and 300 in one UTC day from one address for one shop, when the ledger must get the key from the shop), and with status 422 `bad_signature`, `key_unavailable`, `not_a_signed_promise`, `wrong_source`, `bad_report_time` and `bad_delivery_date`. `verifyDelivery` in `shared/offer.js` checks a report envelope.
 
 Limits: the delivery date is the word of the shop. No buyer and no carrier confirms it. A shop can report a false day, or report only the deliveries that were on time.
 

@@ -258,7 +258,7 @@ async function shopKeysFor(envelope, env, cors, { beforeRequest = async () => nu
   }
   const refusal = await beforeRequest(envelope.statement);
   if (refusal) return { refusal };
-  const { keys, wait } = await shopKeys(shop, env, countRequest);
+  const { keys, wait } = await shopKeys(shop, env, countRequest && (() => countRequest(shop)));
   if (typeof wait === "number") return { refusal: tooManyRequests(wait, cors) };
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
@@ -288,9 +288,12 @@ function tooManyRequests(wait, cors) {
   return json(429, { error: TOO_MANY_REQUESTS }, { ...cors, "Retry-After": String(wait) });
 }
 
-/** Return the options of shopKeysFor for a route that the server of a shop calls. */
+/**
+ * Return the options of shopKeysFor for a route that the server of a shop calls. The count is for
+ * one shop, because the servers of several shops can have the same address.
+ */
 function shopRoute(request, env, beforeRequest) {
-  return { beforeRequest, countRequest: () => countWrite(env, request, "shop-report-keys", new Date()) };
+  return { beforeRequest, countRequest: (shop) => countWrite(env, request, `shop-report-keys ${shop}`, new Date()) };
 }
 
 async function recordPromise(request, env) {
