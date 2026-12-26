@@ -28,7 +28,7 @@ test("one full request on the live sites gives a table with three rows and a cle
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.", { timeout: 30_000 });
   await page.getByLabel("Product").fill("Sonar SX-200");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
   // Answer each consent card with "Allow", never with "Always allow".
   const send = page.locator("#ns-send");

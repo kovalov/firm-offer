@@ -48,7 +48,7 @@
     }
   },
   "theme": {
-    "primary": "#1f47b8"
+    "primary": "#1f36d6"
   },
   "deployment": {
     "mode": "static",

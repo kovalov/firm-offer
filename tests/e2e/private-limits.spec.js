@@ -3,7 +3,7 @@
 // Run "npm run build -- --env test" and "npm run dev -- --env test" first.
 
 import { test, expect } from "@playwright/test";
-import { installStubModel } from "./stub-model.js";
+import { installStubModel, openAssistant } from "./stub-model.js";
 
 const VOLTA = "http://127.0.0.1:8791";
 
@@ -26,7 +26,7 @@ async function allowCards(page, cards) {
   await expect(page.locator("#ns-send")).toHaveText("Send");
 }
 
-const find = (page) => page.getByRole("button", { name: "Find firm offers" }).click();
+const find = (page) => page.getByRole("button", { name: "Search" }).click();
 
 test("a maximum price in the product field stops the request, and the private field applies it", async ({ page }) => {
   await open(page);
@@ -87,7 +87,7 @@ test("a double click and a held Enter key do not send a text with a limit", asyn
   await open(page);
   await page.clock.pauseAt(Date.now() + 60_000);
   await page.getByLabel("Product").fill("Halo H3 under 147 EUR");
-  await page.getByRole("button", { name: "Find firm offers" }).dblclick();
+  await page.getByRole("button", { name: "Search" }).dblclick();
   await expect(formNotice(page)).toBeVisible();
   await page.locator("#ns-input").fill("Halo H3 under 147 EUR");
   await page.locator("#ns-send").dblclick();
@@ -159,6 +159,7 @@ test("the notices fit a phone screen", async ({ page }) => {
   await page.getByLabel("Product").fill("Halo H3 under 147 EUR by Friday");
   await find(page);
   await expect(formNotice(page)).toBeInViewport();
+  await openAssistant(page);
   await page.locator("#ns-input").fill("Halo H3 under 147 EUR");
   await page.locator("#ns-send").click();
   await expect(chatNotice(page)).toBeInViewport();

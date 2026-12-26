@@ -26,7 +26,7 @@ async function ask(page, { product, text }, script = {}) {
   } else {
     await page.getByLabel("Product").fill(product);
     await page.getByLabel("Delivery city").selectOption("Kyiv");
-    await page.getByRole("button", { name: "Find firm offers" }).click();
+    await page.getByRole("button", { name: "Search" }).click();
   }
   const card = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
   for (let shop = 0; shop < 3; shop += 1) await card.first().getByRole("button", { name: "Allow", exact: true }).click();

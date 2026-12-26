@@ -1,5 +1,5 @@
 // End-to-end tests of the two short ways to start a request, with the scripted model
-// (stub-model.js): the "Try it in 60 seconds" button and an address with a filled request,
+// (stub-model.js): the example that the form already has, and an address with a filled request,
 // such as /?product=Echo+Mini&city=Kyiv.
 // Run "npm run build -- --env test" and "npm run dev -- --env test" first.
 
@@ -12,17 +12,15 @@ function openCards(page) {
   return page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
 }
 
-test("Try it in 60 seconds sends a filled request with one click, and each shop still needs a consent", async ({ page }) => {
+test("Search sends the example of the form with one click, and each shop still needs a consent", async ({ page }) => {
   const asked = [];
   page.on("request", (request) => {
     if (/^http:\/\/127\.0\.0\.1:879[123]\//.test(request.url())) asked.push(request.url());
   });
   await installStubModel(page);
   await page.goto("/");
-  const button = page.getByRole("button", { name: "Try it in 60 seconds" });
+  const button = page.getByRole("button", { name: "Search" });
   await expect(page.locator("#assistant-status")).toHaveText(CONNECTED);
-  // Old limits of the form must not change the result of the demo request.
-  await page.getByLabel("Maximum price, EUR").fill("5");
   await button.click();
 
   await expect(page.getByLabel("Product")).toHaveValue("Sonar SX-200");
@@ -45,7 +43,7 @@ test("Try it in 60 seconds sends a filled request with one click, and each shop 
   await expect(page.locator("#results-rows tr[data-filter]")).toHaveCount(0);
 });
 
-test("Try it in 60 seconds works only when the assistant is ready", async ({ page }) => {
+test("Search works only when the assistant is ready", async ({ page }) => {
   await installStubModel(page);
   let release;
   const gate = new Promise((resolve) => (release = resolve));
@@ -54,7 +52,7 @@ test("Try it in 60 seconds works only when the assistant is ready", async ({ pag
     await route.continue();
   });
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  const button = page.getByRole("button", { name: "Try it in 60 seconds" });
+  const button = page.getByRole("button", { name: "Search" });
   await expect(button).toBeDisabled();
   release();
   await expect(button).toBeEnabled();
@@ -84,7 +82,7 @@ test("the form suggests the models of the demo shops and refuses a day before to
   const deadline = page.getByLabel("Needed by", { exact: true });
   await deadline.fill("2020-01-01");
   expect(await deadline.evaluate((input) => input.validity.rangeUnderflow)).toBe(true);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await expect(openCards(page)).toHaveCount(0);
 });
 

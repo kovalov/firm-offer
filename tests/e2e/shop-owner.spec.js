@@ -28,7 +28,7 @@ async function buyer(page) {
   await installStubModel(page, { product: "Echo Mini" });
   await page.goto("/?product=Echo+Mini&city=Kyiv");
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   for (const [shop, decision] of [["Volta Audio", "Allow"], ["Northbeam Electronics", "Decline"], ["Corner Gadget", "Decline"]]) {
     await page.locator("#agent-app .ns-consent").filter({ hasText: shop }).getByRole("button", { name: decision, exact: true }).click();
   }

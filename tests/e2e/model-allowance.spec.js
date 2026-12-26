@@ -48,7 +48,7 @@ async function sendForm(page) {
   // not for the Send button to change.
   const sent = page.locator("#ns-msgs .ns-msg.user");
   const before = await sent.count();
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await expect(sent).toHaveCount(before + 1);
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });
@@ -80,7 +80,7 @@ test("the limit for the main agent shows the proxy message under the form and in
   await expect(page.locator("#model-notice")).toHaveText(DAILY_LIMIT);
   await expect(page.locator("#ns-msgs")).toContainText(DAILY_LIMIT);
   // The form is ready for the next request.
-  await expect(page.getByRole("button", { name: "Find firm offers" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Search" })).toBeEnabled();
   expect(pageErrors).toEqual([]);
 });
 

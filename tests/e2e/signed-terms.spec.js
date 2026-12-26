@@ -43,7 +43,7 @@ async function offerRow(page, { state = "confirmed", script = {} } = {}) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Sonar SX-200");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" }).getByRole("button", { name: "Allow", exact: true }).click();
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
   await expect(row).toHaveAttribute("data-state", state);
@@ -100,7 +100,7 @@ test("a later message with the refused offer keeps the refusal, and the model ca
   await expect(page.locator("#results-explanation")).toContainText("Volta Audio is the best choice.");
   await reserve(page, row);
   await expect(row).toHaveAttribute("data-refused", "out_of_stock");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await expect(page.locator("#ns-send")).not.toHaveText("Send");
   const allow = page.locator("#agent-app .ns-consent-actions").getByRole("button", { name: "Allow", exact: true });
   await expect.poll(async () => (await allow.count()) > 0 || (await page.locator("#ns-send").textContent()) === "Send").toBe(true);
@@ -134,7 +134,7 @@ test("a price limit over the maximum of the form is refused, and no shop is aske
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Maximum price, EUR").fill("99999999999999");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   expect(await page.getByLabel("Maximum price, EUR").evaluate((input) => input.validity.rangeOverflow)).toBe(true);
   await expect(page.locator("#agent-app .ns-msg.user")).toHaveCount(0);
 });

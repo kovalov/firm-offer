@@ -43,7 +43,7 @@ async function askHalo(page, { beforeGoto } = {}) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill("Halo H3");
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
   const send = page.locator("#ns-send");
   const open = page.locator("#agent-app .ns-consent").filter({ has: page.locator(".ns-consent-actions") });

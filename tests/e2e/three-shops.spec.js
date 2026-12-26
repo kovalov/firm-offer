@@ -65,7 +65,7 @@ async function ask(page, { script = {}, product = "Sonar SX-200", limits = {}, d
   await page.getByLabel("Delivery city").selectOption("Kyiv");
   if (limits.deadline) await page.getByLabel("Needed by", { exact: true }).fill(limits.deadline);
   if (limits.maxPrice) await page.getByLabel("Maximum price, EUR").fill(limits.maxPrice);
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
   const carded = [];
   const send = page.locator("#ns-send");

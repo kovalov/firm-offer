@@ -33,7 +33,7 @@ async function offerRow(page, product) {
   await expect(page.locator("#assistant-status")).toHaveText("Assistant connected to this page.");
   await page.getByLabel("Product").fill(product);
   await page.getByLabel("Delivery city").selectOption("Kyiv");
-  await page.getByRole("button", { name: "Find firm offers" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   await page.locator("#agent-app .ns-consent").filter({ hasText: "Volta Audio" })
     .getByRole("button", { name: "Allow", exact: true }).click();
   const row = page.locator(`#results-rows tr[data-shop="${VOLTA}"]`);
@@ -245,7 +245,8 @@ test("a reload does not lose the signed answer: the page offers to record it", a
   await expect(notice.getByRole("button")).toBeHidden();
   const after = await ledgerOf(page.request);
   expect({ count: after.count, kept: after.kept }).toEqual({ count: before.count + 1, kept: before.kept + 1 });
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  // The other key says that the visitor opened the window of the assistant.
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual(["firm-offer:assistant"]);
   // The browser itself writes one line for the 503 of this test.
   expect(errors.filter((text) => !text.includes("503"))).toEqual([]);
 
