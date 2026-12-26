@@ -248,7 +248,6 @@ What the witness does not prove:
 
 - [OFFER.md](OFFER.md) describes the signed offer: the statement, the canonical JSON, the Ed25519 signature, the key address and the check, with a test vector. A shop can add firm offers to its own site with this file and the reference code.
 - [SHOP-KIT.md](SHOP-KIT.md) shows how to add firm offers to your own shop in five steps, with the reference shop server.
-- Mandate Desk, another entry of the contest, ran its sealed-bid test against Volta Audio and Northbeam Electronics on 21 December 2026. Its code checked both Ed25519 signatures with the keys from the shops' own sites before it used the prices, and it did not send the buyer's price ceiling to the shops. The test shows that the two designs work together. It is not an integration. The result is in [Mandate Desk EVIDENCE.md](https://github.com/JM-03/mandate-desk/blob/main/EVIDENCE.md#firm-offer-interop-21-dec-2026).
 - The check page `https://firm-offer.pages.dev/verify.html` checks any offer link or pasted offer with the same code as the comparison page. A link of the form `verify.html?offer=<offer link>` opens the result in one click. When the signature is valid, the block "Try to forge this offer" lets you change the price, the delivery date, the shop or the time limit. The page then does the same check again and refuses the changed offer.
 - The page `https://firm-offer.pages.dev/check-shop.html` checks a shop for its owner. The owner types the address of the shop. The page shows if the public key, the action bridge, the offer actions and the signature of a sample offer work, and it names the step of the kit that fixes a fault. It makes no reservation and writes nothing to the ledger.
 
@@ -264,6 +263,26 @@ What the witness does not prove:
 | A maximum price in the product field ("Halo H3 under 147 EUR") went to the model, and the table did not apply it. | A comparison with Mandate Desk, which keeps the buyer's price ceiling private | The page stops the text before it goes out and names the private field. | `tests/e2e/private-limits.spec.js`, `tests/unit/private-limits.test.js` |
 
 None of these faults was in the signature check.
+
+### Tested by other entries
+
+**Guild Street read our code (25 December 2026).** We asked [Guild Street](https://github.com/leejpsd/guild-street), another entry of the contest, to try to break three claims. An AI coding agent of Guild Street read the code at commit `11e0985`. It ran nothing, so each result was a prediction.
+
+| Claim | Result of the reading |
+|---|---|
+| An offer that somebody changed, or that another key signed, never gets "Confirmed". | Held |
+| The ledger records a promise only with a valid signature of the shop that it names. `scripts/verify-ledger.mjs` finds a change in each entry that a saved checkpoint covers. | Held |
+| The values of "Maximum price" and "Needed by" do not go to a shop or to a model. | Held |
+
+Guild Street also found 14 public cases beside these claims. For example, the check script said "OK" for more entries than the signed checkpoint covered, and a row still said "Confirmed" after the shop's signed refusal. We checked the 14 cases against our code, and all were right. All 14 are fixed: five in `f7d46a9` and nine in `6796373`. The cases are in [Guild Street's repository](https://github.com/leejpsd/guild-street/tree/main/interop/firm-offer-return-cases), and our answers are in [discussion #357](https://github.com/cognizant-ai-labs/agentic-web/discussions/357). Guild Street sent security-sensitive cases privately, and this list does not include them.
+
+**Mandate Desk used our signed offers (21 December 2026).** [Mandate Desk](https://github.com/JM-03/mandate-desk), another entry, ran its sealed-bid test against Volta Audio and Northbeam Electronics. Its code checked both Ed25519 signatures with the keys from the shops' own sites before it used the prices. It did not send the buyer's price ceiling to the shops. The test shows that the two designs work together. It is not an integration. The result is in [Mandate Desk EVIDENCE.md](https://github.com/JM-03/mandate-desk/blob/main/EVIDENCE.md#firm-offer-interop-21-dec-2026).
+
+**We read Guild Street too.** We read its receipt checker and its arbiter at commit `3889624`, and sent 11 ordinary requests to its live arbiter. We did not run its code. We reported three findings in [issue #1](https://github.com/leejpsd/guild-street/issues/1), and Guild Street says that it corrected them in `cd09e29`. We did not read the new code.
+
+**Limits.** This is one reading by one entry and one test by another. It is not an audit, and it is not adoption. Guild Street did not confirm our fixes yet.
+
+Outside the contest, a participant of the [UCP discussion of signed quotes](https://github.com/Universal-Commerce-Protocol/ucp/issues/929) ran the test vector of [OFFER.md](OFFER.md) through two RFC 8785 libraries, and the canonical form was the same. This was a check of the format, not of our code. After it we found a fault ourselves: our code accepted a string with a lone surrogate, which RFC 8785 does not allow. Now it refuses such a string (`tests/unit/canonical-json.test.js`). In the same discussion, a participant later [named our finding](https://github.com/Universal-Commerce-Protocol/ucp/issues/929#issuecomment-8083774920) next to the same gap in another implementation.
 
 ### Model
 
