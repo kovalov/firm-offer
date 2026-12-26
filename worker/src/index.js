@@ -13,7 +13,7 @@ import { runWatchdog } from "./watchdog.js";
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname.startsWith(LEDGER_PREFIX)) return handleLedger(request, env);
+    if (pathname.startsWith(LEDGER_PREFIX)) return handleLedger(request, env, ctx);
     if (pathname === PROXY_PATH) return handleProxy(request, env, ctx);
     if (pathname === MCP_PATH) return handleMcp(request, env);
     if (pathname === A2A_PATH) return handleA2a(request, env);

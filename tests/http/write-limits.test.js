@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, test } from "node:test";
 import { newSigningJwk } from "../../scripts/gen-shop-key.mjs";
+import { signDelivery, signStatement } from "../../shared/offer.js";
+import { newRef } from "../../shared/ref.js";
 import { startCompare, startShop } from "./harness.mjs";
 import { freePort, startWorker } from "./helpers/wrangler-dev.js";
 
@@ -26,21 +28,24 @@ function post(url, body, visitor, headers = {}) {
   });
 }
 
-/** Start a shop that publishes a key and counts the requests. */
+/** Start a shop that publishes its keys and counts the requests. A test can change status, keys and gate. */
 async function startKeyServer() {
   const jwk = await newSigningJwk();
   let count = 0;
-  const server = http.createServer((request, response) => {
+  const shop = { status: 200, keys: { k1: jwk }, gate: null };
+  const server = http.createServer(async (request, response) => {
     count += 1;
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ keys: [{ kid: "k1", kty: jwk.kty, crv: jwk.crv, x: jwk.x }] }));
+    await shop.gate;
+    response.writeHead(shop.status, { "content-type": "application/json" });
+    response.end(JSON.stringify({ keys: Object.entries(shop.keys).map(([kid, { kty, crv, x }]) => ({ kid, kty, crv, x })) }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
+  return Object.assign(shop, {
     origin: `http://127.0.0.1:${server.address().port}`,
+    jwk,
     requests: () => count,
     stop: () => new Promise((resolve) => server.close(resolve)),
-  };
+  });
 }
 
 async function expectLimited(response, seconds) {
@@ -158,32 +163,104 @@ describe("the key requests of the Worker", () => {
     assert.equal(shop.requests(), before);
   });
 
-  test("false delivery reports for a known promise over a limit send no key request", async () => {
-    const statement = { v: 1, kind: "offer", ref: "7KQ2MXRB", shop: shop.origin, item: { id: "sx-200", title: "Sonar" }, delivery_date: "2036-12-01" };
-    await worker.query(
-      `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${shop.origin}', '7KQ2MXRB', '${JSON.stringify(statement)}', 'sig', '2026-12-08T10:01:00.000Z')`,
-    );
-    const visitor = newVisitor();
-    const before = shop.requests();
-    const send = (who) => post(`${worker.origin}/ledger/deliveries`, { report: unsigned(shop.origin, { ref: "7KQ2MXRB" }) }, who);
-    assert.deepEqual([(await send(visitor)).status, (await send(visitor)).status], [422, 422]);
-    const limited = await send(visitor);
-    assert.equal(limited.status, 429);
-    assert.deepEqual(await limited.json(), { error: "too_many_requests" });
-    assert.match(limited.headers.get("retry-after"), /^[1-9]\d*$/);
-    assert.equal(shop.requests(), before + 2);
+  /** Start a shop with one recorded promise. The key request of the promise is not in requests(). */
+  async function shopWithPromise(t) {
+    const seller = await startKeyServer();
+    t.after(() => seller.stop());
+    const now = Date.now();
+    const statement = {
+      v: 1, kind: "offer", ref: newRef(), shop: seller.origin, item: { id: "sx-200", title: "Sonar" }, price: { amount_minor: 18900, currency: "EUR" },
+      city: "Lviv", delivery_date: new Date(now + 86_400_000).toISOString().slice(0, 10), issued_at: new Date(now - 60_000).toISOString(),
+      expires_at: new Date(now + 1_740_000).toISOString(), alternative: null,
+    };
+    const recorded = await post(`${worker.origin}/ledger/promises`, { envelope: await signStatement(statement, seller.jwk, "k1") }, newVisitor());
+    assert.equal(recorded.status, 201, await recorded.clone().text());
+    const start = seller.requests();
+    const deliver = (report, visitor) => post(`${worker.origin}/ledger/deliveries`, { report }, visitor);
+    return {
+      seller,
+      requests: () => seller.requests() - start,
+      sendFalse: (visitor, kid = "k1") => deliver({ ...unsigned(seller.origin, { ref: statement.ref }), kid }, visitor),
+      sendSigned: async (visitor, key = seller.jwk, kid = "k1") => {
+        const at = new Date().toISOString();
+        return deliver(await signDelivery({ v: 1, kind: "delivery_report", ref: statement.ref, shop: seller.origin, delivered_on: at.slice(0, 10), source: "shop", reported_at: at }, key, kid), visitor);
+      },
+      // Move the last key request one minute into the past.
+      minuteLater: () => worker.query(`UPDATE shop_keys SET requested_at = requested_at - 60000 WHERE shop = '${seller.origin}'`),
+    };
+  }
+  async function expectWait(response, max) {
+    assert.equal(response.status, 429, await response.clone().text());
+    assert.deepEqual(await response.json(), { error: "too_many_requests" });
+    const seconds = Number(response.headers.get("retry-after"));
+    assert.ok(seconds >= 1 && seconds <= max, `Retry-After: ${seconds}`);
+  }
 
-    // The servers of several shops can have one address, so each shop has its own count.
-    const other = await startKeyServer();
-    try {
-      await worker.query(
-        `INSERT INTO promises (shop, ref, statement, signature, recorded_at) VALUES ('${other.origin}', '7KQ2MXRC', '${JSON.stringify({ ...statement, ref: "7KQ2MXRC", shop: other.origin })}', 'sig', '2026-12-08T10:01:00.000Z')`,
-      );
-      const response = await post(`${worker.origin}/ledger/deliveries`, { report: unsigned(other.origin, { ref: "7KQ2MXRC" }) }, visitor);
-      assert.equal(response.status, 422);
-    } finally {
-      await other.stop();
+  test("many false delivery reports cause one key request, and the signed report from the same address passes", async (t) => {
+    const { requests, sendFalse, sendSigned } = await shopWithPromise(t);
+    const visitor = newVisitor();
+    for (let n = 0; n < 5; n += 1) {
+      const response = await sendFalse(visitor);
+      assert.equal(response.status, 422, await response.clone().text());
+      assert.deepEqual(await response.json(), { error: "bad_signature" });
     }
+    const signed = await sendSigned(visitor);
+    assert.equal(signed.status, 201, await signed.clone().text());
+    assert.equal(requests(), 1);
+  });
+
+  test("false reports with other key ids cause no more key requests, and the signed report still passes", async (t) => {
+    const { requests, sendFalse, sendSigned } = await shopWithPromise(t);
+    const visitor = newVisitor();
+    assert.equal((await sendFalse(visitor, "x0")).status, 422);
+    for (const kid of ["x1", "x2", "x3"]) await expectWait(await sendFalse(visitor, kid), 60);
+    assert.equal((await sendSigned(visitor)).status, 201);
+    assert.equal(requests(), 1);
+  });
+
+  test("a report with a new key gets 429 until the next key request, and an old key stops then", async (t) => {
+    const { seller, requests, sendFalse, sendSigned, minuteLater } = await shopWithPromise(t);
+    const visitor = newVisitor();
+    assert.equal((await sendFalse(visitor)).status, 422);
+    const next = await newSigningJwk();
+    seller.keys = { k2: next };
+    await expectWait(await sendSigned(visitor, next, "k2"), 60);
+    await minuteLater();
+    const old = await sendSigned(visitor);
+    assert.equal(old.status, 422, await old.clone().text());
+    assert.equal((await sendSigned(visitor, next, "k2")).status, 201);
+    assert.equal(requests(), 2);
+  });
+
+  test("after a failed key request the next one waits for a minute", async (t) => {
+    const { seller, requests, sendSigned, minuteLater } = await shopWithPromise(t);
+    const visitor = newVisitor();
+    seller.status = 503;
+    const failed = await sendSigned(visitor);
+    assert.equal(failed.status, 422);
+    assert.deepEqual(await failed.json(), { error: "key_unavailable" });
+    seller.status = 200;
+    await expectWait(await sendSigned(visitor), 60);
+    assert.equal(requests(), 1);
+    await minuteLater();
+    assert.equal((await sendSigned(visitor)).status, 201);
+  });
+
+  test("during a key request the old key does not pass, and the wait is short", async (t) => {
+    const { seller, requests, sendFalse, sendSigned, minuteLater } = await shopWithPromise(t);
+    const visitor = newVisitor();
+    assert.equal((await sendFalse(visitor)).status, 422);
+    await minuteLater();
+    let open;
+    seller.gate = new Promise((resolve) => (open = resolve));
+    const waiting = sendFalse(visitor);
+    const end = Date.now() + 10_000;
+    while (requests() < 2 && Date.now() < end) await new Promise((resolve) => setImmediate(resolve));
+    await expectWait(await sendSigned(visitor), 6);
+    open();
+    assert.equal((await waiting).status, 422);
+    assert.equal((await sendSigned(visitor)).status, 201);
+    assert.equal(requests(), 2);
   });
 
   test("a stock change of an item that is not a demo item sends no key request", async () => {

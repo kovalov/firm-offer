@@ -134,7 +134,7 @@ The Firm Offer ledger sets the outcome of a promise from your signed answer to a
 
 ## Optional: report your deliveries
 
-After a delivery, sign the day when the item arrived with `signDelivery` in `shared/offer.js` and send it from your server to `POST https://firm-offer.pages.dev/ledger/deliveries`. The ledger compares it with the date that you promised: on time or late. It always says that the shop reported the date. See [OFFER.md, "Signed delivery reports"](OFFER.md#signed-delivery-reports).
+After a delivery, sign the day when the item arrived with `signDelivery` in `shared/offer.js` and send it from your server to `POST https://firm-offer.pages.dev/ledger/deliveries`. The ledger compares it with the date that you promised: on time or late. It always says that the shop reported the date. If the answer is 429, send the same report again after the seconds in `Retry-After`. See [OFFER.md, "Signed delivery reports"](OFFER.md#signed-delivery-reports).
 
 ## What a signature does not prove
 

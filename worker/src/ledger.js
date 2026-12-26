@@ -38,8 +38,11 @@
 // One visitor can send only some promises and some answers in a minute and in a day
 // (shared/write-limit.js). Over a limit the POST gets 429 { error: "too_many_requests" } with
 // Retry-After. The count comes before the key request below, so it also limits these requests.
-// The two routes for the server of a shop send a key request only for a promise in the ledger or
-// for a demo item, and they count only these requests. A shop with a stored key needs no request.
+// The two routes for the server of a shop have no limit for a visitor. They send a key request only
+// for a promise in the ledger or for a demo item, and at most one in a minute for each shop
+// (shop-key-store.js). A report gets the same 429, with at most 60 seconds, while the key
+// request runs, after a failed one, and when the last answer did not have its key. A shop in
+// SHOP_KEYS needs no request.
 //
 // POST /ledger/deliveries { report } takes the shop's signed report of a delivery (signDelivery
 // in shared/offer.js): the day when the item arrived. It changes no stock outcome. The first
@@ -65,6 +68,7 @@ import { readLimited } from "./body.js";
 import { log, logLedgerRefusal } from "./call-log.js";
 import { appendDelivery, appendOutcome, appendPromise, appendStockChange, chainHead, ensureChain, readEntries } from "./ledger-chain-store.js";
 import { contractFields } from "./offer-fields.js";
+import { storedKeys } from "./shop-key-store.js";
 import { isOverdue, overdueCutoffDate } from "./watchdog-rule.js";
 
 export const LEDGER_PATH = "/ledger/promises";
@@ -245,16 +249,16 @@ async function readEnvelope(request, cors, name) {
  * the statement names. Return { keys, shop } or { refusal: Response }.
  *
  * beforeRequest gets the statement, which nobody checked yet. It can return a refusal, and then
- * the Worker sends no key request. countRequest is for shopKeys.
+ * the Worker sends no key request. getKeys(shop, kid) returns { keys, wait }, as shopKeys does.
  */
-async function shopKeysFor(envelope, env, cors, { beforeRequest = async () => null, countRequest } = {}) {
+async function shopKeysFor(envelope, env, cors, { beforeRequest = async () => null, getKeys = (shop) => shopKeys(shop, env) } = {}) {
   const shop = isPlainObject(envelope.statement) ? envelope.statement.shop : undefined;
   if (typeof shop !== "string" || typeof envelope.kid !== "string" || !isSignatureText(envelope.signature)) {
     return { refusal: json(422, { error: "bad_signature" }, cors) };
   }
   const refusal = await beforeRequest(envelope.statement);
   if (refusal) return { refusal };
-  const { keys, wait } = await shopKeys(shop, env, countRequest && (() => countRequest(shop)));
+  const { keys, wait } = await getKeys(shop, envelope.kid);
   if (typeof wait === "number") return { refusal: tooManyRequests(wait, cors) };
   if (!keys) return { refusal: json(422, { error: "key_unavailable" }, cors) };
   return { keys, shop };
@@ -285,11 +289,21 @@ function tooManyRequests(wait, cors) {
 }
 
 /**
- * Return the options of shopKeysFor for a route that the server of a shop calls. The count is for
- * one shop, because the servers of several shops can have the same address.
+ * Return the options of shopKeysFor for a route that the server of a shop calls. It has no limit for
+ * an address, because the servers of several shops can have the same one. The limit is on the key
+ * requests for each shop (shop-key-store.js). waitUntil keeps the key request alive when the sender
+ * closes the connection, so a false report cannot leave the store without the answer.
  */
-function shopRoute(request, env, beforeRequest) {
-  return { beforeRequest, countRequest: (shop) => countWrite(env, request, `shop-report-keys ${shop}`, new Date()) };
+function shopRoute(env, ctx, beforeRequest) {
+  const getKeys = async (shop, kid) => {
+    const pinned = pinnedKeys(shop, env);
+    const url = keyUrl(shop, env);
+    if (pinned || !url) return { keys: pinned, wait: null };
+    const found = storedKeys(env, { shop, kid, request: () => fetchKeys(url), requestMs: KEY_TIMEOUT_MS });
+    ctx.waitUntil(found);
+    return found;
+  };
+  return { beforeRequest, getKeys };
 }
 
 async function recordPromise(request, env) {
@@ -423,12 +437,12 @@ async function recordAnswer(request, env) {
   return json(200, { id: row.id, ...(await setOutcome(env, row.id, promise, statement, answer)) }, cors);
 }
 
-async function recordStockChange(request, env) {
+async function recordStockChange(request, env, ctx) {
   const read = await readEnvelope(request, {}, "change");
   if (read.refusal) return read.refusal;
   const checkItem = async ({ shop, item_id }) =>
     typeof item_id === "string" && demoItems(env).has(`${shop}#${item_id}`) ? null : json(422, { error: "not_a_demo_item" });
-  const found = await shopKeysFor(read.value, env, {}, shopRoute(request, env, checkItem));
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, ctx, checkItem));
   if (found.refusal) return found.refusal;
   const result = await verifyStockChange(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "changed") return json(422, { error: result.reason });
@@ -458,7 +472,7 @@ function deliveryRefusal(report, promise, now) {
   return null;
 }
 
-async function recordDelivery(request, env) {
+async function recordDelivery(request, env, ctx) {
   const read = await readEnvelope(request, {}, "report");
   if (read.refusal) return read.refusal;
   let row = null;
@@ -468,7 +482,7 @@ async function recordDelivery(request, env) {
     }
     return row ? null : json(404, { error: "promise_not_found" });
   };
-  const found = await shopKeysFor(read.value, env, {}, shopRoute(request, env, findPromise));
+  const found = await shopKeysFor(read.value, env, {}, shopRoute(env, ctx, findPromise));
   if (found.refusal) return found.refusal;
   const result = await verifyDelivery(read.value, { keys: found.keys, expectedShop: found.shop });
   if (result.state !== "reported") return json(422, { error: result.reason });
@@ -669,15 +683,15 @@ const WRITE_ROUTES = {
  *   secret LEDGER_SIGNING_JWK.
  * :returns: The JSON reply.
  */
-export async function handleLedger(request, env) {
+export async function handleLedger(request, env, ctx) {
   const { pathname } = new URL(request.url);
   const known = Object.hasOwn(READ_ROUTES, pathname) || Object.hasOwn(WRITE_ROUTES, pathname);
-  const response = known ? await route(request, env, pathname) : json(404, { error: "not_found" }, READ_CORS);
+  const response = known ? await route(request, env, ctx, pathname) : json(404, { error: "not_found" }, READ_CORS);
   await logLedgerRefusal(request.method, known ? pathname : "other", response);
   return response;
 }
 
-async function route(request, env, pathname) {
+async function route(request, env, ctx, pathname) {
   // A GET, and a preflight for a GET, are open to every origin. POST is for the comparison site only.
   const isRead =
     request.method === "GET" ||
@@ -699,7 +713,7 @@ async function route(request, env, pathname) {
     }
     const allowed = [READ_ROUTES[pathname] && "GET", WRITE_ROUTES[pathname] && "POST", "OPTIONS"].filter(Boolean).join(", ");
     if (isRead && READ_ROUTES[pathname]) return await READ_ROUTES[pathname](request, env);
-    if (request.method === "POST" && WRITE_ROUTES[pathname]) return await WRITE_ROUTES[pathname](request, env);
+    if (request.method === "POST" && WRITE_ROUTES[pathname]) return await WRITE_ROUTES[pathname](request, env, ctx);
     return json(405, { error: "method_not_allowed" }, { ...cors, Allow: allowed });
   } catch (error) {
     log("ledger_error", { method: request.method, message: String(error?.message ?? error) });
