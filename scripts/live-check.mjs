@@ -16,12 +16,15 @@
 //   5. The contest check (conformance/check_site.mjs) with --scripted-only on the four
 //      sites. The check comes from a new clone of cognizant-ai-labs/agentic-web main, as the
 //      judges run it. The report names the commit of that clone.
+//   6. Each page of the comparison site starts in a real browser without an error. For some
+//      minutes after a deploy, a site can serve old and new files together. Each file then
+//      answers 200, but the scripts do not fit together and the page stops.
 //
 // --env <name>  The environment of sites.config.json. The default is prod. With test or local,
 //               check_site gets --local-site, so the script can be tried on "npm run dev".
 // --conformance <folder>  Use this clone of agentic-web, and do not make a new clone.
-// --chrome <path>  Give check_site this Chrome or Chromium. Without it, check_site looks for
-//               an installed Chrome.
+// --chrome <path>  Use this Chrome or Chromium for check_site and for the pages. Without it, they
+//               use an installed Chrome.
 // --spend       Read the spend of the proxy from the production D1 database with
 //               "npx wrangler d1 execute --remote" (personal Cloudflare account). It warns
 //               at SPEND_WARN_USD. This number can differ from the real spend, because a
@@ -45,6 +48,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import { quotesAllowance } from "../shared/model-allowance.js";
 import { environmentOrigins } from "./origins.mjs";
 
@@ -117,6 +121,48 @@ async function checkFiles() {
       const reply = await request(url);
       record(`GET ${url}`, reply.status === 200, `HTTP ${reply.status}`);
     }
+  }
+}
+
+/**
+ * Open each page of the comparison site in a browser. ready is the element that the script of the
+ * page fills when it has done its work. No page calls the model before the visitor asks.
+ */
+async function checkPages() {
+  const pages = [
+    ["", '#assistant-status[data-ready="true"]'],
+    ["promises", '#record-status[data-ok="true"]'],
+    ["verify", "h1"],
+    ["check-shop", "h1"],
+    ["judges", "h1"],
+  ];
+  let browser;
+  try {
+    browser = await chromium.launch(CHROME ? { executablePath: CHROME } : { channel: "chrome" });
+  } catch (error) {
+    record("pages start in a browser", false, String(error.message).split("\n")[0]);
+    return;
+  }
+  try {
+    for (const [address, ready] of pages) {
+      const page = await browser.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      const url = `${PROD.compare}/${address}`;
+      try {
+        await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+        await page.locator(ready).waitFor({ state: "attached", timeout: 20_000 });
+      } catch (error) {
+        errors.push(String(error.message).split("\n")[0]);
+      }
+      record(`page starts ${url}`, errors.length === 0, errors.slice(0, 3).join(" | "));
+      await page.close();
+    }
+  } finally {
+    await browser.close();
   }
 }
 
@@ -322,6 +368,7 @@ CHROME = options.chrome;
 const started = new Date();
 console.log(`Firm Offer live check (${options.env}), ${started.toISOString()}${options.liveModel ? ", with one real model request" : ", no model calls"}`);
 await checkFiles();
+await checkPages();
 await checkLedger();
 await checkPinnedKeys();
 await checkAgentCard();

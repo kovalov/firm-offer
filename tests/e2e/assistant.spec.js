@@ -60,3 +60,15 @@ test("no row of the window covers another one, on a phone and on a desktop", asy
     expect(send.y + send.height, `the field ends above the list of agents at ${width} px`).toBeLessThanOrEqual(agents.y);
   }
 });
+
+test("the Ask button covers no part of the link to the promise record", async ({ page }) => {
+  for (const [width, height] of [[1440, 900], [1280, 800], [834, 1112]]) {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const link = page.getByRole("link", { name: "Open the record" });
+    await link.scrollIntoViewIfNeeded();
+    const ask = await askButton(page).boundingBox();
+    const box = await link.boundingBox();
+    expect(box.x + box.width, `at ${width} px`).toBeLessThan(ask.x);
+  }
+});

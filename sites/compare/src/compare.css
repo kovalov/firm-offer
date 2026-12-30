@@ -96,7 +96,7 @@ main[data-phase] .shop-line { display: none; }
 #asking, #results { margin-top: 32px; scroll-margin-top: 16px; }
 :is(#asking, #how, #record) h2 { margin: 0 0 24px; font-size: 32px; line-height: 40px; letter-spacing: -0.02em; }
 main h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
-.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-bottom: 24px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-bottom: 24px; }
 .section-head h2 { margin: 0 !important; }
 .section-head .button { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .how-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
